@@ -8,8 +8,11 @@ import { cx } from './ui';
  */
 export interface RichEditorHandle {
   applyMark(mark: Mark): void;
+  /** 지금 선택(커서)이 이 칸 안에 있으면 그 자리에 걸린 강조들, 밖이면 null */
+  activeMarks(): Mark[] | null;
   focus(): void;
 }
+const ALL: Mark[] = ['b', 'red', 'blue', 'hl'];
 
 const MARK_CLASS: Record<Mark, string> = {
   b: 'font-bold',
@@ -100,22 +103,57 @@ export const RichEditor = forwardRef<RichEditorHandle, {
     onChange(text);
   };
 
+  const closestMark = (root: HTMLElement, n: Node | null, mark: Mark): HTMLElement | null => {
+    for (let x: Node | null = n; x && x !== root; x = x.parentNode) if (x instanceof HTMLElement && (x.dataset.m === mark || (mark === 'b' && (x.tagName === 'B' || x.tagName === 'STRONG')))) return x;
+    return null;
+  };
+  const activeMarks = (): Mark[] | null => {
+    const root = el.current;
+    const sel = window.getSelection();
+    if (!root || !sel || !sel.rangeCount) return null;
+    const range = sel.getRangeAt(0);
+    if (!root.contains(range.commonAncestorContainer)) return null;
+    // 고른 부분의 처음과 끝이 모두 그 강조 안에 있으면 '걸려 있음'
+    return ALL.filter((m) => !!closestMark(root, range.startContainer, m) && !!closestMark(root, range.endContainer, m));
+  };
+
   const applyMark = (mark: Mark) => {
     const root = el.current;
     const sel = window.getSelection();
     if (!root || !sel || !sel.rangeCount) return;
     const range = sel.getRangeAt(0);
     if (!root.contains(range.commonAncestorContainer)) return;
-    const closest = (n: Node | null): HTMLElement | null => {
-      for (let x: Node | null = n; x && x !== root; x = x.parentNode) if (x instanceof HTMLElement && (x.dataset.m === mark || (mark === 'b' && (x.tagName === 'B' || x.tagName === 'STRONG')))) return x;
-      return null;
-    };
-    const own = closest(range.startContainer);
-    if (own && own === closest(range.endContainer)) {
-      // 이미 같은 강조 안이면 풀기
-      const parent = own.parentNode!;
-      while (own.firstChild) parent.insertBefore(own.firstChild, own);
-      parent.removeChild(own);
+    const own = closestMark(root, range.startContainer, mark);
+    if (own && own === closestMark(root, range.endContainer, mark)) {
+      if (range.collapsed) {
+        // 커서만 있으면 그 강조 전체를 풀기
+        const parent = own.parentNode!;
+        while (own.firstChild) parent.insertBefore(own.firstChild, own);
+        parent.removeChild(own);
+      } else {
+        // 고른 부분만 풀기: [앞 강조][고른 부분(강조 없음)][뒤 강조]로 나눈다
+        const picked = range.extractContents();
+        picked.querySelectorAll(`[data-m="${mark}"]${mark === 'b' ? ',b,strong' : ''}`).forEach((x) => { while (x.firstChild) x.parentNode!.insertBefore(x.firstChild, x); x.remove(); });
+        const tail = document.createRange();
+        tail.setStart(range.startContainer, range.startOffset);
+        tail.setEndAfter(own.lastChild ?? own);
+        const after = own.cloneNode(false) as HTMLElement;
+        after.appendChild(tail.extractContents());
+        own.after(after);
+        const mid = document.createElement('span');
+        mid.appendChild(picked);
+        own.after(mid);
+        // 빈 강조 정리, 고른 글자는 강조 없는 글로 바꾼 뒤 다시 선택해 둔다
+        const first = mid.firstChild; const lastNode = mid.lastChild;
+        while (mid.firstChild) mid.parentNode!.insertBefore(mid.firstChild, mid);
+        mid.remove();
+        [own, after].forEach((x) => { if (!(x.textContent ?? '').replace(new RegExp(ZW, 'g'), '')) x.remove(); });
+        if (first && lastNode) {
+          const r = document.createRange();
+          r.setStartBefore(first); r.setEndAfter(lastNode);
+          sel.removeAllRanges(); sel.addRange(r);
+        }
+      }
     } else {
       const span = document.createElement('span');
       span.dataset.m = mark;
@@ -145,7 +183,7 @@ export const RichEditor = forwardRef<RichEditorHandle, {
     emit();
   };
 
-  useImperativeHandle(ref, () => ({ applyMark, focus: () => el.current?.focus() }));
+  useImperativeHandle(ref, () => ({ applyMark, activeMarks, focus: () => el.current?.focus() }));
 
   return (
     <div className="relative">

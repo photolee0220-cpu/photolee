@@ -1,5 +1,5 @@
 import { Bold, Highlighter } from 'lucide-react';
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { hasMarks, parseLine, type Mark } from '../lib/marks';
 import { cx } from './ui';
 
@@ -30,18 +30,32 @@ const BUTTONS: { mark: Mark; label: string; icon: ReactNode }[] = [
   { mark: 'hl', label: '형광펜 (결정 필요)', icon: <Highlighter size={14} /> },
 ];
 
-/** 강조 버튼 줄. 글자를 선택하고 누르면 강조, 다시 누르면 풀린다 */
-export function MarkToolbar({ onApply, className }: { onApply(mark: Mark): void; className?: string }) {
+/** 강조 버튼 줄. 글자를 선택하고 누르면 강조, 이미 걸린 강조면 버튼이 눌린 모양(✕)이 되고 누르면 풀린다 */
+export function MarkToolbar({ onApply, activeOf, className }: { onApply(mark: Mark): void; activeOf?: () => Mark[] | null; className?: string }) {
+  const [active, setActive] = useState<Mark[]>([]);
+  useEffect(() => {
+    if (!activeOf) return;
+    const update = () => setActive(activeOf() ?? []);
+    document.addEventListener('selectionchange', update);
+    return () => document.removeEventListener('selectionchange', update);
+  }, [activeOf]);
   return (
     <div className={cx('flex items-center gap-0.5', className)} role="toolbar" aria-label="글자 강조">
-      {BUTTONS.map((b) => (
-        <button key={b.mark} type="button" title={b.label} aria-label={b.label}
-          // 버튼을 눌러도 입력 칸의 선택이 풀리지 않게
-          onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={() => onApply(b.mark)}
-          className="flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-sunken hover:text-ink">
-          {b.icon}
-        </button>
-      ))}
+      {BUTTONS.map((b) => {
+        const on = active.includes(b.mark);
+        const label = on ? `${b.label.replace(/ \(.*\)$/, '')} 빼기` : b.label;
+        return (
+          <button key={b.mark} type="button" title={label} aria-label={label} aria-pressed={on}
+            // 버튼을 눌러도 입력 칸의 선택이 풀리지 않게
+            onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}
+            onClick={() => { onApply(b.mark); if (activeOf) setActive(activeOf() ?? []); }}
+            className={cx('relative flex h-7 w-7 items-center justify-center rounded-md', on ? 'bg-ink/10 text-ink ring-1 ring-ink/25' : 'text-ink-2 hover:bg-sunken hover:text-ink')}>
+            {b.icon}
+            {on && <span className="absolute -right-1 -top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-ink text-[9px] font-bold leading-none text-bg">✕</span>}
+          </button>
+        );
+      })}
+      {active.length > 0 && <span className="ml-1 hidden text-[11px] font-semibold text-ink-3 sm:inline">✕ 버튼을 누르면 빠집니다</span>}
     </div>
   );
 }
