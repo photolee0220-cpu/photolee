@@ -1,82 +1,82 @@
 {
   "result": "success",
   "project_ref": "hwpkxybtglkbxpaihfzl",
-  "run": "46592967225",
+  "run": "46600826356",
   "steps": [
     {
       "step": "secrets",
       "message": "ok",
-      "at": "2026-12-01T06:45:57Z"
+      "at": "2026-12-01T07:44:26Z"
     },
     {
       "step": "organization",
       "message": "using keugwxbvqwqbihrskrfi (사닥다리종합건설)",
-      "at": "2026-12-01T06:45:57Z"
+      "at": "2026-12-01T07:44:26Z"
     },
     {
       "step": "project",
       "message": "using existing hwpkxybtglkbxpaihfzl",
-      "at": "2026-12-01T06:45:57Z"
+      "at": "2026-12-01T07:44:27Z"
     },
     {
       "step": "project",
       "message": "status ACTIVE_HEALTHY",
-      "at": "2026-12-01T06:45:57Z"
+      "at": "2026-12-01T07:44:27Z"
     },
     {
       "step": "database",
       "message": "already set up, skipped",
-      "at": "2026-12-01T06:46:19Z"
+      "at": "2026-12-01T07:44:48Z"
     },
     {
-      "step": "migration:0023_member_sort.sql",
+      "step": "migration:0024_briefings.sql",
       "message": "applied",
-      "at": "2026-12-01T06:46:22Z"
+      "at": "2026-12-01T07:44:51Z"
     },
     {
       "step": "migrations",
       "message": "1 applied",
-      "at": "2026-12-01T06:46:22Z"
+      "at": "2026-12-01T07:44:51Z"
     },
     {
       "step": "function:admin-users",
       "message": "deployed",
-      "at": "2026-12-01T06:46:37Z"
+      "at": "2026-12-01T07:45:02Z"
     },
     {
       "step": "function:weekly-summary",
       "message": "deployed",
-      "at": "2026-12-01T06:46:39Z"
+      "at": "2026-12-01T07:45:05Z"
     },
     {
       "step": "function:notify",
       "message": "deployed",
-      "at": "2026-12-01T06:46:41Z"
+      "at": "2026-12-01T07:45:08Z"
     },
     {
       "step": "secrets:anthropic",
       "message": "set",
-      "at": "2026-12-01T06:46:42Z"
+      "at": "2026-12-01T07:45:10Z"
     },
     {
       "step": "keys",
       "message": "public key ready",
-      "at": "2026-12-01T06:46:43Z"
+      "at": "2026-12-01T07:45:11Z"
     },
     {
       "step": "notifications",
       "message": "settings saved",
-      "at": "2026-12-01T06:46:45Z"
+      "at": "2026-12-01T07:45:12Z"
     },
     {
       "step": "schedule",
       "message": "[\"daily-deadline 0 9 * * 1-5\",\"deadline-reminder-fri 0 6 * * 5\",\"deadline-reminder-sat 30 23 * * 5\",\"inquiry-stale 0 0 * * *\",\"timed-notify */5 * * * *\",\"weekly-backup 0 23 * * 0\",\"workmap-collect */5 * * * *\",\"workmap-weekly 0 22 * * 0\"]",
-      "at": "2026-12-01T06:46:46Z"
+      "at": "2026-12-01T07:45:14Z"
     },
     {
       "step": "website",
       "message": "connected to https://hwpkxybtglkbxpaihfzl.supabase.co",
-      "at": "2026-12-01T06:46:48Z"
+      "at": "2026-12-01T07:45:16Z"
     }
   ]
 }
