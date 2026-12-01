@@ -8,6 +8,8 @@ import { cx } from './ui';
  */
 export interface RichEditorHandle {
   applyMark(mark: Mark): void;
+  /** 엑셀처럼 되돌리기: 'color' 검정 글씨로, 'bg' 바탕 없음 */
+  clearMarks(kind: 'color' | 'bg'): void;
   /** 지금 선택(커서)이 이 칸 안에 있으면 그 자리에 걸린 강조들, 밖이면 null */
   activeMarks(): Mark[] | null;
   focus(): void;
@@ -117,73 +119,95 @@ export const RichEditor = forwardRef<RichEditorHandle, {
     return ALL.filter((m) => !!closestMark(root, range.startContainer, m) && !!closestMark(root, range.endContainer, m));
   };
 
-  const applyMark = (mark: Mark) => {
+  const unwrap = (x: Element) => { while (x.firstChild) x.parentNode!.insertBefore(x.firstChild, x); x.remove(); };
+  const selector = (mark: Mark) => `[data-m="${mark}"]${mark === 'b' ? ',b,strong' : ''}`;
+
+  /** 고른 부분에서만 강조 하나를 뺀다 (앞뒤 글자의 강조는 그대로). 커서만 있으면 그 자리 강조 전체를 뺀다 */
+  const removeMark = (root: HTMLElement, sel: Selection, mark: Mark) => {
+    const range = sel.getRangeAt(0);
+    if (range.collapsed) { const own = closestMark(root, range.startContainer, mark); if (own) unwrap(own); return; }
+    const picked = range.extractContents();
+    picked.querySelectorAll(selector(mark)).forEach(unwrap);
+    // 잘라 낸 자리가 아직 같은 강조 안이면 거기서 둘로 나눈다: [앞 강조][고른 부분][뒤 강조]
+    const host = closestMark(root, range.startContainer, mark);
+    if (host) {
+      const tail = document.createRange();
+      tail.setStart(range.startContainer, range.startOffset);
+      tail.setEndAfter(host.lastChild ?? host);
+      const after = host.cloneNode(false) as HTMLElement;
+      after.appendChild(tail.extractContents());
+      host.after(after);
+      range.setStartAfter(host);
+      range.collapse(true);
+    }
+    const first = picked.firstChild; const last = picked.lastChild;
+    range.insertNode(picked);
+    // 비어 버린 강조 정리 (쓰기 시작 자리 표시는 남긴다)
+    root.querySelectorAll('[data-m],b,strong').forEach((x) => { if (!x.textContent) x.remove(); });
+    if (first && last && root.contains(first) && root.contains(last)) {
+      const r = document.createRange();
+      r.setStartBefore(first); r.setEndAfter(last);
+      sel.removeAllRanges(); sel.addRange(r);
+    }
+  };
+
+  const target = () => {
     const root = el.current;
     const sel = window.getSelection();
-    if (!root || !sel || !sel.rangeCount) return;
+    if (!root || !sel || !sel.rangeCount) return null;
+    if (!root.contains(sel.getRangeAt(0).commonAncestorContainer)) return null;
+    return { root, sel };
+  };
+
+  const applyMark = (mark: Mark) => {
+    const t = target();
+    if (!t) return;
+    const { root, sel } = t;
     const range = sel.getRangeAt(0);
-    if (!root.contains(range.commonAncestorContainer)) return;
-    const own = closestMark(root, range.startContainer, mark);
-    if (own && own === closestMark(root, range.endContainer, mark)) {
-      if (range.collapsed) {
-        // 커서만 있으면 그 강조 전체를 풀기
-        const parent = own.parentNode!;
-        while (own.firstChild) parent.insertBefore(own.firstChild, own);
-        parent.removeChild(own);
-      } else {
-        // 고른 부분만 풀기: [앞 강조][고른 부분(강조 없음)][뒤 강조]로 나눈다
-        const picked = range.extractContents();
-        picked.querySelectorAll(`[data-m="${mark}"]${mark === 'b' ? ',b,strong' : ''}`).forEach((x) => { while (x.firstChild) x.parentNode!.insertBefore(x.firstChild, x); x.remove(); });
-        const tail = document.createRange();
-        tail.setStart(range.startContainer, range.startOffset);
-        tail.setEndAfter(own.lastChild ?? own);
-        const after = own.cloneNode(false) as HTMLElement;
-        after.appendChild(tail.extractContents());
-        own.after(after);
-        const mid = document.createElement('span');
-        mid.appendChild(picked);
-        own.after(mid);
-        // 빈 강조 정리, 고른 글자는 강조 없는 글로 바꾼 뒤 다시 선택해 둔다
-        const first = mid.firstChild; const lastNode = mid.lastChild;
-        while (mid.firstChild) mid.parentNode!.insertBefore(mid.firstChild, mid);
-        mid.remove();
-        [own, after].forEach((x) => { if (!(x.textContent ?? '').replace(new RegExp(ZW, 'g'), '')) x.remove(); });
-        if (first && lastNode) {
-          const r = document.createRange();
-          r.setStartBefore(first); r.setEndAfter(lastNode);
-          sel.removeAllRanges(); sel.addRange(r);
-        }
-      }
+    // 이미 걸린 강조면 빼기
+    if (closestMark(root, range.startContainer, mark) && closestMark(root, range.endContainer, mark)) { removeMark(root, sel, mark); emit(); return; }
+    // 글자색은 하나만: 빨강을 넣으면 그 부분의 파랑은 빼고, 파랑도 마찬가지
+    if (!range.collapsed && (mark === 'red' || mark === 'blue')) removeMark(root, sel, mark === 'red' ? 'blue' : 'red');
+    const r0 = sel.getRangeAt(0);
+    const span = document.createElement('span');
+    span.dataset.m = mark;
+    span.className = MARK_CLASS[mark];
+    if (r0.collapsed) {
+      // 선택 없이 누르면 지금 자리부터 강조해서 쓰기 시작
+      span.textContent = ZW;
+      r0.insertNode(span);
+      const r = document.createRange();
+      r.setStart(span.firstChild!, 1);
+      r.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(r);
     } else {
-      const span = document.createElement('span');
-      span.dataset.m = mark;
-      span.className = MARK_CLASS[mark];
-      if (range.collapsed) {
-        // 선택 없이 누르면 지금 자리부터 강조해서 쓰기 시작
-        span.textContent = ZW;
-        range.insertNode(span);
-        const r = document.createRange();
-        r.setStart(span.firstChild!, 1);
-        r.collapse(true);
-        sel.removeAllRanges();
-        sel.addRange(r);
-      } else {
-        span.appendChild(range.extractContents());
-        range.insertNode(span);
-        // 줄 끝에 강조를 넣었으면 뒤에 빈 글자 자리를 둬서, 이어 치는 글은 강조 밖으로 나가게 한다
-        let next = span.nextSibling;
-        while (next && next.nodeType === Node.TEXT_NODE && !next.textContent) { const empty = next; next = next.nextSibling; empty.remove(); }
-        if (!next || (next instanceof HTMLElement && next.tagName === 'BR')) span.after(document.createTextNode(ZW));
-        const r = document.createRange();
-        r.selectNodeContents(span);
-        sel.removeAllRanges();
-        sel.addRange(r);
-      }
+      const picked = r0.extractContents();
+      picked.querySelectorAll(selector(mark)).forEach(unwrap);
+      span.appendChild(picked);
+      r0.insertNode(span);
+      root.querySelectorAll('[data-m],b,strong').forEach((x) => { if (!x.textContent) x.remove(); });
+      // 줄 끝에 강조를 넣었으면 뒤에 빈 글자 자리를 둬서, 이어 치는 글은 강조 밖으로 나가게 한다
+      let next = span.nextSibling;
+      while (next && next.nodeType === Node.TEXT_NODE && !next.textContent) { const empty = next; next = next.nextSibling; empty.remove(); }
+      if (!next || (next instanceof HTMLElement && next.tagName === 'BR')) span.after(document.createTextNode(ZW));
+      const r = document.createRange();
+      r.selectNodeContents(span);
+      sel.removeAllRanges();
+      sel.addRange(r);
     }
     emit();
   };
 
-  useImperativeHandle(ref, () => ({ applyMark, activeMarks, focus: () => el.current?.focus() }));
+  /** 엑셀처럼 되돌리기: 'color'는 빨강·파랑을 빼 검정 글씨로, 'bg'는 형광펜(바탕)을 뺀다 */
+  const clearMarks = (kind: 'color' | 'bg') => {
+    const t = target();
+    if (!t) return;
+    for (const m of (kind === 'color' ? ['red', 'blue'] : ['hl']) as Mark[]) removeMark(t.root, t.sel, m);
+    emit();
+  };
+
+  useImperativeHandle(ref, () => ({ applyMark, clearMarks, activeMarks, focus: () => el.current?.focus() }));
 
   return (
     <div className="relative">

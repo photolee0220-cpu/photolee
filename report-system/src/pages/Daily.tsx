@@ -394,7 +394,7 @@ function DailyFeedback({ date, member, comments, onChanged, compact, written }: 
             </div>
             <Button tone="primary" aria-label="보내기" disabled={busy || !draft.trim()} onClick={() => void send()}><Send size={15} /></Button>
           </div>
-          {draft.trim() && <MarkToolbar onApply={(m) => box.current?.applyMark(m)} />}
+          {draft.trim() && <MarkToolbar editor={() => box.current} />}
         </>
       )}
     </div>

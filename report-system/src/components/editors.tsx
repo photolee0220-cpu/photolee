@@ -142,7 +142,7 @@ export function EntryEditor({ value, editable, onSave, placeholder, prevContent,
   }
   return (
     <div>
-      <MarkToolbar onApply={(m) => ref.current?.applyMark(m)} className="mb-1" />
+      <MarkToolbar editor={() => ref.current} className="mb-1" />
       <RichEditor
         ref={ref}
         value={a.text}
@@ -238,7 +238,7 @@ export function SectionEditor({ value, onSave, prevContent, meta, placeholder }:
                   placeholder={i === 0 ? '대제목 (선택)' : '대제목 (예: 공공입찰)'}
                   className={cx(field, 'flex-1 text-[15px] font-bold text-ink')}
                 />
-                <MarkToolbar onApply={(m) => bodies.current.get(b.key)?.applyMark(m)} className="shrink-0 border-r border-line pr-1" />
+                <MarkToolbar editor={() => bodies.current.get(b.key)} className="shrink-0 border-r border-line pr-1" />
                 <div className="flex shrink-0 items-center text-ink-3">
                   <button type="button" aria-label="위로" disabled={i === 0} onClick={() => move(i, -1)} className="rounded p-1 hover:bg-sunken hover:text-ink disabled:opacity-25"><ArrowUp size={14} /></button>
                   <button type="button" aria-label="아래로" disabled={i === blocks.length - 1} onClick={() => move(i, 1)} className="rounded p-1 hover:bg-sunken hover:text-ink disabled:opacity-25"><ArrowDown size={14} /></button>
@@ -250,7 +250,7 @@ export function SectionEditor({ value, onSave, prevContent, meta, placeholder }:
                 </div>
               </div>
             )}
-            {!sectioned && <MarkToolbar onApply={(m) => bodies.current.get(b.key)?.applyMark(m)} className="mb-1" />}
+            {!sectioned && <MarkToolbar editor={() => bodies.current.get(b.key)} className="mb-1" />}
             <RichEditor
               ref={(h) => { if (h) bodies.current.set(b.key, h); else bodies.current.delete(b.key); }}
               id={`section-body-${b.key}`}
@@ -314,7 +314,7 @@ export function DirectiveBox({ value, editable, onSave, label = '대표님 지�
     <div className="rounded-xl border border-note-line bg-note px-3.5 py-3">
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="text-[12px] font-bold tracking-wide text-note-ink">{label}</span>
-        {editable && <span className="flex items-center gap-2 text-[12px]"><MarkToolbar onApply={(m) => ref.current?.applyMark(m)} /><SaveIndicator state={a.state} savedAt={a.savedAt} error={a.error} /></span>}
+        {editable && <span className="flex items-center gap-2 text-[12px]"><MarkToolbar editor={() => ref.current} /><SaveIndicator state={a.state} savedAt={a.savedAt} error={a.error} /></span>}
       </div>
       {editable ? (
         <>
@@ -517,7 +517,7 @@ export function Feedback({ entry }: { entry: Entry | undefined }) {
             <Send size={15} />
           </Button>
         </div>
-        {draft.trim() && <MarkToolbar onApply={(m) => box.current?.applyMark(m)} />}
+        {draft.trim() && <MarkToolbar editor={() => box.current} />}
         </>
       )}
     </div>
