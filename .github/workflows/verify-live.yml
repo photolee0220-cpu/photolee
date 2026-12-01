@@ -282,6 +282,8 @@ jobs:
           else rec "자료실 AI 질문(실제 1회)" 1 "이미 확인함(건너뜀)"; fi
           wr=$(curl -sS "$URL/rest/v1/work_runs?select=week_id,status,total,done,error&order=week_id.desc&limit=6" "${H[@]}")
           rec "업무 분석 진행 기록(최근)" 1 "$(echo "$wr" | jq -c '[.[] | {w: .week_id, s: .status, t: .total, d: .done, e: ((.error // "") | .[0:160])}]')"
+          r=$(curl -sS "$URL/rest/v1/members?select=sort&limit=1" "${H[@]}")
+          echo "$r" | jq -e '.[0] | has("sort")' >/dev/null && rec "사람 순서 칸" 1 "ok" || rec "사람 순서 칸" 0 "$(echo "$r" | head -c 120)"
           # AI 예산
           r=$(curl -sS "$URL/rest/v1/ai_usage?select=feature,cost_usd" "${H[@]}")
           echo "$r" | jq -e 'type == "array"' >/dev/null && rec "AI 사용량 기록(admin 읽기)" 1 "$(echo "$r" | jq 'length')건 · 업무 분석 기록 $(echo "$r" | jq '[.[] | select(.feature == "workmap")] | length')건" || rec "AI 사용량 기록(admin 읽기)" 0 "$(echo "$r" | head -c 120)"
