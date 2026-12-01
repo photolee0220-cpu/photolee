@@ -119,7 +119,7 @@ export function minutesMissing(room: ChatRoom, docs: SiteDoc[], today = todayIso
   return docs.some((d) => d.siteId === room.siteId && d.category === MINUTES && d.docDate >= last) ? null : last;
 }
 
-function useCategories(data?: TalkSnapshot | null) {
+export function useCategories(data?: TalkSnapshot | null) {
   return data?.settings.docCategories ?? [MINUTES, '공사일보', '주간공정표', '월간공정표', '기타'];
 }
 
@@ -207,7 +207,7 @@ function DocCard({ d, onOpen, siteName }: { d: SiteDoc; onOpen(): void; siteName
   );
 }
 
-function UploadModal({ siteId, cats, defaultCat, defaultDate, onClose, sites }: {
+export function UploadModal({ siteId, cats, defaultCat, defaultDate, onClose, sites }: {
   siteId: string | null; cats: string[]; defaultCat: string; defaultDate(c: string): string; onClose(): void; sites?: { id: string; name: string }[];
 }) {
   const { toast } = useStore();

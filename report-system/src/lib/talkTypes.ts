@@ -67,7 +67,14 @@ export interface ChatMessage {
   hidden: { by: string; at: string } | null;
   /** 이 메시지에 붙인 파일 중 자료실에 들어간 종류 */
   docCategory: string | null;
+  /** 공감: 표시 → 누른 사람들 */
+  reactions?: Record<string, string[]>;
 }
+
+/** 공감 표시 (카톡 공감처럼) */
+export const REACTIONS: { emoji: string; label: string }[] = [
+  { emoji: '👍', label: '좋아요' }, { emoji: '✅', label: '확인' }, { emoji: '❤️', label: '감사' }, { emoji: '😊', label: '웃음' }, { emoji: '🙏', label: '부탁' }, { emoji: '😮', label: '놀람' },
+];
 
 /** 방 목록 한 줄: 방 + 마지막 메시지 + 안 읽은 수 + 사람별 마지막으로 읽은 때 */
 export interface RoomSummary {
@@ -158,7 +165,12 @@ export interface ArchiveItem {
   messageId: string | null;
   /** 현장 서류 종류 (회의록·공사일보 …) */
   category: string | null;
+  /** AI·검색용 본문 글자 (PDF·엑셀에서 읽어 둔 것). 없으면 이름으로만 찾는다 */
+  text?: string;
 }
+
+/** 자료실 AI 답: 정리한 답 + 근거 자료 */
+export interface LibraryAnswer { answer: string; sourceIds: string[]; model?: string }
 
 export const canSeeArchive = (m: { id: string; isCeo: boolean; isAdmin: boolean }, s: TalkSettings | undefined) =>
   m.isCeo || m.isAdmin || !!s?.archiveViewers?.includes(m.id);
@@ -270,6 +282,8 @@ export interface TalkApi {
   note(roomId: string, text: string, replyToId?: string | null): Promise<void>;
   /** 방을 내 목록 맨 위에 고정 */
   setStarred(roomId: string, starred: boolean): Promise<void>;
+  /** 공감 누르기/풀기 */
+  react(messageId: string, emoji: string): Promise<void>;
   markRead(roomId: string): Promise<void>;
   setMuted(roomId: string, muted: boolean): Promise<void>;
   /** 방 공지 고정 (방 인원 누구나, 비우면 내림) */
@@ -313,6 +327,11 @@ export interface TalkApi {
   /** 전체 자료실: 1:1을 뺀 모든 방의 사진·파일 + 보고 사진·첨부 (대표님·관리자·권한 받은 사람) */
   archive: {
     list(): Promise<ArchiveItem[]>;
+  };
+  /** 자료실 AI: 질문하면 관련 자료를 골라 정리, 자료 한 건 요약 (요약은 저장해 두고 다시 쓴다) */
+  library: {
+    ask(question: string): Promise<LibraryAnswer>;
+    summarize(itemId: string): Promise<string>;
   };
   admin: {
     /** 1:1을 뺀 모든 방 (관리자) */

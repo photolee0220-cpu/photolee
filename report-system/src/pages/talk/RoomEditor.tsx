@@ -204,7 +204,7 @@ function ArchiveAccess({ settings, onSave }: { settings: TalkSettings; onSave(s:
   return (
     <Card className="p-5">
       <h3 className="mb-1 flex items-center gap-2 text-[16px] font-bold"><FolderLock size={18} className="text-brand-ink" />전체 자료실 볼 수 있는 사람</h3>
-      <p className="mb-3 text-[13px] text-ink-3">소통 &gt; 자료실의 [전체 사진]·[전체 파일]은 모든 채팅방(1:1 대화 제외)과 일일·주간보고에 올라온 사진과 파일을 한곳에서 봅니다. 대표님과 관리자는 늘 볼 수 있고, 여기에 넣은 사람도 볼 수 있습니다. [현장 서류]는 지금처럼 현장방 인원이 봅니다.</p>
+      <p className="mb-3 text-[13px] text-ink-3">왼쪽 메뉴 [자료실]에서 모든 채팅방(1:1 대화 제외)과 일일·주간보고에 올라온 사진·파일을 날짜·종류·현장별로 보고, AI에게 물어 찾을 수 있습니다. 대표님과 관리자는 늘 볼 수 있고, 여기에 넣은 사람도 볼 수 있습니다. 권한이 없는 직원은 자기 현장방의 서류만 봅니다.</p>
       <div className="flex flex-wrap items-center gap-1.5">
         {top.map((m) => (
           <span key={m.id} className="flex items-center gap-1.5 rounded-full border border-line bg-sunken py-0.5 pl-0.5 pr-2.5 text-[13px] font-semibold text-ink-2">

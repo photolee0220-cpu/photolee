@@ -48,7 +48,7 @@ interface TalkState {
 
 const KEY = 'sadakdari-report-demo-talk-v1';
 const MB = 1024 * 1024;
-const delay = <T,>(v: T) => new Promise<T>((r) => setTimeout(() => r(v), 40));
+const delay = <T,>(v: T, ms = 40) => new Promise<T>((r) => setTimeout(() => r(v), ms));
 
 export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
   let st: TalkState = load();
@@ -231,6 +231,31 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
 
   const nameOf = (id: string) => { const m = ctx.members().find((x) => x.id === id); return m ? m.name : ''; };
 
+  /** 체험판 견본 PDF의 글자 (파일 이름으로) */
+  const sampleTextOf = (url: string) => (sampleText as Record<string, string>)[url.split('/').pop() ?? ''] ?? '';
+  const docName = (d: SiteDoc) => `${d.title === d.category ? `${d.category}_${d.docDate}` : d.title}${/\.[a-z0-9]+$/i.exec(d.fileName)?.[0] ?? ''}`;
+  function docsAsItems(): ArchiveItem[] {
+    return st.docs.map((d) => ({ id: d.id, kind: d.fileType === 'image' ? 'photo' : 'file', name: docName(d), url: d.url, size: d.size, at: `${d.docDate}T09:00:00`, authorId: d.uploadedBy,
+      source: 'doc', siteId: d.siteId, roomId: null, roomName: null, messageId: d.messageId, category: d.category, text: d.text || sampleTextOf(d.url) }));
+  }
+  function archiveItems(): ArchiveItem[] {
+    const rooms = new Map(st.rooms.map((r) => [r.id, r]));
+    const out: ArchiveItem[] = [];
+    for (const x of st.messages) {
+      const r = rooms.get(x.roomId);
+      // 1:1 대화는 두 사람만의 것이라 넣지 않는다
+      if (!r || r.kind === 'dm' || x.deleted || x.hidden) continue;
+      for (const a of x.attachments) {
+        out.push({ id: `${x.id}:${a.id}`, kind: a.kind === 'image' ? 'photo' : 'file', name: a.name, url: a.url, size: a.size, at: x.createdAt, authorId: x.authorId,
+          source: 'chat', siteId: r.siteId, roomId: r.id, roomName: r.name, messageId: x.id, category: x.docCategory, text: a.kind === 'file' ? sampleTextOf(a.url) : undefined });
+      }
+    }
+    // 채팅으로 올린 현장 서류는 위에서 이미 넣었다
+    out.push(...docsAsItems().filter((d) => !d.messageId).map((d) => ({ ...d, messageId: null })));
+    out.push(...ctx.reportMedia());
+    return out.sort((a, b) => b.at.localeCompare(a.at));
+  }
+
   return {
     async load() {
       const m = ctx.me();
@@ -253,7 +278,7 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
       const m = ctx.me();
       roomFor(roomId, m);
       // 가린 메시지는 관리자만 내용을 본다
-      return delay(structuredClone(st.messages.filter((x) => x.roomId === roomId)).map((x) => (x.hidden && !m.isAdmin ? { ...x, text: '', attachments: [] } : x)));
+      return delay(structuredClone(st.messages.filter((x) => x.roomId === roomId)).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((x) => (x.hidden && !m.isAdmin ? { ...x, text: '', attachments: [] } : x)));
     },
 
     async send({ roomId, text, files = [], replyToId = null, inquiryId = null, docCategory = null }) {
@@ -319,6 +344,18 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
       const m = ctx.me();
       roomFor(roomId, m);
       post(roomId, m.id, text.trim(), { system: true, replyToId });
+      save();
+    },
+
+    async react(messageId, emoji) {
+      const m = ctx.me();
+      const msg = st.messages.find((x) => x.id === messageId);
+      if (!msg) throw new ApiError('메시지를 찾을 수 없습니다.');
+      roomFor(msg.roomId, m);
+      const r = (msg.reactions ??= {});
+      const who = new Set(r[emoji] ?? []);
+      if (who.has(m.id)) who.delete(m.id); else who.add(m.id);
+      if (who.size) r[emoji] = [...who]; else delete r[emoji];
       save();
     },
 
@@ -586,26 +623,38 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
       async list() {
         const m = ctx.me();
         if (!canSeeArchive(m, st.settings)) throw new ApiError('전체 자료실을 볼 권한이 없습니다.');
-        const rooms = new Map(st.rooms.map((r) => [r.id, r]));
-        const out: ArchiveItem[] = [];
-        for (const x of st.messages) {
-          const r = rooms.get(x.roomId);
-          // 1:1 대화는 두 사람만의 것이라 넣지 않는다
-          if (!r || r.kind === 'dm' || x.deleted || x.hidden) continue;
-          for (const a of x.attachments) {
-            out.push({ id: `${x.id}:${a.id}`, kind: a.kind === 'image' ? 'photo' : 'file', name: a.name, url: a.url, size: a.size, at: x.createdAt, authorId: x.authorId,
-              source: 'chat', siteId: r.siteId, roomId: r.id, roomName: r.name, messageId: x.id, category: x.docCategory });
-          }
-        }
-        for (const d of st.docs) {
-          if (d.messageId) continue; // 채팅으로 올린 것은 위에서 이미 넣었다
-          const ext = /\.[a-z0-9]+$/i.exec(d.fileName)?.[0] ?? '';
-          const name = `${d.title === d.category ? `${d.category}_${d.docDate}` : d.title}${ext}`;
-          out.push({ id: d.id, kind: d.fileType === 'image' ? 'photo' : 'file', name, url: d.url, size: d.size, at: `${d.docDate}T09:00:00`, authorId: d.uploadedBy,
-            source: 'doc', siteId: d.siteId, roomId: null, roomName: null, messageId: null, category: d.category });
-        }
-        out.push(...ctx.reportMedia());
-        return delay(out.sort((a, b) => b.at.localeCompare(a.at)));
+        return delay(archiveItems());
+      },
+    },
+
+    // 자료실 AI (체험판: 정해진 방식으로 찾아 정리한 견본 답. 실제 사이트에서는 AI가 자료 내용을 읽고 정리한다)
+    library: {
+      async ask(question) {
+        const m = ctx.me();
+        if (!canSeeArchive(m, st.settings)) throw new ApiError('자료실 AI는 대표님·관리자·권한 받은 사람만 쓸 수 있습니다.');
+        const stop = /^(정리|해줘|찾아|찾아줘|관련|자료|서류|내용|지난주|이번주|알려|알려줘|어떻게|무엇|뭐|모두|전부|다|좀|에서|대한|있는|했어|됐어)$/;
+        const words = question.replace(/[?.,!]/g, ' ').split(/\s+/).map((w) => w.replace(/(을|를|이|가|은|는|의|에|와|과|도|로|으로|해줘|줘)$/, '')).filter((w) => w.length >= 2 && !stop.test(w));
+        const items = archiveItems().filter((x) => x.kind === 'file');
+        const scored = items.map((x) => {
+          const hay = `${x.name} ${x.category ?? ''} ${x.roomName ?? ''} ${x.text ?? ''}`;
+          return { x, score: words.reduce((n, w) => n + (hay.includes(w) ? (x.text?.includes(w) ? 2 : 1) : 0), 0) };
+        }).filter((r) => r.score > 0).sort((p, q) => q.score - p.score || q.x.at.localeCompare(p.x.at)).slice(0, 4);
+        if (!scored.length) return delay({ answer: `"${question}"와 관련된 자료를 찾지 못했습니다. 현장 이름이나 서류 종류(회의록·공사일보·공정표 등)를 넣어 다시 물어보세요.`, sourceIds: [] }, 600);
+        const snip = (x: ArchiveItem) => {
+          const t = (x.text ?? '').replace(/\s+/g, ' ');
+          const w = words.find((k) => t.includes(k));
+          const i = w ? Math.max(0, t.indexOf(w) - 30) : 0;
+          return t ? `${i > 0 ? '…' : ''}${t.slice(i, i + 110)}…` : '(본문 글자 없음 — 파일 이름으로 찾음)';
+        };
+        const lines = scored.map(({ x }, i) => `${i + 1}. ${x.category ? `[${x.category}] ` : ''}${x.name} — ${x.roomName ?? ''} ${x.at.slice(5, 10).replace('-', '/')}\n   ${snip(x)}`);
+        return delay({ answer: `관련 자료 ${scored.length}건을 찾았습니다.\n\n${lines.join('\n')}\n\n(체험판 견본 답변입니다. 실제 사이트에서는 AI가 자료 내용을 읽고 질문에 맞게 요약·정리해 드립니다.)`, sourceIds: scored.map((r) => r.x.id) }, 900);
+      },
+      async summarize(itemId) {
+        const x = archiveItems().find((i) => i.id === itemId) ?? docsAsItems().find((i) => i.id === itemId);
+        if (!x) throw new ApiError('자료를 찾을 수 없습니다.');
+        const lines = (x.text ?? '').split(/\n+/).map((l) => l.trim()).filter((l) => l.length > 6).slice(0, 5);
+        if (!lines.length) return delay('이 자료에는 읽을 수 있는 글자가 없습니다. (사진·스캔본은 실제 사이트에서 AI가 먼저 글자를 읽어 둡니다)', 500);
+        return delay(`• ${lines.join('\n• ')}\n\n(체험판 견본 요약입니다. 실제 사이트에서는 AI가 핵심 결정사항·일정·조치사항 위주로 정리합니다.)`, 800);
       },
     },
 

@@ -49,3 +49,9 @@ export const talkExtras = () => true;
 
 /** 전체 자료실(모든 사진·파일): 체험판·실제 서버 모두 */
 export const archiveOn = () => true;
+
+/** 공감 표시·자료실 AI: 체험판에서 먼저 보여 준다 (서버 연결 뒤 true) */
+export const chatReactionsOn = () => api.mode === 'demo';
+export const libraryAiOn = () => api.mode === 'demo';
+
+export { startWithChat, setStartWithChat } from '../../lib/preview';

@@ -213,6 +213,8 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
       return rows.map((r) => toMessage(r, urls));
     },
     async note(roomId, text, replyToId = null) { check(await sb.rpc('post_note', { p_room: roomId, p_text: text, p_reply: isUuid(replyToId) ? replyToId : null })); },
+    // 아래 둘은 체험판 확인 뒤 서버에 붙인다
+    async react() { throw new ApiError('준비 중인 기능입니다.'); },
     async setStarred(roomId, starred) { check(await sb.rpc('set_room_starred', { p_room: roomId, p_starred: starred })); },
 
     async editMessage(id, text) { return toMessage(check(await sb.rpc('edit_message', { p_id: id, p_text: text }))); },
@@ -371,6 +373,11 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
           source: r.source, siteId: r.siteId ?? null, roomId: r.roomId ?? null, roomName: r.roomName ?? null, messageId: r.messageId ?? null, category: r.category ?? null,
         })).filter((x) => x.url);
       },
+    },
+
+    library: {
+      async ask() { throw new ApiError('준비 중인 기능입니다.'); },
+      async summarize() { throw new ApiError('준비 중인 기능입니다.'); },
     },
 
     admin: {
