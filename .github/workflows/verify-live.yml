@@ -280,6 +280,8 @@ jobs:
             la=$(curl -sS -X POST "$URL/functions/v1/weekly-summary" "${H[@]}" -H "Content-Type: application/json" -d '{"mode":"library-ask","question":"최근 회의록에서 정한 일정 정리해줘"}')
             echo "$la" | jq -e '.answer | length > 10' >/dev/null && rec "자료실 AI 질문(실제 1회)" 1 "답 $(echo "$la" | jq '.answer | length')자 · 근거 $(echo "$la" | jq '.sourceIds | length')건 · $(echo "$la" | jq -r '.model')" || rec "자료실 AI 질문(실제 1회)" 0 "$(echo "$la" | head -c 150)"
           else rec "자료실 AI 질문(실제 1회)" 1 "이미 확인함(건너뜀)"; fi
+          wr=$(curl -sS "$URL/rest/v1/work_runs?select=week_id,status,total,done,error&order=week_id.desc&limit=6" "${H[@]}")
+          rec "업무 분석 진행 기록(최근)" 1 "$(echo "$wr" | jq -c '[.[] | {w: .week_id, s: .status, t: .total, d: .done, e: ((.error // "") | .[0:160])}]')"
           # AI 예산
           r=$(curl -sS "$URL/rest/v1/ai_usage?select=feature,cost_usd" "${H[@]}")
           echo "$r" | jq -e 'type == "array"' >/dev/null && rec "AI 사용량 기록(admin 읽기)" 1 "$(echo "$r" | jq 'length')건 · 업무 분석 기록 $(echo "$r" | jq '[.[] | select(.feature == "workmap")] | length')건" || rec "AI 사용량 기록(admin 읽기)" 0 "$(echo "$r" | head -c 120)"

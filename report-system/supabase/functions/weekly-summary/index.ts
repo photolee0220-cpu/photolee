@@ -492,7 +492,10 @@ ${context}`, LIB_ASK_SCHEMA);
     return json({ answer: a.answer, sourceIds: (a.sourceIds ?? []).filter((x) => valid.has(x)), model: r.model });
   } catch (e) {
     if (e instanceof Anthropic.RateLimitError) return json({ error: 'AI 사용량이 많아 잠시 후 다시 시도해 주세요.' }, 429);
-    if (e instanceof Anthropic.APIError) return json({ error: `AI 요청이 실패했습니다 (${e.status ?? '연결 오류'}).` }, 502);
+    if (e instanceof Anthropic.APIError) {
+      const limit = /usage limit/i.test(e.message);
+      return json({ error: limit ? 'Anthropic Console의 월 사용 한도에 도달해 AI를 쓸 수 없습니다. 한도를 올리거나 다음 달에 다시 시도해 주세요.' : `AI 요청이 실패했습니다 (${e.status ?? '연결 오류'}).`, detail: e.message.slice(0, 200) }, 502);
+    }
     if (e instanceof Error && e.message === 'refusal') return json({ error: 'AI가 이 요청에 답하지 않았습니다. 질문을 바꿔 보세요.' }, 422);
     if (e instanceof SyntaxError) return json({ error: '답을 읽지 못했습니다. 다시 물어봐 주세요.' }, 502);
     throw e;
