@@ -851,6 +851,11 @@ export const demoApi: Api = {
       persist();
       return structuredClone(m);
     },
+    async setMemberOrder(ids) {
+      requireAdmin();
+      ids.forEach((id, i) => { const m = state.members.find((x) => x.id === id); if (m) m.sort = i + 1; });
+      persist();
+    },
     async saveSettings(next) {
       requireAdmin();
       state.settings = { summaryModel: summaryModel(next.summaryModel).id, layersUrl: (next.layersUrl ?? '').trim(), ai: next.ai, reportNotice: next.reportNotice, noticeVersion: next.noticeVersion ?? state.settings.noticeVersion ?? 1, ackEnabled: next.ackEnabled ?? state.settings.ackEnabled ?? false, youtubeUrl: next.youtubeUrl ?? state.settings.youtubeUrl, links: next.links ?? state.settings.links ?? [] };

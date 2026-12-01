@@ -6,7 +6,7 @@ import { Avatar, Badge, Card, cx, Empty, Segmented, Spinner } from '../component
 import { useState } from 'react';
 import { DailyBoard, DateSwitcher, useDaily } from './Daily';
 import { canViewDept, writesWeekly } from '../lib/access';
-import { activeDepartments, commentsFor, firstLines, has, hasWritten, memberDirective, personEntry, siteWork } from '../lib/derive';
+import { activeDepartments, commentsFor, firstLines, has, hasWritten, memberDirective, memberOrder, personEntry, siteWork } from '../lib/derive';
 import { headingText, isHeading } from '../lib/sections';
 import type { Entry, Member } from '../lib/types';
 import { relativeTime } from '../lib/week';
@@ -19,7 +19,8 @@ export function PeopleGrid({ compact, onlyDepartments }: { compact?: boolean; on
   const { snap, me, openDrawer } = useStore();
   if (!snap) return null;
   const depts = activeDepartments(snap).filter((d) => canViewDept(me, d.id, snap.grants) && (!onlyDepartments || onlyDepartments.includes(d.id)));
-  const people = depts.flatMap((d) => snap.members.filter((m) => m.departmentId === d.id && writesWeekly(m, snap.departments)).map((m) => ({ m, dept: d })));
+  const byOrder = memberOrder(snap.departments);
+  const people = depts.flatMap((d) => snap.members.filter((m) => m.departmentId === d.id && writesWeekly(m, snap.departments)).sort(byOrder).map((m) => ({ m, dept: d })));
   if (!people.length) return <Empty title="볼 수 있는 부서 보고가 없습니다" />;
 
   return (

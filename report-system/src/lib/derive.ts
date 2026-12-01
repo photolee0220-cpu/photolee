@@ -35,12 +35,16 @@ export function activeDepartments(snap: Snapshot): Department[] {
   return snap.departments.filter((d) => d.active).sort((a, b) => a.sort - b.sort);
 }
 
+/** 사람 순서: 부서 순서 → 부서 안 순서(관리자가 정함, 안 정했으면 맨 뒤) → 이름 */
+export function memberOrder(departments: Department[]): (a: Member, b: Member) => number {
+  const order = new Map(departments.map((d) => [d.id, d.sort]));
+  const own = (m: Member) => (m.sort && m.sort > 0 ? m.sort : 1e6);
+  return (a, b) => (order.get(a.departmentId ?? '') ?? 0) - (order.get(b.departmentId ?? '') ?? 0) || own(a) - own(b) || a.name.localeCompare(b.name);
+}
+
 /** 매주 보고를 쓰는 사람: 부서가 있고 활성 상태 */
 export function reporters(snap: Snapshot): Member[] {
-  const order = new Map(snap.departments.map((d) => [d.id, d.sort]));
-  return snap.members
-    .filter((m) => writesWeekly(m, snap.departments))
-    .sort((a, b) => (order.get(a.departmentId!) ?? 0) - (order.get(b.departmentId!) ?? 0));
+  return snap.members.filter((m) => writesWeekly(m, snap.departments)).sort(memberOrder(snap.departments));
 }
 
 /** 이 사람이 이 칸을 썼는지: 부서 업무보고는 본인 칸, 현장 칸은 마지막 저장자뿐 아니라 함께 쓴 사람 모두 */

@@ -5,7 +5,7 @@ import { AttachmentList } from '../components/Attachments';
 import { PhotoStrip } from '../components/Photos';
 import { RichLines } from '../components/RichText';
 import { Avatar, Card, cx, Empty, Spinner } from '../components/ui';
-import { byId, has, visibleSites } from '../lib/derive';
+import { activeDepartments, byId, has, memberOrder, visibleSites } from '../lib/derive';
 import type { Department, Entry, Snapshot } from '../lib/types';
 import { relativeTime } from '../lib/week';
 import { useStore } from '../state/store';
@@ -15,7 +15,9 @@ function reportsOf(snap: Snapshot, dept: Department) {
   const order = new Map(visibleSites(snap).map((s, i) => [s.id, i]));
   const filled = (e: Entry) => e.departmentId === dept.id && has(e.content);
   const site = snap.entries.filter((e) => e.kind === 'site' && filled(e)).sort((a, b) => (order.get(a.siteId ?? '') ?? 999) - (order.get(b.siteId ?? '') ?? 999));
-  const own = snap.entries.filter((e) => e.kind === 'dept' && filled(e));
+  // 부서 업무보고는 사람 순서(관리자가 정한 순서)대로
+  const rank = new Map([...snap.members].sort(memberOrder(snap.departments)).map((m, i) => [m.id, i]));
+  const own = snap.entries.filter((e) => e.kind === 'dept' && filled(e)).sort((a, b) => (rank.get(a.authorId ?? '') ?? 1e6) - (rank.get(b.authorId ?? '') ?? 1e6));
   return { site, own, count: site.length + own.length };
 }
 
@@ -25,7 +27,8 @@ export function Shared() {
   const [pick, setPick] = useState<string | null>(null);
   if (!snap) return <div className="flex justify-center py-20"><Spinner /></div>;
   const targets = snap.grants.filter((g) => g.viewerDepartmentId === me.departmentId).map((g) => g.targetDepartmentId);
-  const depts = snap.departments.filter((d) => targets.includes(d.id));
+  // 부서 버튼은 관리자가 정한 부서 순서대로
+  const depts = activeDepartments(snap).filter((d) => targets.includes(d.id));
   // 처음에는 이번 주 보고가 있는 부서부터
   const dept = depts.find((d) => d.id === pick) ?? depts.find((d) => reportsOf(snap, d).count > 0) ?? depts[0];
   const members = byId(snap.members);

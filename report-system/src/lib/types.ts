@@ -88,6 +88,8 @@ export interface Member {
   dailyEnabled?: boolean;
   /** 주간보고 작성 대상 (관리자가 끌 수 있다. 끄면 미작성 집계·마감 알림에서 빠진다) */
   weeklyEnabled?: boolean;
+  /** 같은 부서 안 순서 (관리자가 정한다, 0·없음은 맨 뒤) */
+  sort?: number;
   /** 업무보고 작성 안내를 확인한 번호와 시각 */
   noticeAckVersion?: number;
   noticeAckAt?: string | null;

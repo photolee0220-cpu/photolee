@@ -21,7 +21,7 @@ const toMember = (r: Row): Member => ({
   id: r.id, username: r.username, name: r.name, title: r.title, departmentId: r.department_id,
   isCeo: r.is_ceo, isAdmin: r.is_admin, isExecutive: !!r.is_executive, active: r.active, mustChangePassword: r.must_change_password,
   affiliation: r.affiliation ?? 'hq', homeSiteId: r.home_site_id ?? null, dailyEnabled: r.daily_enabled !== false, weeklyEnabled: r.weekly_enabled !== false,
-  noticeAckVersion: r.notice_ack_version ?? 0, noticeAckAt: r.notice_ack_at ?? null,
+  noticeAckVersion: r.notice_ack_version ?? 0, noticeAckAt: r.notice_ack_at ?? null, sort: Number(r.sort ?? 0),
 });
 const toDaily = (r: Row): DailyReport => ({
   id: r.id, date: r.date, authorId: r.author_id, departmentId: r.department_id, siteId: r.site_id, authorKind: r.author_kind,
@@ -754,6 +754,10 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
       async createMember(input) {
         const r = await adminCall({ action: 'create', ...input, username: input.username.trim().toLowerCase() });
         return toMember(r.member);
+      },
+      async setMemberOrder(ids) {
+        // 관리자만 고칠 수 있다 (members 'admin update' 권한)
+        for (const [i, id] of ids.entries()) check(await sb.from('members').update({ sort: i + 1 }).eq('id', id));
       },
       async updateMember(m) {
         const before = check(await sb.from('members').select('*').eq('id', m.id).single());

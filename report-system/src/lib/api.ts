@@ -133,6 +133,8 @@ export interface Api {
     setGrants(viewerDepartmentId: string, targetIds: string[]): Promise<Grant[]>;
     createMember(input: NewMemberInput): Promise<Member>;
     updateMember(m: Member): Promise<Member>;
+    /** 같은 부서 안 사람 순서 (앞에서부터 1, 2, 3 …) */
+    setMemberOrder(ids: string[]): Promise<void>;
     /** 로그인 아이디 변경 (비밀번호는 그대로) */
     changeUsername(memberId: string, username: string): Promise<Member>;
     resetPassword(memberId: string, password: string): Promise<void>;

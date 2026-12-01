@@ -10,7 +10,7 @@ import { Avatar, Badge, Button, Card, cx, Empty, Field, IconButton, Input, Modal
 import { affiliationOf, canEditDaily, canReviewDaily, canSetDayStatus, canViewDept, headedDepartments, isInternalMember, isWorkday, writesDaily } from '../lib/access';
 import { newId } from '../lib/api';
 import { api } from '../lib/client';
-import { activeDepartments, byId, has, siteRank, visibleSites } from '../lib/derive';
+import { activeDepartments, byId, has, memberOrder, siteRank, visibleSites } from '../lib/derive';
 import { shrinkImage } from '../lib/image';
 import { DAY_STATUS, type Affiliation, type DailyComment, type DailyPhoto, type DailySnapshot, type DayStatus, type DayStatusKind, type Department, type Member, type Site, type Snapshot } from '../lib/types';
 import { dayLabel, dowOf, relativeTime, shiftDay, todayIso } from '../lib/week';
@@ -40,12 +40,11 @@ export type BoardScope = { kind: 'company' } | { kind: 'team'; deptId: string };
 
 /** 볼 수 있는 일일보고 작성 대상자 */
 function dailyPeople(snap: Snapshot, me: Member, scope: BoardScope): Member[] {
-  const order = new Map(snap.departments.map((d) => [d.id, d.sort]));
   return snap.members
     .filter((m) => writesDaily(m) && (scope.kind === 'team'
       ? m.departmentId === scope.deptId && isInternalMember(m, snap.departments)
       : !isInternalMember(m, snap.departments) && canViewDept(me, m.departmentId, snap.grants)))
-    .sort((a, b) => (order.get(a.departmentId!) ?? 0) - (order.get(b.departmentId!) ?? 0) || a.name.localeCompare(b.name));
+    .sort(memberOrder(snap.departments));
 }
 
 const statusLabel = (k: DayStatusKind) => DAY_STATUS.find((x) => x.id === k)?.label ?? '';
@@ -630,8 +629,8 @@ function HqBoard({ date, data, people, reload }: { date: string; data: DailySnap
   const rank = siteRank(snap);
   const depts = byId(activeDepartments(snap));
   // 부서 순서대로 한 격자에. 작성한 사람이 앞에
-  const order = new Map(activeDepartments(snap).map((d, i) => [d.id, i]));
-  const list = [...people].sort((a, b) => Number(wrote(data, b.id)) - Number(wrote(data, a.id)) || (order.get(a.departmentId!) ?? 0) - (order.get(b.departmentId!) ?? 0));
+  const byOrder = memberOrder(snap.departments);
+  const list = [...people].sort((a, b) => Number(wrote(data, b.id)) - Number(wrote(data, a.id)) || byOrder(a, b));
   const siteName = (id: string) => sites.get(id)?.name ?? '현장';
   const full = list.find((m) => m.id === openId);
   // 같은 줄의 칸은 높이를 맞추고(격자 기본), 긴 내용은 잘라서 보여 준다

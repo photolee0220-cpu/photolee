@@ -1,5 +1,5 @@
 import {
-  ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, Bell, Building2, CheckCircle2, DatabaseBackup, Download, HardDrive, KeyRound, Layers, ListPlus, MessagesSquare, Pencil, Plus, ShieldCheck, Sparkles, Trash2, UserPlus, Users,
+  ListOrdered, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, Bell, Building2, CheckCircle2, DatabaseBackup, Download, HardDrive, KeyRound, Layers, ListPlus, MessagesSquare, Pencil, Plus, ShieldCheck, Sparkles, Trash2, UserPlus, Users,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Logo } from '../../components/AppShell';
@@ -7,7 +7,7 @@ import { dueInfo } from '../../components/SiteCard';
 import { Avatar, Badge, Button, Card, cx, Empty, Field, IconButton, Input, Modal, Segmented, Select, Spinner, StageChip, Toggle } from '../../components/ui';
 import { newId, type SiteHistoryItem, type WeekSummary } from '../../lib/api';
 import { api } from '../../lib/client';
-import { activeDepartments, isCompleted } from '../../lib/derive';
+import { activeDepartments, isCompleted, memberOrder } from '../../lib/derive';
 import { formatBytes, triggerDownload } from '../../lib/fileTypes';
 import { buildMediaZip, downloadMediaZip, estimateBytes, zipFileName } from '../../lib/mediaZip';
 import { SUMMARY_MODELS } from '../../lib/models';
@@ -462,7 +462,7 @@ function MembersAdmin() {
   const admins = snap.members.filter((m) => m.isAdmin && m.active);
   const list = snap.members
     .filter((m) => !q || m.name.includes(q) || m.username.includes(q) || (depts.get(m.departmentId ?? '')?.name ?? '').includes(q))
-    .sort((a, b) => Number(b.active) - Number(a.active) || (depts.get(a.departmentId ?? '')?.sort ?? 0) - (depts.get(b.departmentId ?? '')?.sort ?? 0));
+    .sort((a, b) => Number(b.active) - Number(a.active) || memberOrder(snap.departments)(a, b));
 
   return (
     <div className="space-y-8">
@@ -688,8 +688,18 @@ function DeptsAdmin() {
   const { run } = useRun();
   const [name, setName] = useState('');
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [ordering, setOrdering] = useState<string | null>(null);
   if (!snap) return <Spinner />;
   const depts = [...snap.departments].sort((a, b) => a.sort - b.sort);
+  const peopleOf = (id: string) => snap.members.filter((m) => m.active && m.departmentId === id).sort(memberOrder(snap.departments));
+  // 같은 부서 안 사람 순서: 한 칸 옮긴 뒤 부서 전체 순서를 1, 2, 3 …으로 저장
+  const movePerson = (deptId: string, i: number, dir: -1 | 1) => {
+    const list = peopleOf(deptId).map((m) => m.id);
+    const j = i + dir;
+    if (j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    void run(() => api.admin.setMemberOrder(list));
+  };
   const active = depts.filter((d) => d.active);
   const headcount = (id: string) => snap.members.filter((m) => m.active && m.departmentId === id).length;
 
@@ -733,9 +743,27 @@ function DeptsAdmin() {
               )}
               <Toggle checked={d.active} onChange={(v) => run(() => api.admin.saveDepartment({ ...d, active: v }))} label="사용" />
               <div className="flex">
+                <Button size="sm" tone="ghost" onClick={() => setOrdering(ordering === d.id ? null : d.id)} aria-expanded={ordering === d.id}><ListOrdered size={14} />사람 순서</Button>
                 <Button size="sm" tone="ghost" onClick={() => setRenaming({ id: d.id, name: d.name })}><Pencil size={14} />이름 변경</Button>
                 <IconButton label="삭제" onClick={() => run(() => api.admin.deleteDepartment(d.id), `${d.name} 부서를 삭제했습니다`)}><Trash2 size={15} /></IconButton>
               </div>
+              {ordering === d.id && (
+                <div className="basis-full rounded-xl bg-sunken/60 p-2">
+                  <p className="px-2 pb-1.5 text-[12px] text-ink-3">이 순서대로 대시보드·부서 보고·일일보고·함께 보는 부서에 나옵니다.</p>
+                  {!peopleOf(d.id).length ? <p className="px-2 py-2 text-[13px] text-ink-3">이 부서에 사람이 없습니다.</p> : (
+                    <ol>
+                      {peopleOf(d.id).map((m, i, arr) => (
+                        <li key={m.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-surface">
+                          <span className="w-5 text-right text-[12.5px] font-bold text-ink-3">{i + 1}</span>
+                          <span className="min-w-0 flex-1 truncate text-[14px] font-semibold">{m.name} <span className="font-normal text-ink-3">{m.title}</span></span>
+                          <button aria-label={`${m.name} 위로`} disabled={i === 0} onClick={() => movePerson(d.id, i, -1)} className="rounded p-1 text-ink-3 hover:bg-sunken hover:text-ink disabled:opacity-25"><ArrowUp size={15} /></button>
+                          <button aria-label={`${m.name} 아래로`} disabled={i === arr.length - 1} onClick={() => movePerson(d.id, i, 1)} className="rounded p-1 text-ink-3 hover:bg-sunken hover:text-ink disabled:opacity-25"><ArrowDown size={15} /></button>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              )}
             </div>
           ))}
         </div>
