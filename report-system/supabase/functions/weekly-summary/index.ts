@@ -368,6 +368,137 @@ async function workmapCollect(service: Db, client: Anthropic) {
   return { runs: out };
 }
 
+/* ───────────── 자료실 AI (mode 'library-ask' / 'library-summary') ───────────── */
+// 전체 자료실 권한(대표·관리자·권한 받은 사람)만. 1:1 대화 파일은 넣지 않는다. 월 예산 안에서 Sonnet, 모자라면 Haiku.
+
+const LIB_ASK_SCHEMA = obj({ answer: S, sourceIds: SA });
+const LIB_STOP = /^(정리|정리해|해줘|찾아|찾아줘|관련|자료|서류|내용|알려|알려줘|어떻게|무엇|뭐|모두|전부|좀|대한|있는|했어|됐어|있어|보여|보여줘|요약|요약해)$/;
+
+async function library(service: Db, body: Record<string, unknown>, authHeader: string): Promise<Response> {
+  const caller = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: authHeader } } });
+  const { data: auth } = await caller.auth.getUser();
+  if (!auth.user) return json({ error: '로그인이 필요합니다.' }, 401);
+  const { data: allowed } = await caller.rpc('can_see_archive');
+  if (allowed !== true) return json({ error: '자료실 AI는 대표님·관리자·권한 받은 사람만 쓸 수 있습니다.' }, 403);
+  const { data: aiRow } = await service.from('app_settings').select('value').eq('key', 'ai_enabled').maybeSingle();
+  if ((aiRow?.value as Record<string, boolean> | null)?.master === false) return json({ error: '관리자가 AI 기능을 꺼 두었습니다.' }, 403);
+  const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
+  if (!apiKey) return json({ error: 'AI용 API 키가 아직 설정되지 않았습니다.' }, 503);
+  const client = new Anthropic({ apiKey });
+  const budget = await budgetState(service);
+  // 예산: Sonnet으로 해도 95% 안이면 Sonnet, 아니면 Haiku, 그것도 넘치면 쉰다
+  const pick = (inTok: number, outTok: number) => budget.spentUsd + costUsd('claude-sonnet-5-5', inTok, outTok) <= budget.capUsd * 0.95 ? 'claude-sonnet-5-5'
+    : budget.spentUsd + costUsd('claude-haiku-5-5', inTok, outTok) <= budget.capUsd ? 'claude-haiku-5-5' : null;
+  const noBudget = () => json({ error: `이번 달 AI 예산(${won(budget.capUsd, budget.krwPerUsd)})을 거의 다 써서 AI 기능을 쉬고 있습니다. 바로 검색은 계속 쓸 수 있습니다.` }, 402);
+  const call = async (model: string, system: string, user: string, schema?: unknown) => {
+    // deno-lint-ignore no-explicit-any
+    const req: any = { model, max_tokens: 8000, system, messages: [{ role: 'user', content: user }], output_config: { effort: 'low', ...(schema ? { format: { type: 'json_schema', schema } } : {}) } };
+    const res = model === 'claude-haiku-5-5' ? await client.messages.create(req) : await client.beta.messages.create({ ...req, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+    await recordUsage(service, String(body.mode), res.model, res.usage).catch(() => undefined);
+    if (res.stop_reason === 'refusal') throw new Error('refusal');
+    // deno-lint-ignore no-explicit-any
+    return { text: res.content.filter((b: any) => b.type === 'text').map((b: any) => b.text).join(''), model: res.model };
+  };
+  // 경로 → 글자·이름 (1:1 대화 파일은 뺀다)
+  const { data: rooms } = await service.from('chat_rooms').select('id, name, kind, site_id');
+  const roomOf = new Map((rooms ?? []).map((r: { id: string; name: string; kind: string; site_id: string | null }) => [r.id, r]));
+  const { data: sites } = await service.from('sites').select('id, name');
+  const siteName = new Map((sites ?? []).map((s: { id: string; name: string }) => [s.id, s.name]));
+
+  try {
+    if (body.mode === 'library-summary') {
+      const path = String(body.path ?? '');
+      if (!path) return json({ error: '자료를 찾을 수 없습니다.' }, 400);
+      const { data: cached } = await service.from('file_summaries').select('summary').eq('path', path).maybeSingle();
+      if (cached?.summary) return json({ summary: cached.summary, cached: true });
+      const [{ data: ft }, { data: sd }] = await Promise.all([
+        service.from('file_texts').select('text, room_id').eq('path', path).maybeSingle(),
+        service.from('site_docs').select('text, title, category').eq('storage_path', path).maybeSingle(),
+      ]);
+      if (ft?.room_id && roomOf.get(ft.room_id)?.kind === 'dm') return json({ error: '1:1 대화의 파일은 요약하지 않습니다.' }, 403);
+      const text = String(ft?.text || sd?.text || '').trim();
+      if (!text) return json({ error: '이 자료에는 읽을 수 있는 글자가 없습니다. (사진·스캔본·옛 한글 파일은 글자를 읽지 못합니다)' }, 422);
+      const body_ = text.slice(0, 60000);
+      const model = pick(body_.length / 1.2 + 800, 1500);
+      if (!model) return noBudget();
+      const r = await call(model, '당신은 건설회사(교회 건축 종합건설사) 경영진을 돕는 비서입니다. 자료를 읽고 바쁜 대표님이 1분 안에 파악하도록 요약합니다.',
+        `아래 자료(${String(body.name ?? sd?.title ?? '')})를 한국어로 요약해 주세요.
+- 맨 위에 한 줄 요약
+- 이어서 "• " 글머리표로 5~10줄: 결정사항, 일정·기한, 수량·금액, 해야 할 일(누가/언제), 위험·문제점 순서로, 자료에 있는 것만
+- 자료에 없는 내용은 쓰지 말고, 사람 평가는 하지 마세요.
+
+자료:
+${body_}`);
+      const summary = r.text.trim();
+      await service.from('file_summaries').upsert({ path, summary, model: r.model });
+      return json({ summary, model: r.model });
+    }
+
+    // library-ask
+    const question = String(body.question ?? '').trim().slice(0, 500);
+    if (!question) return json({ error: '물어볼 내용을 써 주세요.' }, 400);
+    const words = question.replace(/[?.,!·~"'()]/g, ' ').split(/\s+/)
+      .map((w) => w.replace(/(을|를|이|가|은|는|의|에|와|과|도|로|으로|에서|해줘|줘|까지|부터)$/, ''))
+      .filter((w) => w.length >= 2 && !LIB_STOP.test(w));
+    const [{ data: docs }, { data: fts }] = await Promise.all([
+      service.from('site_docs').select('id, title, category, doc_date, site_id, storage_path, text, message_id, created_at').order('created_at', { ascending: false }).limit(600),
+      service.from('file_texts').select('path, text, room_id, message_id, created_at').order('created_at', { ascending: false }).limit(600),
+    ]);
+    const msgIds = [...new Set((fts ?? []).map((f: { message_id: string }) => f.message_id).filter(Boolean))];
+    const { data: msgs } = msgIds.length ? await service.from('chat_messages').select('id, attachments, created_at').in('id', msgIds) : { data: [] };
+    const nameOf = new Map<string, string>();
+    (msgs ?? []).forEach((m: { attachments: { path: string; name: string }[] }) => (m.attachments ?? []).forEach((a) => nameOf.set(a.path, a.name)));
+    type Cand = { id: string; head: string; text: string; at: string };
+    const cands: Cand[] = [];
+    const seen = new Set<string>();
+    for (const d of docs ?? []) {
+      seen.add(d.storage_path);
+      cands.push({ id: d.storage_path, at: d.created_at, text: String(d.text ?? ''),
+        head: `${d.category} · ${d.title} · ${siteName.get(d.site_id) ?? '현장'} · ${d.doc_date}` });
+    }
+    for (const f of fts ?? []) {
+      const room = roomOf.get(f.room_id) as { kind: string; name: string; site_id: string | null } | undefined;
+      if (!room || room.kind === 'dm' || seen.has(f.path)) continue;
+      cands.push({ id: f.path, at: f.created_at, text: String(f.text ?? ''),
+        head: `채팅 파일 · ${nameOf.get(f.path) ?? '파일'} · ${room.site_id ? siteName.get(room.site_id) ?? room.name : room.name} · ${String(f.created_at).slice(0, 10)}` });
+    }
+    const score = (c: Cand) => words.reduce((n, w) => n + (c.head.includes(w) ? 3 : 0) + (c.text.includes(w) ? 2 : 0), 0);
+    let chosen = cands.map((c) => ({ c, s: score(c) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s || b.c.at.localeCompare(a.c.at)).slice(0, 12).map((x) => x.c);
+    if (!chosen.length) chosen = [...cands].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8);
+    let used = 0;
+    const context = chosen.map((c) => {
+      const room = Math.max(0, 80_000 - used);
+      const t = c.text.slice(0, Math.min(8000, room));
+      used += t.length;
+      return `[id: ${c.id}] ${c.head}\n${t || '(본문 글자 없음)'}`;
+    }).join('\n\n---\n\n');
+    if (!cands.length) return json({ answer: '아직 자료실에 글자를 읽어 둔 자료가 없습니다. 현장 서류나 PDF·엑셀 파일이 올라오면 물어볼 수 있습니다.', sourceIds: [] });
+    const model = pick((context.length + question.length) / 1.2 + 1500, 2500);
+    if (!model) return noBudget();
+    const r = await call(model,
+      '당신은 건설회사(교회 건축 종합건설사)의 자료실 담당 비서입니다. 대표님·관리자의 질문에, 주어진 자료에 근거해서만 한국어로 답합니다.',
+      `질문: ${question}
+
+규칙
+- 아래 자료에 있는 내용만 근거로 답합니다. 없으면 "자료에서 찾지 못했습니다"라고 하고, 어떤 자료를 더 올리면 되는지 한 줄 덧붙입니다.
+- 결론을 먼저 1~2문장으로, 이어서 필요한 만큼 "• " 글머리표로 정리합니다 (날짜·현장·수량·금액·결정사항·할 일을 구체적으로).
+- 각 내용 끝에 근거 자료를 (자료 이름, 날짜)로 짧게 붙입니다.
+- sourceIds에는 실제로 근거로 쓴 자료의 [id: ...] 값만 넣습니다.
+
+자료 (${chosen.length}건)
+${context}`, LIB_ASK_SCHEMA);
+    const a = JSON.parse(r.text) as { answer: string; sourceIds: string[] };
+    const valid = new Set(chosen.map((c) => c.id));
+    return json({ answer: a.answer, sourceIds: (a.sourceIds ?? []).filter((x) => valid.has(x)), model: r.model });
+  } catch (e) {
+    if (e instanceof Anthropic.RateLimitError) return json({ error: 'AI 사용량이 많아 잠시 후 다시 시도해 주세요.' }, 429);
+    if (e instanceof Anthropic.APIError) return json({ error: `AI 요청이 실패했습니다 (${e.status ?? '연결 오류'}).` }, 502);
+    if (e instanceof Error && e.message === 'refusal') return json({ error: 'AI가 이 요청에 답하지 않았습니다. 질문을 바꿔 보세요.' }, 422);
+    if (e instanceof SyntaxError) return json({ error: '답을 읽지 못했습니다. 다시 물어봐 주세요.' }, 502);
+    throw e;
+  }
+}
+
 function toBase64(bytes: Uint8Array): string {
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -382,6 +513,7 @@ Deno.serve(async (req) => {
   const body = await req.json().catch(() => ({}));
   // 업무 분석: 예약 작업(비밀값) 또는 찐관리자(admin 계정)
   if (body.mode === 'workmap' || body.mode === 'workmap-collect') return workmap(service, body, req.headers.get('Authorization') ?? '');
+  if (body.mode === 'library-ask' || body.mode === 'library-summary') return library(service, body, req.headers.get('Authorization') ?? '');
   const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
     global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
   });

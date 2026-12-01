@@ -649,8 +649,8 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
         const lines = scored.map(({ x }, i) => `${i + 1}. ${x.category ? `[${x.category}] ` : ''}${x.name} — ${x.roomName ?? ''} ${x.at.slice(5, 10).replace('-', '/')}\n   ${snip(x)}`);
         return delay({ answer: `관련 자료 ${scored.length}건을 찾았습니다.\n\n${lines.join('\n')}\n\n(체험판 견본 답변입니다. 실제 사이트에서는 AI가 자료 내용을 읽고 질문에 맞게 요약·정리해 드립니다.)`, sourceIds: scored.map((r) => r.x.id) }, 900);
       },
-      async summarize(itemId) {
-        const x = archiveItems().find((i) => i.id === itemId) ?? docsAsItems().find((i) => i.id === itemId);
+      async summarize(item) {
+        const x = archiveItems().find((i) => i.id === item.id) ?? docsAsItems().find((i) => i.id === item.id);
         if (!x) throw new ApiError('자료를 찾을 수 없습니다.');
         const lines = (x.text ?? '').split(/\n+/).map((l) => l.trim()).filter((l) => l.length > 6).slice(0, 5);
         if (!lines.length) return delay('이 자료에는 읽을 수 있는 글자가 없습니다. (사진·스캔본은 실제 사이트에서 AI가 먼저 글자를 읽어 둡니다)', 500);

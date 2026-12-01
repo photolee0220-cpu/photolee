@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ApiError } from './api';
 import { shrinkImage } from './image';
-import { pdfText } from './pdfPages';
+import { fileText } from './fileText';
 import { ruleText, safetyHits, stripMarks } from './safetyRules';
 import {
   DEFAULT_TALK_SETTINGS, type ChatAttachment, type ChatMessage, type ChatRoom, type Inquiry, type Notice, type RoomSummary, type SafetyTip,
@@ -55,6 +55,10 @@ const toSite = (r: Row): Site => ({
 
 const extOf = (name: string) => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? 'bin').toLowerCase();
 const isPdf = (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+
+async function fnError(error: unknown): Promise<string | null> {
+  try { const b = await (error as { context?: Response }).context?.json(); return b?.error ?? null; } catch { return null; }
+}
 
 export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Promise<Member | null>): TalkApi {
   async function me(): Promise<Member> {
@@ -141,7 +145,7 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
       let t: ReturnType<typeof setTimeout> | undefined;
       const debounced = () => { clearTimeout(t); t = setTimeout(fn, 400); };
       const ch = sb.channel(`talk-${Math.random().toString(36).slice(2)}`);
-      for (const table of ['chat_messages', 'chat_rooms', 'chat_room_members', 'notices', 'notice_reads', 'inquiries', 'site_docs']) {
+      for (const table of ['chat_messages', 'chat_rooms', 'chat_room_members', 'notices', 'notice_reads', 'inquiries', 'site_docs', 'chat_reactions']) {
         ch.on('postgres_changes', { event: '*', schema: 'public', table }, debounced);
       }
       let first = true;
@@ -174,7 +178,11 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
         }
       }
       const urls = await sign(rows.flatMap((r) => ((r.attachments ?? []) as Row[]).map((a) => a.path)));
-      return rows.map((r) => toMessage(r, urls));
+      // 공감
+      const reacts = rows.length ? (check(await sb.from('chat_reactions').select('message_id, member_id, emoji').in('message_id', rows.map((r) => r.id))) as Row[]) : [];
+      const byMsg = new Map<string, Record<string, string[]>>();
+      reacts.forEach((x) => { const r = byMsg.get(x.message_id) ?? {}; (r[x.emoji] ??= []).push(x.member_id); byMsg.set(x.message_id, r); });
+      return rows.map((r) => ({ ...toMessage(r, urls), reactions: byMsg.get(r.id) }));
     },
 
     async send({ roomId, text, files = [], replyToId = null, inquiryId = null, docCategory = null }) {
@@ -182,18 +190,23 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
       if (!room) throw new ApiError('이 방에 들어가 있지 않습니다.');
       const attachments: Row[] = [];
       const docs: Row[] = [];
+      const texts: { path: string; text: string }[] = [];
       for (const f of files) {
         const up = await put(`room/${roomId}`, f);
         attachments.push({ id: up.path, name: f.name, kind: up.kind, path: up.path, size: up.size, width: up.width, height: up.height });
+        // PDF·엑셀·한글·워드는 글자를 읽어 둔다 (자료실 검색·AI용)
+        const body = up.kind === 'file' ? await fileText(f) : '';
+        if (body.trim()) texts.push({ path: up.path, text: body });
         if (docCategory && room.site_id) {
           docs.push({ name: f.name, title: f.name.replace(/\.[^.]+$/, ''), fileType: up.kind === 'image' ? 'image' : isPdf(f) ? 'pdf' : 'file', path: up.path, size: up.size,
-            text: isPdf(f) ? await pdfText(URL.createObjectURL(f)).catch(() => '') : '' });
+            text: isPdf(f) ? body : '' });
         }
       }
       const msg = check(await sb.rpc('send_message', {
         p_room: roomId, p_text: text, p_attachments: attachments, p_reply: isUuid(replyToId) ? replyToId : null, p_inquiry: isUuid(inquiryId) ? inquiryId : null,
         p_doc_category: docs.length ? docCategory : null, p_docs: docs,
       })) as Row;
+      if (texts.length) void sb.rpc('save_file_texts', { p_message: msg.id, p_items: texts }).then(() => undefined, () => undefined);
       // 글자 없는 PDF·사진 자료는 AI가 읽어 둔다
       if (docs.some((d) => !String(d.text).trim())) {
         const saved = check(await sb.from('site_docs').select('id, text').eq('message_id', msg.id)) as Row[];
@@ -213,8 +226,7 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
       return rows.map((r) => toMessage(r, urls));
     },
     async note(roomId, text, replyToId = null) { check(await sb.rpc('post_note', { p_room: roomId, p_text: text, p_reply: isUuid(replyToId) ? replyToId : null })); },
-    // 아래 둘은 체험판 확인 뒤 서버에 붙인다
-    async react() { throw new ApiError('준비 중인 기능입니다.'); },
+    async react(messageId, emoji) { check(await sb.rpc('toggle_reaction', { p_message: messageId, p_emoji: emoji })); },
     async setStarred(roomId, starred) { check(await sb.rpc('set_room_starred', { p_room: roomId, p_starred: starred })); },
 
     async editMessage(id, text) { return toMessage(check(await sb.rpc('edit_message', { p_id: id, p_text: text }))); },
@@ -258,7 +270,7 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
       async upload({ siteId, category, docDate, title, note, file }) {
         const up = await put(`site/${siteId}`, file);
         const pdf = isPdf(file);
-        const text = pdf ? await pdfText(URL.createObjectURL(file)).catch(() => '') : '';
+        const text = await fileText(file);
         const r = check(await sb.rpc('add_site_doc', {
           p_site: siteId, p_category: category, p_date: docDate, p_title: title, p_note: note, p_file_name: file.name,
           p_file_type: up.kind === 'image' ? 'image' : pdf ? 'pdf' : 'file', p_path: up.path, p_size: up.size, p_text: text,
@@ -371,13 +383,23 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
         return rows.map((r): ArchiveItem => ({
           id: String(r.id), kind: r.kind, name: r.name, url: urls.get(`${r.bucket}/${r.path}`) ?? '', size: Number(r.size ?? 0), at: r.at, authorId: r.authorId ?? '',
           source: r.source, siteId: r.siteId ?? null, roomId: r.roomId ?? null, roomName: r.roomName ?? null, messageId: r.messageId ?? null, category: r.category ?? null,
+          text: r.text || undefined, path: r.path,
         })).filter((x) => x.url);
       },
     },
 
+    // 자료실 AI: 서버가 권한·월 예산을 확인하고, 관련 자료를 골라 AI에 보낸다. 요약은 저장해 두고 다시 쓴다
     library: {
-      async ask() { throw new ApiError('준비 중인 기능입니다.'); },
-      async summarize() { throw new ApiError('준비 중인 기능입니다.'); },
+      async ask(question) {
+        const { data, error } = await sb.functions.invoke('weekly-summary', { body: { mode: 'library-ask', question } });
+        if (error || data?.error) throw new ApiError(data?.error ?? (await fnError(error)) ?? 'AI가 답하지 못했습니다.');
+        return { answer: data.answer, sourceIds: data.sourceIds ?? [], model: data.model };
+      },
+      async summarize(item) {
+        const { data, error } = await sb.functions.invoke('weekly-summary', { body: { mode: 'library-summary', path: item.path, name: item.name } });
+        if (error || data?.error) throw new ApiError(data?.error ?? (await fnError(error)) ?? '요약하지 못했습니다.');
+        return String(data.summary ?? '');
+      },
     },
 
     admin: {

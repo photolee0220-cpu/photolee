@@ -167,6 +167,8 @@ export interface ArchiveItem {
   category: string | null;
   /** AI·검색용 본문 글자 (PDF·엑셀에서 읽어 둔 것). 없으면 이름으로만 찾는다 */
   text?: string;
+  /** 저장소 경로 (서버 AI가 근거로 돌려주는 값) */
+  path?: string;
 }
 
 /** 자료실 AI 답: 정리한 답 + 근거 자료 */
@@ -331,7 +333,7 @@ export interface TalkApi {
   /** 자료실 AI: 질문하면 관련 자료를 골라 정리, 자료 한 건 요약 (요약은 저장해 두고 다시 쓴다) */
   library: {
     ask(question: string): Promise<LibraryAnswer>;
-    summarize(itemId: string): Promise<string>;
+    summarize(item: ArchiveItem): Promise<string>;
   };
   admin: {
     /** 1:1을 뺀 모든 방 (관리자) */

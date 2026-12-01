@@ -48,6 +48,14 @@ export function LibraryPage() {
   const [open, setOpen] = useState<ArchiveItem | null>(null);
   const [photos, setPhotos] = useState<{ list: ArchiveItem[]; i: number } | null>(null);
   const [upload, setUpload] = useState(false);
+  // 직원 화면은 목록에 본문 글자가 없어서 서버 내용 검색을 함께 쓴다
+  const [contentHits, setContentHits] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    const term = q.trim();
+    if (full || term.length < 2) { setContentHits(new Set()); return; }
+    const t = setTimeout(() => { api.talk.docs.search(term).then((ids) => setContentHits(new Set(ids))).catch(() => undefined); }, 300);
+    return () => clearTimeout(t);
+  }, [q, full]);
   const cats = useCategories(data);
   const siteNames = useMemo(() => new Map((snap?.sites ?? []).map((s) => [s.id, s.name])), [snap]);
   const members = useMemo(() => byId(snap?.members ?? []), [snap]);
@@ -66,7 +74,7 @@ export function LibraryPage() {
   if (!data || !items) return <div className="flex justify-center py-20"><Spinner /></div>;
   const placeOf = (x: ArchiveItem) => (x.siteId ? siteNames.get(x.siteId) ?? '현장' : x.roomName ?? '본사');
   const t = q.trim().toLowerCase();
-  const hits = t ? items.filter((x) => `${x.name} ${placeOf(x)} ${x.category ?? ''} ${members.get(x.authorId)?.name ?? ''} ${x.text ?? ''}`.toLowerCase().includes(t)) : [];
+  const hits = t ? items.filter((x) => contentHits.has(x.id) || `${x.name} ${placeOf(x)} ${x.category ?? ''} ${members.get(x.authorId)?.name ?? ''} ${x.text ?? ''}`.toLowerCase().includes(t)) : [];
   const allSites = visibleSites(snap!);
   const uploadable = allSites.filter((s) => me.isCeo || me.isAdmin || data.rooms.some((r) => r.room.siteId === s.id));
   const openItem = (x: ArchiveItem, list?: ArchiveItem[]) => {
@@ -131,7 +139,7 @@ interface Ctx { placeOf(x: ArchiveItem): string; members: Map<string, { name: st
 /* ───────────── AI 답 ───────────── */
 
 function AnswerCard({ ask, items, ctx, onClose }: { ask: { q: string; busy: boolean; answer?: LibraryAnswer }; items: ArchiveItem[]; ctx: Ctx; onClose(): void }) {
-  const sources = (ask.answer?.sourceIds ?? []).map((id) => items.find((x) => x.id === id)).filter(Boolean) as ArchiveItem[];
+  const sources = [...new Set(ask.answer?.sourceIds ?? [])].map((id) => items.find((x) => x.id === id || x.path === id)).filter(Boolean) as ArchiveItem[];
   return (
     <Card className="overflow-hidden">
       <div className="flex items-center gap-2 border-b border-line bg-brand-soft/50 px-4 py-2.5">
@@ -353,7 +361,7 @@ function FileViewer({ item, place, who, canAi, onClose }: { item: ArchiveItem; p
   }, [onClose]);
   const summarize = async () => {
     setSum({ busy: true });
-    try { setSum({ busy: false, text: await api.talk.library.summarize(item.id) }); } catch (e) { setSum(null); toast(e instanceof Error ? e.message : '요약하지 못했습니다.', 'error'); }
+    try { setSum({ busy: false, text: await api.talk.library.summarize(item) }); } catch (e) { setSum(null); toast(e instanceof Error ? e.message : '요약하지 못했습니다.', 'error'); }
   };
   return createPortal(
     <div className="fixed inset-0 z-[70] flex flex-col bg-[#111]" style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}>

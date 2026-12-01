@@ -259,6 +259,27 @@ jobs:
           an=$(curl -sS "$URL/rest/v1/work_analyses?week_id=eq.$W&select=model,result" "${H[@]}")
           n=$(echo "$an" | jq 'length')
           shape=$(echo "$an" | jq -c '{opus: ([.[] | select(.model | test("opus"))] | length), tasks: ([.[].result.tasks // [] | length] | add // 0), ideas: ([.[].result.ideas // [] | length] | add // 0), withAsIs: ([.[].result.ideas // [] | .[] | select((.asIs // "") != "")] | length), evidence: ([.[].result.tasks // [] | .[] | select((.evidence // "") != "")] | length)}')
+          # 채팅 공감 · 자료실
+          for tb in chat_reactions file_texts file_summaries; do
+            r=$(curl -sS "$URL/rest/v1/$tb?select=*&limit=1" "${H[@]}")
+            echo "$r" | jq -e 'type == "array"' >/dev/null && rec "표: $tb" 1 "admin 읽기 가능" || rec "표: $tb" 0 "$(echo "$r" | head -c 120)"
+            a=$(curl -sS "$URL/rest/v1/$tb?select=*" -H "apikey: $ANON" | jq 'if type == "array" then length else 0 end')
+            [ "$a" = 0 ] && rec "$tb: 로그인 안 한 사람 차단" 1 "0건" || rec "$tb: 로그인 안 한 사람 차단" 0 "$a"
+          done
+          rr=$(curl -sS -X POST "$URL/rest/v1/rpc/toggle_reaction" "${H[@]}" -H "Content-Type: application/json" -d '{"p_message":"00000000-0000-0000-0000-000000000000","p_emoji":"🔥"}')
+          echo "$rr" | grep -q "쓸 수 없는 공감" && rec "공감: 정해진 표시만" 1 "거절 확인" || rec "공감: 정해진 표시만" 0 "$(echo "$rr" | head -c 120)"
+          al=$(curl -sS -X POST "$URL/rest/v1/rpc/archive_list" "${H[@]}" -H "Content-Type: application/json" -d '{}')
+          echo "$al" | jq -e 'type == "array"' >/dev/null && rec "자료실 목록에 본문 글자" 1 "$(echo "$al" | jq '[.[] | select((.text // "") != "")] | length')건에 글자" || rec "자료실 목록에 본문 글자" 0 "$(echo "$al" | head -c 120)"
+          le=$(curl -sS -X POST "$URL/functions/v1/weekly-summary" "${H[@]}" -H "Content-Type: application/json" -d '{"mode":"library-ask","question":""}')
+          echo "$le" | grep -q "물어볼 내용" && rec "자료실 AI: admin 통과·형식 검사" 1 "ok" || rec "자료실 AI: admin 통과·형식 검사" 0 "$(echo "$le" | head -c 150)"
+          c=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$URL/functions/v1/weekly-summary" -H "apikey: $ANON" -H "Content-Type: application/json" -d '{"mode":"library-ask","question":"회의록"}')
+          [ "$c" = 401 ] && rec "자료실 AI: 로그인 안 한 사람 거절" 1 "401" || rec "자료실 AI: 로그인 안 한 사람 거절" 0 "HTTP $c"
+          # 실제 AI 질문은 처음 한 번만 (점검 때마다 비용이 나가지 않게)
+          asked=$(curl -sS "$URL/rest/v1/ai_usage?feature=eq.library-ask&select=id&limit=1" "${H[@]}" | jq 'length')
+          if [ "$asked" = 0 ]; then
+            la=$(curl -sS -X POST "$URL/functions/v1/weekly-summary" "${H[@]}" -H "Content-Type: application/json" -d '{"mode":"library-ask","question":"최근 회의록에서 정한 일정 정리해줘"}')
+            echo "$la" | jq -e '.answer | length > 10' >/dev/null && rec "자료실 AI 질문(실제 1회)" 1 "답 $(echo "$la" | jq '.answer | length')자 · 근거 $(echo "$la" | jq '.sourceIds | length')건 · $(echo "$la" | jq -r '.model')" || rec "자료실 AI 질문(실제 1회)" 0 "$(echo "$la" | head -c 150)"
+          else rec "자료실 AI 질문(실제 1회)" 1 "이미 확인함(건너뜀)"; fi
           # AI 예산
           r=$(curl -sS "$URL/rest/v1/ai_usage?select=feature,cost_usd" "${H[@]}")
           echo "$r" | jq -e 'type == "array"' >/dev/null && rec "AI 사용량 기록(admin 읽기)" 1 "$(echo "$r" | jq 'length')건 · 업무 분석 기록 $(echo "$r" | jq '[.[] | select(.feature == "workmap")] | length')건" || rec "AI 사용량 기록(admin 읽기)" 0 "$(echo "$r" | head -c 120)"
