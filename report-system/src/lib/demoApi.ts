@@ -7,6 +7,7 @@ import { shiftDay } from './week';
 import { wroteEntry } from './derive';
 import { createDemoTalk, resetDemoTalk } from './demoTalk';
 import { createDemoWorkmap } from './demoWorkmap';
+import { createDemoBriefings } from './demoBriefings';
 import type { ArchiveItem } from './talkTypes';
 import { askClaudeForSummary, askClaudeJson, parseSiteSummary } from './summary';
 import { checkAttachable, triggerDownload } from './fileTypes';
@@ -502,6 +503,21 @@ export const demoApi: Api = {
   },
 
   workmap: createDemoWorkmap({ me: () => me(), departments: () => state.departments, reportWeek: demoReportWeek, key: KEY }),
+
+  briefings: createDemoBriefings({
+    me: () => me(), members: () => state.members, key: KEY,
+    appendDirective(memberId, line) {
+      let d = state.directives.find((x) => x.weekId === demoReportWeek && x.targetKind === 'member' && x.memberId === memberId && x.slot === null);
+      if (!d) { d = { id: newId('dv'), weekId: demoReportWeek, targetKind: 'member', siteId: null, memberId, slot: null, content: '', updatedAt: '', status: 'open', statusBy: null, statusAt: null }; state.directives.push(d); }
+      d.content = d.content.trim() ? `${d.content.trimEnd()}\n- ${line}` : `- ${line}`;
+      d.updatedAt = new Date().toISOString();
+      persist();
+    },
+    addEvent(title, date, time) {
+      state.events.push({ id: newId('ev'), title, startDate: date, endDate: date, time, siteId: null, scope: 'all', departmentId: null, memo: '대표님 보고 (보고 신청에서 확정)', createdBy: me().id, updatedAt: new Date().toISOString() });
+      persist();
+    },
+  }),
 
   youtube: {
     async videos() {

@@ -17,6 +17,7 @@ import { People } from './pages/People';
 import { Shared } from './pages/Shared';
 import { StoreProvider, useStore } from './state/store';
 import { TalkPage } from './pages/talk/TalkPage';
+import { BriefingsPage } from './pages/Briefings';
 import { LibraryPage } from './pages/Library';
 import { WorkMapPage } from './pages/WorkMap';
 import { YouTubePage } from './pages/YouTube';
@@ -69,6 +70,7 @@ function Routes() {
       {view === 'talk' && <TalkPage />}
       {view === 'youtube' && <YouTubePage />}
       {view === 'library' && <LibraryPage />}
+      {view === 'briefings' && <BriefingsPage />}
       {view === 'workmap' && <WorkMapPage />}
       {view === 'people' && <People />}
       {view === 'mine' && <MyWeek />}

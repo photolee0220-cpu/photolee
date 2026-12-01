@@ -412,6 +412,15 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
         return { text: r.text, todos: r.todos ?? [], updatedAt: r.updated_at };
       },
     },
+    // 대표님 보고 신청: 체험판 확인 뒤 서버에 붙인다
+    briefings: {
+      async list() { return []; },
+      async request() { throw new ApiError('준비 중인 기능입니다.'); },
+      async cancel() { throw new ApiError('준비 중인 기능입니다.'); },
+      async update() { throw new ApiError('준비 중인 기능입니다.'); },
+      async confirm() { throw new ApiError('준비 중인 기능입니다.'); },
+      async addDirective() { throw new ApiError('준비 중인 기능입니다.'); },
+    },
     // 업무 분석: admin 계정만 (서버가 막는다). 분석은 서버가 AI 배치로 뒤에서 만들고, 화면은 진행 상태를 본다
     workmap: (() => {
       const toAnalysis = (r: Row): WorkAnalysis => ({

@@ -4,6 +4,7 @@ import type {
 } from './types';
 import type { TalkApi } from './talkTypes';
 import type { WorkmapApi } from './workmapTypes';
+import type { BriefingsApi } from './briefingTypes';
 
 export interface WeekSummary {
   weekId: WeekId;
@@ -100,6 +101,8 @@ export interface Api {
   };
   /** 업무 분석 (찐관리자 admin 계정만) */
   workmap: WorkmapApi;
+  /** 대표님 보고 신청 */
+  briefings: BriefingsApi;
   /** 사닥다리 유튜브 최근 영상 */
   youtube: {
     videos(channelUrl: string): Promise<YouTubeVideo[]>;

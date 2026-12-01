@@ -1,5 +1,5 @@
 import {
-  BookOpen, MessagesSquare, Tv, ScanSearch, FolderOpen, Link2, CalendarDays, ExternalLink, UsersRound, CalendarRange, ClipboardList, MoreHorizontal, ChevronLeft, ChevronRight, FileText, ListChecks, History, LayoutDashboard, LogOut, Moon, PenLine, Search, Settings, Sun, Users, Eye,
+  BookOpen, MessagesSquare, Tv, ScanSearch, FolderOpen, CalendarClock, Link2, CalendarDays, ExternalLink, UsersRound, CalendarRange, ClipboardList, MoreHorizontal, ChevronLeft, ChevronRight, FileText, ListChecks, History, LayoutDashboard, LogOut, Moon, PenLine, Search, Settings, Sun, Users, Eye,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import logoDiscUrl from '../assets/logo-disc.png';
@@ -14,7 +14,7 @@ import { NotificationButton, NotificationGate } from './Notifications';
 import { NoticeAckGate } from './ReportNotice';
 import { talkAvailable, talkBadge, useTalk } from '../pages/talk/useTalk';
 import { UrgentGate } from '../pages/talk/Extras';
-import { previewOn, workmapOn } from '../lib/preview';
+import { briefingsOn, previewOn, workmapOn } from '../lib/preview';
 import { isOwner } from '../lib/workmapTypes';
 import { useAppSettings } from '../lib/settings';
 import { Avatar, Badge, cx, IconButton } from './ui';
@@ -28,6 +28,8 @@ export function navItems(me: ReturnType<typeof useStore>['me'], hasShared: boole
     items.splice(Math.min(1, items.length), 0, { id: 'talk', label: '채팅', icon: <MessagesSquare size={18} /> });
     items.splice(Math.min(2, items.length), 0, { id: 'library', label: '자료실', icon: <FolderOpen size={18} /> });
   }
+  // 대표님 보고 신청: 직원은 신청, admin 계정은 일정 정하기, 대표님은 보고 일정
+  if (briefingsOn()) items.splice(Math.min(3, items.length), 0, { id: 'briefings', label: me.isCeo ? '보고 일정' : isOwner(me) ? '대표님 보고 일정' : '대표님 보고', icon: <CalendarClock size={18} /> });
   if (previewOn()) items.push({ id: 'youtube', label: '사닥다리 유튜브', icon: <Tv size={18} /> });
   // 업무 분석: 찐관리자(admin 계정)만
   if (workmapOn() && isOwner(me)) items.push({ id: 'workmap', label: '업무 분석', icon: <ScanSearch size={18} /> });
