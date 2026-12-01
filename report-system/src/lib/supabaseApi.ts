@@ -7,6 +7,7 @@ import { currentWeekId, shiftWeek } from './week';
 import { checkAttachable, extOf, triggerDownload } from './fileTypes';
 import type { AiSummary, AppSettings, Attachment, CalendarEvent, Comment, DailyComment, DailyPhoto, DailyReport, DayStatus, Department, Directive, Entry, Grant, MemoData, Member, Photo, QuickLink, Site, SiteSummary, Snapshot, StageDef, YouTubeVideo } from './types';
 import type { WorkAnalysis, WorkIdea, WorkRun } from './workmapTypes';
+import type { Briefing } from './briefingTypes';
 
 const BUCKET = 'site-photos';
 const FILES = 'report-files';
@@ -412,15 +413,54 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
         return { text: r.text, todos: r.todos ?? [], updatedAt: r.updated_at };
       },
     },
-    // 대표님 보고 신청: 체험판 확인 뒤 서버에 붙인다
-    briefings: {
-      async list() { return []; },
-      async request() { throw new ApiError('준비 중인 기능입니다.'); },
-      async cancel() { throw new ApiError('준비 중인 기능입니다.'); },
-      async update() { throw new ApiError('준비 중인 기능입니다.'); },
-      async confirm() { throw new ApiError('준비 중인 기능입니다.'); },
-      async addDirective() { throw new ApiError('준비 중인 기능입니다.'); },
-    },
+    // 대표님 보고 신청: 서버가 권한(신청자·같이 들어올 사람·admin 계정·대표님)과 마감을 확인한다
+    briefings: (() => {
+      const BRIEF_FILES = 'talk-files';
+      const toBriefing = (r: Row, urls: Map<string, string>): Briefing => ({
+        id: r.id, requesterId: r.requester_id, date: r.date, title: r.title, summary: r.summary ?? '', siteId: r.site_id ?? null, minutes: r.minutes,
+        withIds: r.with_ids ?? [], urgent: !!r.urgent, late: !!r.late, status: r.status, time: r.time ?? null, note: r.note ?? '',
+        files: ((r.files ?? []) as Row[]).map((f) => ({ name: f.name, path: f.path, size: Number(f.size ?? 0), url: urls.get(f.path) ?? '' })),
+        createdAt: r.created_at, updatedAt: r.updated_at,
+      });
+      const sign = async (rows: Row[]) => {
+        const paths = rows.flatMap((r) => ((r.files ?? []) as Row[]).map((f) => f.path)).filter(Boolean);
+        const urls = new Map<string, string>();
+        if (paths.length) {
+          const res = await sb.storage.from(BRIEF_FILES).createSignedUrls(paths, 60 * 60 * 6);
+          (res.data ?? []).forEach((x) => { if (x.path && x.signedUrl) urls.set(x.path, x.signedUrl); });
+        }
+        return urls;
+      };
+      return {
+        async list(from, to) {
+          const rows = check(await sb.from('briefings').select('*').gte('date', from).lte('date', to).order('date').order('created_at')) as Row[];
+          const urls = await sign(rows);
+          return rows.map((r) => toBriefing(r, urls));
+        },
+        async request(input) {
+          const uid = (await sb.auth.getUser()).data.user?.id;
+          if (!uid) throw new ApiError('로그인이 필요합니다.');
+          const files: Row[] = [];
+          for (const f of input.files) {
+            if (f.size > 25 * 1024 * 1024) throw new ApiError(`'${f.name}'은(는) 25MB가 넘어 올릴 수 없습니다.`);
+            const path = `briefing/${uid}/${crypto.randomUUID()}.${extOf(f.name) || 'bin'}`;
+            check(await sb.storage.from(BRIEF_FILES).upload(path, f, { contentType: f.type || 'application/octet-stream' }));
+            files.push({ name: f.name, path, size: f.size });
+          }
+          const r = check(await sb.rpc('request_briefing', { p: {
+            date: input.date, title: input.title, summary: input.summary, siteId: input.siteId, minutes: input.minutes, withIds: input.withIds, urgent: input.urgent, files,
+          } })) as Row;
+          return toBriefing(r, await sign([r]));
+        },
+        async cancel(id) { check(await sb.rpc('cancel_briefing', { p_id: id })); },
+        async update(id, patch) {
+          const r = check(await sb.rpc('update_briefing', { p_id: id, p: patch })) as Row;
+          return toBriefing(r, await sign([r]));
+        },
+        async confirm(ids) { return Number(check(await sb.rpc('confirm_briefings', { p_ids: ids })) ?? 0); },
+        async addDirective(id, text) { check(await sb.rpc('add_briefing_directive', { p_id: id, p_text: text })); },
+      };
+    })(),
     // 업무 분석: admin 계정만 (서버가 막는다). 분석은 서버가 AI 배치로 뒤에서 만들고, 화면은 진행 상태를 본다
     workmap: (() => {
       const toAnalysis = (r: Row): WorkAnalysis => ({

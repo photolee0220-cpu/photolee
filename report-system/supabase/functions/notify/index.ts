@@ -140,7 +140,7 @@ Deno.serve(async (req) => {
   const action = String(input.action ?? '');
 
   // 서버 예약 작업에서 오는 요청
-  if (['deadline', 'feedback', 'daily-deadline', 'daily-feedback', 'chat', 'notice', 'notice-remind', 'inquiry-stale', 'timed'].includes(action)) {
+  if (['deadline', 'feedback', 'daily-deadline', 'daily-feedback', 'chat', 'notice', 'notice-remind', 'inquiry-stale', 'timed', 'briefing'].includes(action)) {
     const expected = await secret(db, 'cron_secret');
     if (!expected || input.secret !== expected) return json({ error: 'forbidden' }, 403);
 
@@ -270,6 +270,22 @@ Deno.serve(async (req) => {
         out.memo += r.sent;
       }
       return json(out);
+    }
+
+    // 대표님 보고 시간 확정: 신청자와 같이 들어올 사람에게
+    if (action === 'briefing') {
+      const ids = Array.isArray(input.ids) ? input.ids.map(String) : [];
+      const { data: bs } = ids.length ? await db.from('briefings').select('id, requester_id, with_ids, date, time, title, note, status').in('id', ids).eq('status', 'scheduled') : { data: [] };
+      let sent = 0;
+      for (const b of bs ?? []) {
+        const d = new Date(`${b.date}T00:00:00Z`);
+        const when = `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${'일월화수목금토'[d.getUTCDay()]}) ${b.time}`;
+        const r = await send(db, [b.requester_id, ...(b.with_ids ?? [])], {
+          title: '[대표님 보고] 시간이 정해졌습니다', body: `${when} · ${plain(b.title)}${b.note ? ` · ${plain(b.note)}` : ''}`, tag: `briefing-${b.id}`,
+        }, 'briefing');
+        sent += r.sent;
+      }
+      return json({ briefings: (bs ?? []).length, sent });
     }
 
     if (action === 'daily-feedback') {

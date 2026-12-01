@@ -284,6 +284,17 @@ jobs:
           rec "업무 분석 진행 기록(최근)" 1 "$(echo "$wr" | jq -c '[.[] | {w: .week_id, s: .status, t: .total, d: .done, e: ((.error // "") | .[0:160])}]')"
           r=$(curl -sS "$URL/rest/v1/members?select=sort&limit=1" "${H[@]}")
           echo "$r" | jq -e '.[0] | has("sort")' >/dev/null && rec "사람 순서 칸" 1 "ok" || rec "사람 순서 칸" 0 "$(echo "$r" | head -c 120)"
+          # 대표님 보고 신청
+          r=$(curl -sS "$URL/rest/v1/briefings?select=id&limit=1" "${H[@]}")
+          echo "$r" | jq -e 'type == "array"' >/dev/null && rec "보고 신청 표(admin 읽기)" 1 "ok" || rec "보고 신청 표(admin 읽기)" 0 "$(echo "$r" | head -c 120)"
+          a=$(curl -sS "$URL/rest/v1/briefings?select=id" -H "apikey: $ANON" | jq 'if type == "array" then length else 0 end')
+          [ "$a" = 0 ] && rec "briefings: 로그인 안 한 사람 차단" 1 "0건" || rec "briefings: 로그인 안 한 사람 차단" 0 "$a"
+          rb=$(curl -sS -X POST "$URL/rest/v1/rpc/request_briefing" "${H[@]}" -H "Content-Type: application/json" -d '{"p":{"date":"2020-01-01","title":"점검","minutes":20}}')
+          echo "$rb" | grep -q "보고할 날" && rec "보고 신청: 지난 날짜 거절" 1 "ok" || rec "보고 신청: 지난 날짜 거절" 0 "$(echo "$rb" | head -c 120)"
+          ub=$(curl -sS -X POST "$URL/rest/v1/rpc/update_briefing" "${H[@]}" -H "Content-Type: application/json" -d '{"p_id":"00000000-0000-0000-0000-000000000000","p":{"time":"10:00"}}')
+          echo "$ub" | grep -q "찾을 수 없습니다" && rec "보고 일정: admin 계정 통과" 1 "ok" || rec "보고 일정: admin 계정 통과" 0 "$(echo "$ub" | head -c 120)"
+          c=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$URL/functions/v1/notify" -H "apikey: $ANON" -H "Content-Type: application/json" -d '{"action":"briefing","secret":"wrong"}')
+          [ "$c" = 403 ] && rec "알림 서버: 보고 확정 비밀값 확인" 1 "틀린 값 거절(403)" || rec "알림 서버: 보고 확정 비밀값 확인" 0 "HTTP $c"
           # AI 예산
           r=$(curl -sS "$URL/rest/v1/ai_usage?select=feature,cost_usd" "${H[@]}")
           echo "$r" | jq -e 'type == "array"' >/dev/null && rec "AI 사용량 기록(admin 읽기)" 1 "$(echo "$r" | jq 'length')건 · 업무 분석 기록 $(echo "$r" | jq '[.[] | select(.feature == "workmap")] | length')건" || rec "AI 사용량 기록(admin 읽기)" 0 "$(echo "$r" | head -c 120)"
