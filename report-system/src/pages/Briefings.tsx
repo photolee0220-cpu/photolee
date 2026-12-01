@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageHeader } from '../components/AppShell';
 import { Avatar, Badge, Button, Card, cx, Empty, Field, Input, Modal, Select, Spinner } from '../components/ui';
 import {
-  BRIEFING_DEADLINE, BRIEFING_MINUTES, BRIEFING_STATUS, defaultBriefingDate, deadlineFor, isLate, nextBusinessDay, type Briefing,
+  BRIEFING_DEADLINE, BRIEFING_STATUS, defaultBriefingDate, deadlineFor, isLate, nextBusinessDay, type Briefing,
 } from '../lib/briefingTypes';
 import { api } from '../lib/client';
 import { byId, visibleSites } from '../lib/derive';
@@ -84,8 +84,8 @@ function RequestModal({ me, onClose, onDone }: { me: Member; onClose(): void; on
       <div className="space-y-3.5">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="보고할 날"><Input type="date" value={date} min={todayIso()} onChange={(e) => setDate(e.target.value)} /></Field>
-          <Group label="필요 시간">
-            <div className="flex gap-1">{BRIEFING_MINUTES.map((n) => <button key={n} type="button" onClick={() => setMinutes(n)} className={cx('h-10 flex-1 rounded-lg border text-[13.5px] font-semibold', minutes === n ? 'border-brand bg-brand text-on-brand' : 'border-line-strong bg-surface text-ink-2')}>{n}분</button>)}</div>
+          <Group label="필요 시간 (5분 단위)">
+            <MinutesInput value={minutes} onChange={setMinutes} />
           </Group>
         </div>
         {late && <p className="flex items-center gap-1.5 rounded-lg bg-warn/10 px-3 py-2 text-[12.5px] font-semibold text-warn"><AlertTriangle size={14} />이 날의 마감({deadlineText(date)})이 지났습니다. "늦은 신청"으로 올라갑니다.</p>}
@@ -124,6 +124,28 @@ function RequestModal({ me, onClose, onDone }: { me: Member; onClose(): void; on
         </Group>
       </div>
     </Modal>
+  );
+}
+
+/** 필요 시간: 5분 단위로 직접 입력 (5분~3시간) */
+const snap5 = (n: number) => Math.min(180, Math.max(5, Math.round((Number.isFinite(n) ? n : 20) / 5) * 5));
+function MinutesInput({ value, onChange }: { value: number; onChange(n: number): void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const step = (d: number) => onChange(snap5(value + d));
+  const btn = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line-strong bg-surface text-[18px] font-bold text-ink-2 hover:bg-sunken disabled:opacity-30';
+  return (
+    <div className="flex items-center gap-1.5">
+      <button type="button" aria-label="5분 줄이기" className={btn} disabled={value <= 5} onClick={() => step(-5)}>−</button>
+      <div className="relative flex-1">
+        <Input type="number" inputMode="numeric" min={5} max={180} step={5} aria-label="필요 시간(분)" value={text}
+          onChange={(e) => setText(e.target.value)} onBlur={() => onChange(snap5(Number(text)))}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onChange(snap5(Number(text))); } }}
+          className="!h-10 pr-9 text-center text-[15px] font-semibold" />
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-ink-3">분</span>
+      </div>
+      <button type="button" aria-label="5분 늘리기" className={btn} disabled={value >= 180} onClick={() => step(5)}>+</button>
+    </div>
   );
 }
 

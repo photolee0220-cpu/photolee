@@ -8,7 +8,6 @@ export type BriefingStatus = 'requested' | 'scheduled' | 'done' | 'written' | 'c
 export const BRIEFING_STATUS: Record<BriefingStatus, string> = {
   requested: '시간 정하는 중', scheduled: '시간 확정', done: '보고 완료', written: '서면 보고로', canceled: '취소',
 };
-export const BRIEFING_MINUTES = [10, 20, 30] as const;
 export const BRIEFING_DEADLINE = '19:00';
 
 export interface BriefingFile { name: string; url: string; size: number; path?: string }
