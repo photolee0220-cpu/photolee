@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-22T09:58:53Z",
+  "at": "2026-12-01T05:47:48Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -24,7 +24,7 @@
     {
       "check": "보고 칸",
       "ok": true,
-      "detail": "235칸"
+      "detail": "285칸"
     },
     {
       "check": "현장",
@@ -39,7 +39,7 @@
     {
       "check": "주차 목록",
       "ok": true,
-      "detail": "[\"2026-11-23\",\"2026-11-16\",\"2026-11-09\",\"2026-11-02\",\"2026-10-26\",\"2026-10-19\",\"2026-10-12\"]"
+      "detail": "[\"2026-12-07\",\"2026-11-30\",\"2026-11-23\",\"2026-11-16\",\"2026-11-09\",\"2026-11-02\",\"2026-10-26\",\"2026-10-19\",\"2026-10-12\"]"
     },
     {
       "check": "서버 기능: 계정 관리",
@@ -89,7 +89,7 @@
     {
       "check": "저장 공간 사용량",
       "ok": true,
-      "detail": "{\"report-files\":314999,\"site-photos\":6378550}"
+      "detail": "{\"site-photos\":8880962,\"report-files\":314999}"
     },
     {
       "check": "첨부파일 지우기(점검 흔적 정리)",
@@ -134,7 +134,7 @@
     {
       "check": "이번 보고일(잠금 기준)",
       "ok": true,
-      "detail": "2026-11-23"
+      "detail": "2026-12-07"
     },
     {
       "check": "새 표: entry_history",
@@ -179,7 +179,7 @@
     {
       "check": "백업 만들기",
       "ok": true,
-      "detail": "최신 백업 384431바이트"
+      "detail": "최신 백업 545491바이트"
     },
     {
       "check": "알림 서버: 서명 키",
@@ -449,7 +449,7 @@
     {
       "check": "전체 자료실 목록(관리자)",
       "ok": true,
-      "detail": "20건 · 1:1 없음: true"
+      "detail": "54건 · 1:1 없음: true"
     },
     {
       "check": "전체 자료실 파일 열기",
@@ -507,9 +507,64 @@
       "detail": "ok"
     },
     {
+      "check": "표: chat_reactions",
+      "ok": true,
+      "detail": "admin 읽기 가능"
+    },
+    {
+      "check": "chat_reactions: 로그인 안 한 사람 차단",
+      "ok": true,
+      "detail": "0건"
+    },
+    {
+      "check": "표: file_texts",
+      "ok": true,
+      "detail": "admin 읽기 가능"
+    },
+    {
+      "check": "file_texts: 로그인 안 한 사람 차단",
+      "ok": true,
+      "detail": "0건"
+    },
+    {
+      "check": "표: file_summaries",
+      "ok": true,
+      "detail": "admin 읽기 가능"
+    },
+    {
+      "check": "file_summaries: 로그인 안 한 사람 차단",
+      "ok": true,
+      "detail": "0건"
+    },
+    {
+      "check": "공감: 정해진 표시만",
+      "ok": true,
+      "detail": "거절 확인"
+    },
+    {
+      "check": "자료실 목록에 본문 글자",
+      "ok": true,
+      "detail": "1건에 글자"
+    },
+    {
+      "check": "자료실 AI: admin 통과·형식 검사",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "check": "자료실 AI: 로그인 안 한 사람 거절",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "check": "자료실 AI 질문(실제 1회)",
+      "ok": false,
+      "detail": "{\"error\":\"AI 요청이 실패했습니다 (400).\"}"
+    },
+    {
       "check": "AI 사용량 기록(admin 읽기)",
       "ok": true,
-      "detail": "1건 · 업무 분석 기록 1건"
+      "detail": "4건 · 업무 분석 기록 4건"
     },
     {
       "check": "ai_usage: 로그인 안 한 사람 차단",
@@ -523,8 +578,8 @@
     },
     {
       "check": "업무 분석: 지난주 컨설팅 분석(Opus 배치)",
-      "ok": true,
-      "detail": "2026-11-16 주 · 부서 13곳 중 13곳 저장 · {\"opus\":13,\"tasks\":119,\"ideas\":73,\"withAsIs\":73,\"evidence\":119}"
+      "ok": false,
+      "detail": "start=skip status=error saved=0"
     }
   ]
 }
