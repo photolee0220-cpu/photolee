@@ -443,8 +443,12 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
         },
         async ensureRecent() {
           const weeks = [0, 1, 2, 3].map((i) => shiftWeek(lastMonday(), -i));
-          const have = new Set((await readRuns()).map((r) => r.weekId));
-          for (const w of weeks.filter((x) => !have.has(x))) await call({ mode: 'workmap', weekId: w });
+          const runs = await readRuns();
+          const have = new Set(runs.map((r) => r.weekId));
+          // 예산이 모자라 쉬었던 주는 달이 바뀌면(한국 시간) 다시 분석한다
+          const monthKst = (iso: string) => new Date(Date.parse(iso) + 9 * 3600000).toISOString().slice(0, 7);
+          const retry = runs.filter((r) => weeks.includes(r.weekId) && r.status === 'error' && /예산/.test(r.error ?? '') && monthKst(r.startedAt) !== monthKst(new Date().toISOString())).map((r) => r.weekId);
+          for (const w of [...weeks.filter((x) => !have.has(x)), ...retry]) await call({ mode: 'workmap', weekId: w });
         },
         async generate(weekId) { await call({ mode: 'workmap', weekId }); },
         async runs() {

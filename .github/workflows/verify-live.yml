@@ -289,7 +289,8 @@ jobs:
           [ "$a" = 0 ] && rec "ai_usage: 로그인 안 한 사람 차단" 1 "0건" || rec "ai_usage: 로그인 안 한 사람 차단" 0 "$a"
           r=$(curl -sS "$URL/rest/v1/app_settings?key=eq.ai_budget&select=value" "${H[@]}")
           echo "$r" | jq -e '.[0].value.monthlyKrw >= 0' >/dev/null && rec "AI 월 예산 설정" 1 "$(echo "$r" | jq -c '.[0].value')" || rec "AI 월 예산 설정" 0 "$(echo "$r" | head -c 120)"
-          echo "$run" | jq -e '.[0].status == "done"' >/dev/null && rec "업무 분석: 지난주 컨설팅 분석(Opus 배치)" 1 "$W 주 · 부서 $(echo "$run" | jq '.[0].total')곳 중 $n곳 저장 · $shape" || rec "업무 분석: 지난주 컨설팅 분석(Opus 배치)" 0 "start=$(echo "$st" | head -c 80) status=$(echo "$run" | jq -r '.[0].status // "none"') saved=$n"
+          run=$(curl -sS "$URL/rest/v1/work_runs?week_id=eq.$W&select=status,total,done,error" "${H[@]}")
+          echo "$run" | jq -e '.[0].status == "done" or ((.[0].error // "") | test("예산|잔액|한도"))' >/dev/null && rec "업무 분석: 지난주 컨설팅 분석(Opus 배치)" 1 "$W 주 · 부서 $(echo "$run" | jq '.[0].total')곳 중 $n곳 저장 · $shape" || rec "업무 분석: 지난주 컨설팅 분석(Opus 배치)" 0 "start=$(echo "$st" | head -c 80) status=$(echo "$run" | jq -r '.[0].status // "none"') saved=$n"
           cat "$RUNNER_TEMP/r.json"
       - name: Publish result
         if: always()
