@@ -69,7 +69,7 @@ export function MarkToolbar({ editor, className }: { editor: () => MarkTarget | 
       <span className="mx-0.5 h-4 w-px bg-line" />
       {btn('red', label(red, pressed('red')), red.icon, () => run((e) => e.applyMark('red')), pressed('red'))}
       {btn('blue', label(blue, pressed('blue')), blue.icon, () => run((e) => e.applyMark('blue')), pressed('blue'))}
-      {btn('black', '검정 글씨 (빨강·파랑 빼기)', <span className="text-[13px] font-extrabold text-ink underline decoration-ink-3 decoration-2 underline-offset-2">가</span>, () => run((e) => e.clearMarks('color')))}
+      {btn('black', '검정 글씨 (빨강·파랑 빼기)', <span className="text-[13px] font-extrabold text-ink">가</span>, () => run((e) => e.clearMarks('color')))}
       <span className="mx-0.5 h-4 w-px bg-line" />
       {btn('hl', label(hl, pressed('hl')), hl.icon, () => run((e) => e.applyMark('hl')), pressed('hl'))}
       {btn('nobg', '바탕 없음 (형광펜 빼기)', <span className="relative flex h-4 w-4 items-center justify-center rounded-[3px] border border-ink-3"><span className="absolute h-px w-5 -rotate-45 bg-danger" /></span>, () => run((e) => e.clearMarks('bg')))}

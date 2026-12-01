@@ -220,6 +220,9 @@ export const RichEditor = forwardRef<RichEditorHandle, {
         aria-label={ariaLabel ?? placeholder}
         contentEditable
         suppressContentEditableWarning
+        // 한글 프로그램처럼 틀린 글자에 빨간 줄 (휴대폰·PC에 들어 있는 맞춤법 검사를 쓴다)
+        spellCheck
+        lang="ko"
         onInput={emit}
         onFocus={onFocus}
         onBlur={onBlur}

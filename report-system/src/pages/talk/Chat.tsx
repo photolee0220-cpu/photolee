@@ -817,7 +817,7 @@ function Composer({ room, reply, editing, inquiryId, members, onCancel, onSent }
         <input ref={photoRef} type="file" multiple hidden accept="image/*" onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
         <input ref={cameraRef} type="file" hidden accept="image/*" capture="environment" onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
         <input ref={fileRef} type="file" multiple hidden accept="image/*,.pdf,.xlsx,.xls,.docx,.doc,.hwp,.hwpx,.zip" onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
-        <textarea ref={ta} rows={1} value={text} placeholder={room.kind === 'dm' ? '메시지 입력' : '메시지 입력 · @이름으로 부르기'}
+        <textarea ref={ta} rows={1} value={text} spellCheck lang="ko" placeholder={room.kind === 'dm' ? '메시지 입력' : '메시지 입력 · @이름으로 부르기'}
           onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={(e) => {
