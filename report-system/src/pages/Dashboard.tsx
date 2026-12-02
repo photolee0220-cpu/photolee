@@ -15,7 +15,8 @@ import { AskPanel } from '../components/AskPanel';
 import { SafetyCard } from './talk/SafetyCard';
 import { PeopleGrid } from './People';
 import { TodayBriefings } from './Briefings';
-import { briefingsOn } from '../lib/preview';
+import { briefingsOn, issuesOn } from '../lib/preview';
+import { SharedIssuesCard } from './Issues';
 import { useFollowToday } from '../lib/useToday';
 
 type SortKey = 'order' | 'progress' | 'due';
@@ -36,7 +37,7 @@ export function Dashboard() {
     ]} />
   );
   // 대표님: 맨 위 검색창 (주간·일일 탭 어디서나)
-  const top = <>{me.isCeo && <div className="mx-auto max-w-[1400px]">{briefingsOn() && <TodayBriefings />}<AskPanel /><SafetyCard /></div>}{tabs}</>;
+  const top = <>{me.isCeo && <div className="mx-auto max-w-[1400px]">{briefingsOn() && <TodayBriefings />}<AskPanel />{issuesOn() && <SharedIssuesCard />}<SafetyCard /></div>}{tabs}</>;
   return tab === 'daily' ? <DailyDashboard tabs={top} /> : <WeeklyDashboard tabs={top} />;
 }
 

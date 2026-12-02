@@ -20,6 +20,7 @@ import { TalkPage } from './pages/talk/TalkPage';
 import { BriefingsPage } from './pages/Briefings';
 import { LibraryPage } from './pages/Library';
 import { WorkMapPage } from './pages/WorkMap';
+import { IssuesPage } from './pages/Issues';
 import { YouTubePage } from './pages/YouTube';
 import { clearTalk } from './pages/talk/useTalk';
 
@@ -72,6 +73,7 @@ function Routes() {
       {view === 'library' && <LibraryPage />}
       {view === 'briefings' && <BriefingsPage />}
       {view === 'workmap' && <WorkMapPage />}
+      {view === 'issues' && <IssuesPage />}
       {view === 'people' && <People tab="weekly" />}
       {view === 'peopleDaily' && <People tab="daily" />}
       {view === 'mine' && <MyWeek />}

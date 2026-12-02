@@ -8,6 +8,7 @@ import { wroteEntry } from './derive';
 import { createDemoTalk, resetDemoTalk } from './demoTalk';
 import { createDemoWorkmap } from './demoWorkmap';
 import { createDemoBriefings } from './demoBriefings';
+import { createDemoIssues } from './demoIssues';
 import type { ArchiveItem } from './talkTypes';
 import { askClaudeForSummary, askClaudeJson, parseSiteSummary } from './summary';
 import { checkAttachable, triggerDownload } from './fileTypes';
@@ -504,6 +505,11 @@ export const demoApi: Api = {
 
   workmap: createDemoWorkmap({ me: () => me(), departments: () => state.departments, reportWeek: demoReportWeek, key: KEY }),
 
+  issues: createDemoIssues({
+    me: () => me(), members: () => state.members, departments: () => state.departments, directives: () => state.directives, dayStatus: () => state.dayStatus,
+    today: demoToday, key: KEY,
+  }),
+
   briefings: createDemoBriefings({
     me: () => me(), members: () => state.members, key: KEY,
     appendDirective(memberId, line) {
@@ -953,6 +959,7 @@ export const demoApi: Api = {
     reset() {
       state = fresh();
       resetDemoTalk();
+      try { localStorage.removeItem(`${KEY}-issues`); } catch { /* 저장소를 못 써도 괜찮다 */ }
       persist();
     },
   },

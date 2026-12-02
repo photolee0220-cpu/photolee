@@ -507,6 +507,252 @@ ${context}`, LIB_ASK_SCHEMA);
   }
 }
 
+/* ───────────── 이슈 기록장 (mode 'issues-scan' / 'issues-step') ───────────── */
+// 일일·주간보고를 7일씩 읽어 "이슈 후보"(문제 → 진행 → 해결)를 만든다. 관리자가 확인한 것만 기록장에 들어간다.
+// 'issues-scan'은 읽을 기간을 등록만 하고, 'issues-step'이 한 번에 7일씩 읽는다 (화면이 기다리는 동안 + 5분마다 예약 작업).
+// 사람 이름은 AI에 보내지 않는다(부서·현장만). 찐관리자(admin 계정) 또는 예약 작업(비밀값)만 부를 수 있다.
+
+// deno-lint-ignore no-explicit-any
+type Row = Record<string, any>;
+const ISSUE_CATS = ['complaint', 'defect', 'safety', 'client', 'design', 'material', 'schedule', 'cost', 'etc'];
+const ISSUES_SCHEMA = obj({
+  items: { type: 'array', items: obj({
+    target: S, title: S, category: { type: 'string', enum: ISSUE_CATS }, site: S,
+    events: { type: 'array', items: obj({ ref: S, kind: { type: 'string', enum: ['open', 'progress', 'resolve'] }, text: S, quote: S }) },
+    resolution: S, lesson: S,
+  }) },
+});
+
+const ISSUES_SYSTEM = `당신은 종합건설사(교회 건축 전문) 경영지원팀의 기록 담당입니다. 직원들의 일일·주간 업무보고를 읽고,
+회사가 나중에 "그때 이 문제를 어떻게 해결했지?"를 찾아볼 수 있도록 '이슈'(문제·사건)를 뽑아 정리합니다.
+
+## 이슈로 뽑는 것
+- 계획대로 되지 않았거나 대응이 필요한 일: 민원, 하자·품질 문제, 안전 지적·사고, 발주처·감리 지적·요구·결정 지연, 설계변경·대체 자재, 자재·장비 수급 문제, 공정 지연·일정 차질, 기성·비용·추가공사 문제
+- 보고에 "필요", "지연", "지적", "민원", "보완", "문제", "누락", "변경", "협의 중", "확인 필요" 같은 신호가 있으면 살펴봅니다
+## 뽑지 않는 것
+- 평소 업무(타설 완료, 회의 참석, 서류 작성, 자재 반입 확인처럼 문제없이 진행된 일)
+- 사람에 대한 평가나 근태
+- 보고에 근거가 없는 추측
+
+## 이어 붙이기 (가장 중요)
+- 아래 "기존 이슈"(I로 시작)와 "확인 대기 후보"(C로 시작)에 같은 문제가 있으면 새로 만들지 말고 target에 그 번호(I3, C2 등)를 적고 새 내용만 events에 넣습니다.
+- 같은 현장·같은 문제인지 신중히 봅니다. 현장이 다르면 다른 이슈입니다.
+- 새 이슈면 target은 빈 문자열입니다. 이번 보고 안에서 같은 문제가 여러 날 나오면 하나의 이슈로 묶어 events를 날짜순으로 넣습니다.
+
+## 칸 쓰는 법
+- title: 무엇이 문제인지 20자 안팎 (예: "레미콘 수급 불안 (3층 슬래브)", "야간 소음 민원")
+- category: complaint 민원 / defect 하자·품질 / safety 안전 / client 발주처·감리 / design 설계변경 / material 자재·장비 / schedule 공정·일정 / cost 기성·비용 / etc 기타
+- site: 아래 현장 목록의 번호(S1 등). 현장과 상관없으면 빈 문자열
+- events: 보고 하나당 하나. ref는 보고 번호(R12), kind는 open(처음 생김) / progress(대응·진행) / resolve(해결됨), text는 한 줄 요약, quote는 보고 원문을 짧게 그대로
+- resolution: resolve가 있을 때만, 어떻게 해결했는지 보고에 근거해 1~2문장. 없으면 빈 문자열
+- lesson: 해결된 이슈에서 다음에 참고할 점이 보고에서 분명히 보일 때만 1문장. 없으면 빈 문자열
+- 이슈가 없으면 items는 빈 배열입니다. 억지로 만들지 마세요.
+- 한국어로 간결하게 씁니다.`;
+
+const ymd = (d: Date) => d.toISOString().slice(0, 10);
+const todayKst = () => ymd(new Date(Date.now() + 9 * 3600000));
+
+async function issuesScan(service: Db, body: Record<string, unknown>): Promise<Response> {
+  const re = /^\d{4}-\d{2}-\d{2}$/;
+  let from = String(body.from ?? '');
+  let to = String(body.to ?? '');
+  if (!re.test(from) || !re.test(to) || from > to) return json({ error: '읽을 기간이 맞지 않습니다.' }, 400);
+  // 일일보고는 그날까지 고칠 수 있어서 어제까지만 읽는다
+  const yesterday = addDays(todayKst(), -1);
+  if (to > yesterday) to = yesterday;
+  if (from > to) return json({ started: false, nothing: true });
+  const { data: running } = await service.from('issue_scans').select('id').eq('status', 'running').limit(1);
+  if (running?.length) return json({ started: false, running: true });
+  const { data: done } = await service.from('issue_scan_days').select('date').gte('date', from).lte('date', to);
+  const have = new Set((done ?? []).map((r: { date: string }) => r.date));
+  while (from <= to && have.has(from)) from = addDays(from, 1);
+  if (from > to) return json({ started: false, nothing: true });
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
+  await service.from('issue_scans').insert({ from_date: from, to_date: to, next_date: from, status: 'running', total: Math.ceil(days / 7) });
+  // 예약 작업(밤)은 바로 한 구간 읽는다. 화면은 issues-step을 따로 부른다
+  if (body.nightly) return issuesStep(service);
+  return json({ started: true, total: Math.ceil(days / 7) });
+}
+
+async function issuesStep(service: Db): Promise<Response> {
+  const { data: runs } = await service.from('issue_scans').select('*').eq('status', 'running').order('started_at').limit(1);
+  const run = runs?.[0];
+  if (!run) return json({ idle: true });
+  // 다른 요청이 읽고 있으면 기다린다 (4분 넘게 소식이 없으면 이어받는다)
+  const stale = new Date(Date.now() - 4 * 60000).toISOString();
+  const { data: claimed } = await service.from('issue_scans').update({ step_at: new Date().toISOString() })
+    .eq('id', run.id).eq('status', 'running').or(`step_at.is.null,step_at.lt."${stale}"`).select('id');
+  if (!claimed?.length) return json({ busy: true });
+  const fail = async (msg: string, status = 502) => {
+    await service.from('issue_scans').update({ status: 'error', error: msg, finished_at: new Date().toISOString() }).eq('id', run.id);
+    return json({ error: msg }, status);
+  };
+
+  const d0 = String(run.next_date);
+  const d1 = addDays(d0, 6) < run.to_date ? addDays(d0, 6) : String(run.to_date);
+  const { data: scanned } = await service.from('issue_scan_days').select('date').gte('date', d0).lte('date', d1);
+  const skip = new Set((scanned ?? []).map((r: { date: string }) => r.date));
+  const dates: string[] = [];
+  for (let d = d0; d <= d1; d = addDays(d, 1)) if (!skip.has(d)) dates.push(d);
+  const advance = async (found: number, model: string | null) => {
+    if (dates.length) await service.from('issue_scan_days').upsert(dates.map((date) => ({ date })));
+    const next = addDays(d1, 1);
+    const fin = next > run.to_date;
+    await service.from('issue_scans').update({
+      next_date: fin ? run.to_date : next, done: run.done + 1, found: run.found + found, model: model ?? run.model, step_at: null,
+      ...(fin ? { status: 'done', finished_at: new Date().toISOString() } : {}),
+    }).eq('id', run.id);
+    return json({ done: run.done + 1, total: run.total, found, finished: fin });
+  };
+  if (!dates.length) return advance(0, null);
+
+  const [{ data: daily }, { data: entries }, { data: sites }, { data: depts }, { data: issues }, { data: cands }] = await Promise.all([
+    service.from('daily_reports').select('id, date, author_id, department_id, site_id, content').in('date', dates).neq('content', '').order('date'),
+    service.from('entries').select('id, week_id, kind, author_id, writers, department_id, site_id, content').in('week_id', dates).neq('content', ''),
+    service.from('sites').select('id, name'),
+    service.from('departments').select('id, name'),
+    service.from('issues').select('id, title, category, site_id, status, closed_on, events').or(`status.eq.open,closed_on.gte.${addDays(d0, -30)}`).order('updated_at', { ascending: false }).limit(80),
+    service.from('issue_candidates').select('id, title, category, site_id, events, target_issue_id').eq('status', 'pending').is('target_issue_id', null).order('created_at', { ascending: false }).limit(60),
+  ]);
+  type Rep = { ref: string; id: string; kind: 'daily' | 'weekly'; date: string; memberId: string | null; siteId: string | null; departmentId: string | null; content: string };
+  const reps: Rep[] = [
+    ...(daily ?? []).map((r: Row) => ({ id: r.id, kind: 'daily' as const, date: r.date, memberId: r.author_id, siteId: r.site_id, departmentId: r.department_id, content: plainText(r.content) })),
+    ...(entries ?? []).map((e: Row) => ({ id: e.id, kind: 'weekly' as const, date: e.week_id, memberId: e.kind === 'dept' ? e.author_id : (e.writers?.[0] ?? e.author_id ?? null), siteId: e.site_id, departmentId: e.department_id, content: plainText(e.content) })),
+  ].filter((r) => r.content).map((r, i) => ({ ...r, ref: `R${i + 1}` }));
+  if (!reps.length) return advance(0, null);
+
+  const siteList = (sites ?? []) as Row[];
+  const siteRef = new Map(siteList.map((s, i) => [s.id, `S${i + 1}`]));
+  const siteByRef = new Map(siteList.map((s, i) => [`S${i + 1}`, s.id as string]));
+  const siteName = new Map(siteList.map((s) => [s.id, s.name as string]));
+  const deptName = new Map(((depts ?? []) as Row[]).map((d) => [d.id, d.name as string]));
+  const catLabel: Record<string, string> = { complaint: '민원', defect: '하자·품질', safety: '안전', client: '발주처·감리', design: '설계변경', material: '자재·장비', schedule: '공정·일정', cost: '기성·비용', etc: '기타' };
+  const lastText = (evs: Row[]) => { const e = (evs ?? []).at(-1); return e ? `${String(e.date).slice(5)} ${e.text}` : ''; };
+  const iss = ((issues ?? []) as Row[]).map((x, i) => ({ ref: `I${i + 1}`, row: x }));
+  const cds = ((cands ?? []) as Row[]).map((x, i) => ({ ref: `C${i + 1}`, row: x }));
+
+  let used = 0;
+  const kept = reps.filter((r) => (used += r.content.length + 60) <= 120_000);
+  const user = `## 현장 목록
+${siteList.map((s) => `${siteRef.get(s.id)} ${s.name}`).join('\n') || '(없음)'}
+
+## 기존 이슈 (최근 진행 중이거나 30일 안에 해결된 것)
+${iss.map(({ ref, row }) => `${ref} [${row.status === 'open' ? '진행 중' : '해결'}] ${siteName.get(row.site_id) ?? '현장 없음'} · ${catLabel[row.category] ?? '기타'} · ${row.title} — 마지막: ${lastText(row.events)}`).join('\n') || '(없음)'}
+
+## 확인 대기 후보
+${cds.map(({ ref, row }) => `${ref} ${siteName.get(row.site_id) ?? '현장 없음'} · ${catLabel[row.category] ?? '기타'} · ${row.title} — 마지막: ${lastText(row.events)}`).join('\n') || '(없음)'}
+
+## 이번에 읽을 보고 (${d0} ~ ${d1}, ${kept.length}건${kept.length < reps.length ? ` / 전체 ${reps.length}건 중 앞쪽` : ''})
+${kept.map((r) => `[${r.ref}] ${r.date} · ${r.kind === 'daily' ? '일일보고' : '주간보고'} · ${deptName.get(r.departmentId ?? '') ?? '부서'}${r.siteId ? ` · ${siteName.get(r.siteId) ?? '현장'}` : ''}\n${r.content.slice(0, 3000)}`).join('\n---\n')}`;
+
+  const { data: aiRow } = await service.from('app_settings').select('value').eq('key', 'ai_enabled').maybeSingle();
+  if ((aiRow?.value as Record<string, boolean> | null)?.master === false) return fail('관리자가 AI 기능을 꺼 두었습니다.', 403);
+  const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
+  if (!apiKey) return fail('AI용 API 키가 아직 설정되지 않았습니다.', 503);
+  const budget = await budgetState(service);
+  const inTok = user.length / 1.2 + 2500;
+  const model = budget.spentUsd + costUsd('claude-sonnet-5-5', inTok, 6000) <= budget.capUsd * 0.95 ? 'claude-sonnet-5-5'
+    : budget.spentUsd + costUsd('claude-haiku-5-5', inTok, 6000) <= budget.capUsd ? 'claude-haiku-5-5' : null;
+  if (!model) return fail(`이번 달 AI 예산(${won(budget.capUsd, budget.krwPerUsd)})을 거의 다 써서 보고 읽기를 멈췄습니다. 예산을 늘리거나 다음 달에 다시 해 주세요.`, 402);
+
+  let out: { items: Row[] };
+  let usedModel = model;
+  try {
+    const client = new Anthropic({ apiKey });
+    // deno-lint-ignore no-explicit-any
+    const req: any = { model, max_tokens: 16000, system: ISSUES_SYSTEM, messages: [{ role: 'user', content: user }], output_config: { effort: 'low', format: { type: 'json_schema', schema: ISSUES_SCHEMA } } };
+    const res = await client.messages.create(req);
+    usedModel = res.model;
+    await recordUsage(service, 'issues', res.model, res.usage).catch(() => undefined);
+    if (res.stop_reason !== 'end_turn') return fail(`AI가 끝까지 읽지 못했습니다 (${res.stop_reason}). 다시 시도해 주세요.`);
+    // deno-lint-ignore no-explicit-any
+    out = JSON.parse(res.content.filter((b: any) => b.type === 'text').map((b: any) => b.text).join(''));
+  } catch (e) {
+    // 잠깐 막힌 것은 다음 차례(5분 뒤)에 다시 읽는다
+    if (e instanceof Anthropic.RateLimitError || (e instanceof Anthropic.APIError && (e.status ?? 0) >= 500)) {
+      await service.from('issue_scans').update({ step_at: null }).eq('id', run.id);
+      return json({ error: 'AI가 잠시 바빠 5분 뒤에 이어서 읽습니다.' }, 429);
+    }
+    if (e instanceof Anthropic.APIError) return fail(billingMessage(e.message) ?? `AI 요청이 실패했습니다 (${e.status ?? '연결 오류'}).`);
+    if (e instanceof SyntaxError) return fail('AI 답을 읽지 못했습니다. 다시 시도해 주세요.');
+    throw e;
+  }
+
+  const repByRef = new Map(kept.map((r) => [r.ref, r]));
+  const issueByRef = new Map(iss.map((x) => [x.ref, x.row]));
+  const candByRef = new Map(cds.map((x) => [x.ref, x.row]));
+  const usedSources = (evs: Row[]) => new Set((evs ?? []).map((e) => e.source?.id).filter(Boolean));
+  let found = 0;
+  for (const it of out.items ?? []) {
+    const target = String(it.target ?? '').trim();
+    const evs = (it.events ?? []).map((e: Row) => {
+      const r = repByRef.get(String(e.ref));
+      if (!r) return null;
+      return {
+        id: crypto.randomUUID(), date: r.date, kind: ['open', 'progress', 'resolve'].includes(e.kind) ? e.kind : 'progress',
+        text: String(e.text ?? '').slice(0, 300), quote: String(e.quote ?? '').slice(0, 300),
+        source: { kind: r.kind, id: r.id, date: r.date, memberId: r.memberId, siteId: r.siteId, departmentId: r.departmentId },
+      };
+    }).filter(Boolean) as Row[];
+    if (!evs.length) continue;
+    const authors = [...new Set(evs.map((e) => e.source.memberId).filter(Boolean))] as string[];
+    const category = ISSUE_CATS.includes(it.category) ? it.category : 'etc';
+    const siteId = siteByRef.get(String(it.site)) ?? evs.find((e) => e.source.siteId)?.source.siteId ?? null;
+    const resolution = String(it.resolution ?? '').slice(0, 1000);
+    const lesson = String(it.lesson ?? '').slice(0, 500);
+
+    const existing = issueByRef.get(target);
+    if (existing) {
+      const have = usedSources(existing.events);
+      const fresh = evs.filter((e) => !have.has(e.source.id));
+      if (!fresh.length) continue;
+      const { data: open } = await service.from('issue_candidates').select('id, events, member_ids').eq('status', 'pending').eq('target_issue_id', existing.id).limit(1);
+      if (open?.[0]) {
+        const had = usedSources(open[0].events);
+        await service.from('issue_candidates').update({
+          events: [...open[0].events, ...fresh.filter((e) => !had.has(e.source.id))], member_ids: [...new Set([...(open[0].member_ids ?? []), ...authors])],
+          ...(resolution ? { resolution } : {}), ...(lesson ? { lesson } : {}),
+        }).eq('id', open[0].id);
+      } else {
+        await service.from('issue_candidates').insert({
+          scan_id: run.id, target_issue_id: existing.id, title: existing.title, category: existing.category, site_id: existing.site_id,
+          department_id: fresh[0].source.departmentId, member_ids: authors, events: fresh, resolution, lesson,
+        });
+      }
+      found++;
+      continue;
+    }
+    const cand = candByRef.get(target);
+    if (cand) {
+      const had = usedSources(cand.events);
+      const fresh = evs.filter((e) => !had.has(e.source.id));
+      if (!fresh.length) continue;
+      const { data: cur } = await service.from('issue_candidates').select('events, member_ids').eq('id', cand.id).maybeSingle();
+      await service.from('issue_candidates').update({
+        events: [...(cur?.events ?? cand.events ?? []), ...fresh].sort((a: Row, b: Row) => String(a.date).localeCompare(String(b.date))),
+        member_ids: [...new Set([...(cur?.member_ids ?? []), ...authors])], ...(resolution ? { resolution } : {}), ...(lesson ? { lesson } : {}),
+      }).eq('id', cand.id);
+      found++;
+      continue;
+    }
+    const title = String(it.title ?? '').trim().slice(0, 120);
+    if (!title) continue;
+    await service.from('issue_candidates').insert({
+      scan_id: run.id, title, category, site_id: siteId, department_id: evs[0].source.departmentId, member_ids: authors,
+      events: evs.sort((a, b) => String(a.date).localeCompare(String(b.date))), resolution, lesson,
+    });
+    found++;
+  }
+  return advance(found, usedModel);
+}
+
+async function issues(service: Db, body: Record<string, unknown>, authHeader: string): Promise<Response> {
+  const denied = await workmapAuth(service, body, authHeader);
+  if (denied) return denied;
+  if (body.mode === 'issues-scan') return issuesScan(service, body);
+  return issuesStep(service);
+}
+
 function toBase64(bytes: Uint8Array): string {
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -522,6 +768,8 @@ Deno.serve(async (req) => {
   // 업무 분석: 예약 작업(비밀값) 또는 찐관리자(admin 계정)
   if (body.mode === 'workmap' || body.mode === 'workmap-collect') return workmap(service, body, req.headers.get('Authorization') ?? '');
   if (body.mode === 'library-ask' || body.mode === 'library-summary') return library(service, body, req.headers.get('Authorization') ?? '');
+  // 이슈 기록장: 예약 작업(비밀값) 또는 찐관리자(admin 계정)
+  if (body.mode === 'issues-scan' || body.mode === 'issues-step') return issues(service, body, req.headers.get('Authorization') ?? '');
   const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
     global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
   });
