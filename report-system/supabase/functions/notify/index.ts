@@ -140,7 +140,7 @@ Deno.serve(async (req) => {
   const action = String(input.action ?? '');
 
   // 서버 예약 작업에서 오는 요청
-  if (['deadline', 'feedback', 'daily-deadline', 'daily-feedback', 'chat', 'notice', 'notice-remind', 'inquiry-stale', 'timed', 'briefing'].includes(action)) {
+  if (['deadline', 'feedback', 'daily-deadline', 'daily-feedback', 'chat', 'notice', 'notice-remind', 'inquiry-stale', 'timed', 'briefing', 'cafe', 'cafe-today'].includes(action)) {
     const expected = await secret(db, 'cron_secret');
     if (!expected || input.secret !== expected) return json({ error: 'forbidden' }, 403);
 
@@ -270,6 +270,39 @@ Deno.serve(async (req) => {
         out.memo += r.sent;
       }
       return json(out);
+    }
+
+    // 레이어스 창가석 예약: 새 예약·취소는 카페 담당에게, 담당이 취소하면 예약한 사람에게
+    if (action === 'cafe' || action === 'cafe-today') {
+      const { data: st } = await db.from('app_settings').select('value').eq('key', 'cafe').maybeSingle();
+      const managers = ((st?.value?.managerIds ?? []) as string[]).filter(Boolean);
+      const seat = String(st?.value?.seatLabel || '창가석');
+      const day = (iso: string) => { const d = new Date(`${iso}T00:00:00Z`); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${'일월화수목금토'[d.getUTCDay()]})`; };
+      if (action === 'cafe-today') {
+        const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+        const { data: rs } = await db.from('cafe_reservations').select('slot, party, member_id, memo').eq('date', today).eq('status', 'booked').eq('blocked', false).order('slot');
+        if (!rs?.length || !managers.length) return json({ today: 0 });
+        const { data: ms } = await db.from('members').select('id, name, title').in('id', rs.map((r) => r.member_id));
+        const who = (id: string) => { const m = (ms ?? []).find((x) => x.id === id); return m ? `${m.name} ${m.title}`.trim() : ''; };
+        const r = await send(db, managers, {
+          title: `[레이어스] 오늘 ${seat} 예약 ${rs.length}건`, body: rs.map((x) => `${x.slot} ${who(x.member_id)} ${x.party}명`).join(' · '), tag: `cafe-today-${today}`, url: '?open=welfare',
+        }, 'cafe-today');
+        return json({ today: rs.length, ...r });
+      }
+      const { data: c } = await db.from('cafe_reservations').select('id, date, slot, party, memo, member_id').eq('id', input.id).maybeSingle();
+      if (!c) return json({ error: 'not found' }, 404);
+      const { data: m } = await db.from('members').select('name, title').eq('id', c.member_id).maybeSingle();
+      const who = m ? `${m.name} ${m.title}`.trim() : '직원';
+      const line = `${day(c.date)} ${c.slot} ${seat} · ${who} ${c.party}명${c.memo ? ` · ${plain(c.memo)}` : ''}`;
+      if (input.event === 'cancel-by-cafe') {
+        const r = await send(db, [c.member_id], { title: '[레이어스] 예약이 취소되었습니다', body: `${day(c.date)} ${c.slot} ${seat} 예약을 카페에서 취소했습니다. 자세한 내용은 카페에 문의해 주세요.`, tag: `cafe-${c.id}`, url: '?open=welfare' }, 'cafe');
+        return json(r);
+      }
+      const targets = managers.filter((id) => id !== c.member_id);
+      const r = await send(db, targets, {
+        title: input.event === 'cancel' ? '[레이어스] 예약 취소' : '[레이어스] 새 예약', body: line, tag: `cafe-${c.id}`, url: '?open=welfare',
+      }, 'cafe');
+      return json(r);
     }
 
     // 대표님 보고 시간 확정: 신청자와 같이 들어올 사람에게

@@ -1,5 +1,5 @@
 import {
-  BookOpen, MessagesSquare, Tv, ScanSearch, FolderOpen, CalendarClock, Link2, CalendarDays, ExternalLink, UsersRound, CalendarRange, ClipboardList, MoreHorizontal, ChevronLeft, ChevronRight, FileText, ListChecks, History, LayoutDashboard, LogOut, Moon, PenLine, Search, Settings, Sun, Users, Eye, BookOpenCheck,
+  BookOpen, MessagesSquare, Tv, ScanSearch, FolderOpen, CalendarClock, Link2, CalendarDays, ExternalLink, UsersRound, CalendarRange, ClipboardList, MoreHorizontal, ChevronLeft, ChevronRight, FileText, ListChecks, History, LayoutDashboard, LogOut, Moon, PenLine, Search, Settings, Sun, Users, Eye, BookOpenCheck, Coffee,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import logoDiscUrl from '../assets/logo-disc.png';
@@ -14,7 +14,7 @@ import { NotificationButton, NotificationGate } from './Notifications';
 import { NoticeAckGate } from './ReportNotice';
 import { talkAvailable, talkBadge, useTalk } from '../pages/talk/useTalk';
 import { UrgentGate } from '../pages/talk/Extras';
-import { briefingsOn, issuesOn, previewOn, workmapOn } from '../lib/preview';
+import { briefingsOn, issuesOn, previewOn, welfareOn, workmapOn } from '../lib/preview';
 import { isOwner } from '../lib/workmapTypes';
 import { useAppSettings } from '../lib/settings';
 import { Avatar, Badge, cx, IconButton } from './ui';
@@ -57,6 +57,7 @@ export function navItems(me: ReturnType<typeof useStore>['me'], hasShared: boole
   if (talk) items.push({ id: 'library', label: '자료실', icon: <FolderOpen size={18} /> });
   if (!dailyOnly && hasShared && !all) items.push({ id: 'shared', label: '함께 보는 부서', icon: <Eye size={18} /> });
   if (!dailyOnly) items.push({ id: 'history', label: '지난 보고', icon: <History size={18} /> });
+  if (welfareOn()) items.push({ id: 'welfare', label: '직원 복지', icon: <Coffee size={18} /> });
   if (previewOn()) items.push({ id: 'youtube', label: '사닥다리 유튜브', icon: <Tv size={18} /> });
   // 업무 분석: 찐관리자(admin 계정)만
   if (workmapOn() && isOwner(me)) items.push({ id: 'workmap', label: '업무 분석', icon: <ScanSearch size={18} /> });

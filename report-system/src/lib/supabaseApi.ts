@@ -3,6 +3,7 @@ import { ApiError, type Api, type SiteHistoryItem } from './api';
 import { DEFAULT_SUMMARY_MODEL } from './models';
 import { createSupabaseTalk } from './supabaseTalk';
 import { createSupabaseIssues } from './supabaseIssues';
+import { createSupabaseCafe } from './supabaseCafe';
 import { parseSummary } from './summary';
 import { currentWeekId, shiftWeek, todayIso } from './week';
 import { checkAttachable, extOf, triggerDownload } from './fileTypes';
@@ -416,6 +417,8 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
     },
     // 이슈 기록장·사람별 기록: admin 계정만 (서버가 막는다), 공유한 것만 대표님
     issues: createSupabaseIssues(sb, () => todayIso()),
+    // 직원 복지: 레이어스 창가석 예약 (규칙·알림은 서버가)
+    cafe: createSupabaseCafe(sb, () => todayIso()),
     // 대표님 보고 신청: 서버가 권한(신청자·같이 들어올 사람·admin 계정·대표님)과 마감을 확인한다
     briefings: (() => {
       const BRIEF_FILES = 'talk-files';

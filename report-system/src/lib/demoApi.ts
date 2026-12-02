@@ -9,6 +9,7 @@ import { createDemoTalk, resetDemoTalk } from './demoTalk';
 import { createDemoWorkmap } from './demoWorkmap';
 import { createDemoBriefings } from './demoBriefings';
 import { createDemoIssues } from './demoIssues';
+import { createDemoCafe } from './demoCafe';
 import type { ArchiveItem } from './talkTypes';
 import { askClaudeForSummary, askClaudeJson, parseSiteSummary } from './summary';
 import { checkAttachable, triggerDownload } from './fileTypes';
@@ -510,6 +511,8 @@ export const demoApi: Api = {
     today: demoToday, key: KEY,
   }),
 
+  cafe: createDemoCafe({ me: () => me(), members: () => state.members, today: demoToday, key: KEY }),
+
   briefings: createDemoBriefings({
     me: () => me(), members: () => state.members, key: KEY,
     appendDirective(memberId, line) {
@@ -959,7 +962,7 @@ export const demoApi: Api = {
     reset() {
       state = fresh();
       resetDemoTalk();
-      try { localStorage.removeItem(`${KEY}-issues`); } catch { /* 저장소를 못 써도 괜찮다 */ }
+      try { localStorage.removeItem(`${KEY}-issues`); localStorage.removeItem(`${KEY}-cafe`); } catch { /* 저장소를 못 써도 괜찮다 */ }
       persist();
     },
   },

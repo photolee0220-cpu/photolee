@@ -6,6 +6,7 @@ import type { TalkApi } from './talkTypes';
 import type { WorkmapApi } from './workmapTypes';
 import type { BriefingsApi } from './briefingTypes';
 import type { IssuesApi } from './issueTypes';
+import type { CafeApi } from './cafeTypes';
 
 export interface WeekSummary {
   weekId: WeekId;
@@ -104,6 +105,8 @@ export interface Api {
   workmap: WorkmapApi;
   /** 이슈 기록장·사람별 기록 (찐관리자 admin 계정만, 공유한 것은 대표님도) */
   issues: IssuesApi;
+  /** 직원 복지: 레이어스 창가석 예약 */
+  cafe: CafeApi;
   /** 대표님 보고 신청 */
   briefings: BriefingsApi;
   /** 사닥다리 유튜브 최근 영상 */

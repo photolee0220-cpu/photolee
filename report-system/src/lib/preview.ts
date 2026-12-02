@@ -7,6 +7,9 @@ export const workmapOn = () => true;
 /** 이슈 기록장·사람별 기록: admin 계정만 (시험 운영 중, 공유한 것만 대표님 대시보드에) */
 export const issuesOn = () => true;
 
+/** 직원 복지 (레이어스 창가석 예약): 모든 직원 */
+export const welfareOn = () => true;
+
 /** 이 기기에서 앱을 열면 채팅부터 */
 const START_KEY = 'sadakdari-start-chat';
 export const startWithChat = () => { try { return localStorage.getItem(START_KEY) === '1'; } catch { return false; } };
