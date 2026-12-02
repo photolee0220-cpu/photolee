@@ -6,17 +6,19 @@ import { DEFAULT_CAFE, type CafeApi, type CafeReservation, type CafeSettings } f
 type Row = Record<string, any>;
 
 const toRes = (r: Row): CafeReservation => ({
-  id: r.id, date: r.date, slot: r.slot, memberId: r.member_id, party: Number(r.party ?? 1), memo: r.memo ?? '', blocked: !!r.blocked, status: r.status, createdAt: r.created_at,
+  id: r.id, date: r.date, start: String(r.start_time ?? '').slice(0, 5), minutes: Number(r.minutes ?? 60), memberId: r.member_id, party: Number(r.party ?? 1),
+  memo: r.memo ?? '', blocked: !!r.blocked, status: r.status, createdAt: r.created_at, confirmedAt: r.confirmed_at ?? null,
 });
 const toSettings = (v: Row | null | undefined): CafeSettings => ({
   ...DEFAULT_CAFE, ...(v ?? {}),
+  durations: Array.isArray(v?.durations) && v!.durations.length ? v!.durations.map(Number) : DEFAULT_CAFE.durations,
   closedDates: Array.isArray(v?.closedDates) ? v!.closedDates : [], managerIds: Array.isArray(v?.managerIds) ? v!.managerIds : [],
-  slotMinutes: Number(v?.slotMinutes ?? DEFAULT_CAFE.slotMinutes) || 60, daysAhead: Number(v?.daysAhead ?? DEFAULT_CAFE.daysAhead) || 30,
+  daysAhead: Number(v?.daysAhead ?? DEFAULT_CAFE.daysAhead) || 30,
 });
 
 export function createSupabaseCafe(sb: SupabaseClient, today: () => string): CafeApi {
   const check = <T,>(res: { data: T; error: { message: string } | null }): T => {
-    if (res.error) throw new ApiError(res.error.message.replace(/^.*?: /, ''));
+    if (res.error) throw new ApiError(res.error.message);
     return res.data;
   };
   return {
@@ -26,19 +28,21 @@ export function createSupabaseCafe(sb: SupabaseClient, today: () => string): Caf
     },
     async saveSettings(s) { return toSettings(check(await sb.rpc('save_cafe_settings', { p: s })) as Row); },
     async taken(from, to) {
-      return ((check(await sb.rpc('cafe_taken', { p_from: from, p_to: to })) as Row[]) ?? []).map((r) => ({ date: r.date, slot: r.slot, mine: !!r.mine, id: r.id ?? null }));
+      return ((check(await sb.rpc('cafe_taken', { p_from: from, p_to: to })) as Row[]) ?? [])
+        .map((r) => ({ date: r.date, start: String(r.start_time).slice(0, 5), minutes: Number(r.minutes), mine: !!r.mine, id: r.id ?? null }));
     },
     async mine() {
       const uid = (await sb.auth.getUser()).data.user?.id;
       if (!uid) return [];
-      return (check(await sb.from('cafe_reservations').select('*').eq('member_id', uid).eq('status', 'booked').eq('blocked', false).gte('date', today()).order('date').order('slot')) as Row[]).map(toRes);
+      return (check(await sb.from('cafe_reservations').select('*').eq('member_id', uid).neq('status', 'cancelled').eq('blocked', false).gte('date', today()).order('date').order('start_time')) as Row[]).map(toRes);
     },
     async list(from, to) {
-      return (check(await sb.from('cafe_reservations').select('*').eq('status', 'booked').gte('date', from).lte('date', to).order('date').order('slot')) as Row[]).map(toRes);
+      return (check(await sb.from('cafe_reservations').select('*').neq('status', 'cancelled').gte('date', from).lte('date', to).order('date').order('start_time')) as Row[]).map(toRes);
     },
     async reserve(input) {
-      return toRes(check(await sb.rpc('reserve_cafe', { p_date: input.date, p_slot: input.slot, p_party: input.party, p_memo: input.memo, p_block: !!input.block })) as Row);
+      return toRes(check(await sb.rpc('reserve_cafe', { p_date: input.date, p_start: input.start, p_minutes: input.minutes, p_party: input.party, p_memo: input.memo, p_block: !!input.block })) as Row);
     },
+    async confirm(id) { check(await sb.rpc('confirm_cafe', { p_id: id })); },
     async cancel(id) { check(await sb.rpc('cancel_cafe', { p_id: id })); },
   };
 }

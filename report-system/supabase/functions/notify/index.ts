@@ -140,7 +140,7 @@ Deno.serve(async (req) => {
   const action = String(input.action ?? '');
 
   // 서버 예약 작업에서 오는 요청
-  if (['deadline', 'feedback', 'daily-deadline', 'daily-feedback', 'chat', 'notice', 'notice-remind', 'inquiry-stale', 'timed', 'briefing', 'cafe', 'cafe-today'].includes(action)) {
+  if (['deadline', 'feedback', 'daily-deadline', 'daily-feedback', 'chat', 'notice', 'notice-remind', 'inquiry-stale', 'timed', 'briefing', 'cafe', 'cafe-today', 'cafe-remind'].includes(action)) {
     const expected = await secret(db, 'cron_secret');
     if (!expected || input.secret !== expected) return json({ error: 'forbidden' }, 403);
 
@@ -272,35 +272,60 @@ Deno.serve(async (req) => {
       return json(out);
     }
 
-    // 레이어스 창가석 예약: 새 예약·취소는 카페 담당에게, 담당이 취소하면 예약한 사람에게
-    if (action === 'cafe' || action === 'cafe-today') {
+    // 레이어스 창가석 예약: 신청·취소는 관리자·카페 담당에게, 확인·담당 취소는 신청한 직원에게, 전날 저녁 다시 알림
+    if (action === 'cafe' || action === 'cafe-today' || action === 'cafe-remind') {
       const { data: st } = await db.from('app_settings').select('value').eq('key', 'cafe').maybeSingle();
-      const managers = ((st?.value?.managerIds ?? []) as string[]).filter(Boolean);
+      const { data: admins } = await db.from('members').select('id').eq('is_admin', true).eq('active', true);
+      const staff = [...new Set([...((st?.value?.managerIds ?? []) as string[]), ...(admins ?? []).map((m) => m.id)])].filter(Boolean);
       const seat = String(st?.value?.seatLabel || '창가석');
       const day = (iso: string) => { const d = new Date(`${iso}T00:00:00Z`); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${'일월화수목금토'[d.getUTCDay()]})`; };
+      const hm = (t: string) => String(t).slice(0, 5);
+      const until = (t: string, m: number) => { const x = Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) + m; return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; };
+      const kstDay = (plus: number) => new Date(Date.now() + 9 * 3600000 + plus * 86400000).toISOString().slice(0, 10);
+      const names = async (ids: string[]) => {
+        const { data: ms } = ids.length ? await db.from('members').select('id, name, title').in('id', ids) : { data: [] };
+        return (id: string) => { const m = (ms ?? []).find((x) => x.id === id); return m ? `${m.name} ${m.title}`.trim() : '직원'; };
+      };
       if (action === 'cafe-today') {
-        const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
-        const { data: rs } = await db.from('cafe_reservations').select('slot, party, member_id, memo').eq('date', today).eq('status', 'booked').eq('blocked', false).order('slot');
-        if (!rs?.length || !managers.length) return json({ today: 0 });
-        const { data: ms } = await db.from('members').select('id, name, title').in('id', rs.map((r) => r.member_id));
-        const who = (id: string) => { const m = (ms ?? []).find((x) => x.id === id); return m ? `${m.name} ${m.title}`.trim() : ''; };
-        const r = await send(db, managers, {
-          title: `[레이어스] 오늘 ${seat} 예약 ${rs.length}건`, body: rs.map((x) => `${x.slot} ${who(x.member_id)} ${x.party}명`).join(' · '), tag: `cafe-today-${today}`, url: '?open=welfare',
+        const today = kstDay(0);
+        const { data: rs } = await db.from('cafe_reservations').select('start_time, minutes, party, member_id, status').eq('date', today).neq('status', 'cancelled').eq('blocked', false).order('start_time');
+        if (!rs?.length) return json({ today: 0 });
+        const who = await names(rs.map((r) => r.member_id));
+        const r = await send(db, ((st?.value?.managerIds ?? []) as string[]), {
+          title: `[레이어스] 오늘 ${seat} 예약 ${rs.length}건`, body: rs.map((x) => `${hm(x.start_time)} ${who(x.member_id)} ${x.party}명${x.status === 'requested' ? '(확인 전)' : ''}`).join(' · '), tag: `cafe-today-${today}`, url: '?open=welfare',
         }, 'cafe-today');
         return json({ today: rs.length, ...r });
       }
-      const { data: c } = await db.from('cafe_reservations').select('id, date, slot, party, memo, member_id').eq('id', input.id).maybeSingle();
+      if (action === 'cafe-remind') {
+        const tomorrow = kstDay(1);
+        const { data: rs } = await db.from('cafe_reservations').select('id, start_time, minutes, party, member_id, status').eq('date', tomorrow).neq('status', 'cancelled').eq('blocked', false);
+        let sent = 0;
+        for (const x of rs ?? []) {
+          const r = await send(db, [x.member_id], {
+            title: `[레이어스] 내일 ${seat} 예약`, body: `${day(tomorrow)} ${hm(x.start_time)}~${until(hm(x.start_time), x.minutes)} · ${x.party}명${x.status === 'requested' ? ' · 아직 카페 확인 전입니다' : ''}. 못 오시면 미리 취소해 주세요.`, tag: `cafe-${x.id}`, url: '?open=welfare',
+          }, 'cafe-remind');
+          sent += r.sent;
+        }
+        // 내일 예약 중 아직 확인하지 않은 것은 담당에게
+        const pending = (rs ?? []).filter((x) => x.status === 'requested').length;
+        if (pending) await send(db, staff, { title: '[레이어스] 확인 안 한 내일 예약', body: `내일 ${seat} 예약 ${pending}건을 아직 확인하지 않았습니다.`, tag: `cafe-pending-${tomorrow}`, url: '?open=welfare' }, 'cafe-remind');
+        return json({ tomorrow: (rs ?? []).length, sent });
+      }
+      const { data: c } = await db.from('cafe_reservations').select('id, date, start_time, minutes, party, memo, member_id').eq('id', input.id).maybeSingle();
       if (!c) return json({ error: 'not found' }, 404);
-      const { data: m } = await db.from('members').select('name, title').eq('id', c.member_id).maybeSingle();
-      const who = m ? `${m.name} ${m.title}`.trim() : '직원';
-      const line = `${day(c.date)} ${c.slot} ${seat} · ${who} ${c.party}명${c.memo ? ` · ${plain(c.memo)}` : ''}`;
-      if (input.event === 'cancel-by-cafe') {
-        const r = await send(db, [c.member_id], { title: '[레이어스] 예약이 취소되었습니다', body: `${day(c.date)} ${c.slot} ${seat} 예약을 카페에서 취소했습니다. 자세한 내용은 카페에 문의해 주세요.`, tag: `cafe-${c.id}`, url: '?open=welfare' }, 'cafe');
+      const who = await names([c.member_id]);
+      const when = `${day(c.date)} ${hm(c.start_time)}~${until(hm(c.start_time), c.minutes)}`;
+      const line = `${when} ${seat} · ${who(c.member_id)} ${c.party}명${c.memo ? ` · ${plain(c.memo)}` : ''}`;
+      if (input.event === 'confirmed') {
+        const r = await send(db, [c.member_id], { title: '[레이어스] 예약이 완료되었습니다', body: `${when} ${seat} · ${c.party}명. 카페에서 직원 확인 후 임직원 혜택이 적용됩니다.`, tag: `cafe-${c.id}`, url: '?open=welfare' }, 'cafe');
         return json(r);
       }
-      const targets = managers.filter((id) => id !== c.member_id);
-      const r = await send(db, targets, {
-        title: input.event === 'cancel' ? '[레이어스] 예약 취소' : '[레이어스] 새 예약', body: line, tag: `cafe-${c.id}`, url: '?open=welfare',
+      if (input.event === 'cancel-by-cafe') {
+        const r = await send(db, [c.member_id], { title: '[레이어스] 예약이 취소되었습니다', body: `${when} ${seat} 예약을 카페에서 취소했습니다. 자세한 내용은 카페에 문의해 주세요.`, tag: `cafe-${c.id}`, url: '?open=welfare' }, 'cafe');
+        return json(r);
+      }
+      const r = await send(db, staff.filter((id) => id !== c.member_id), {
+        title: input.event === 'cancel' ? '[레이어스] 예약 취소' : '[레이어스] 새 예약 신청 · 확인해 주세요', body: line, tag: `cafe-${c.id}`, url: '?open=welfare',
       }, 'cafe');
       return json(r);
     }

@@ -962,7 +962,7 @@ export const demoApi: Api = {
     reset() {
       state = fresh();
       resetDemoTalk();
-      try { localStorage.removeItem(`${KEY}-issues`); localStorage.removeItem(`${KEY}-cafe`); } catch { /* 저장소를 못 써도 괜찮다 */ }
+      try { localStorage.removeItem(`${KEY}-issues`); localStorage.removeItem(`${KEY}-cafe2`); } catch { /* 저장소를 못 써도 괜찮다 */ }
       persist();
     },
   },
