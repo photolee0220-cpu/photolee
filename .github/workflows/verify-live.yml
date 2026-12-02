@@ -313,6 +313,19 @@ jobs:
           echo "$rb" | grep -q "지난 날짜" && rec "카페 예약: 지난 날짜 거절" 1 "ok" || rec "카페 예약: 지난 날짜 거절" 0 "$(echo "$rb" | head -c 120)"
           cb=$(curl -sS -X POST "$URL/rest/v1/rpc/confirm_cafe" "${H[@]}" -H "Content-Type: application/json" -d '{"p_id":"00000000-0000-0000-0000-000000000000"}')
           echo "$cb" | grep -q "확인할 신청이 아닙니다" && rec "카페 예약 확인: admin 계정 통과" 1 "ok" || rec "카페 예약 확인: admin 계정 통과" 0 "$(echo "$cb" | head -c 120)"
+          # 카페 담당(점장) 지정: 이름은 남기지 않고 인원·계정 상태·알림 기기 수만
+          cs=$(curl -sS "$URL/rest/v1/app_settings?key=eq.cafe&select=value" "${H[@]}")
+          ids=$(echo "$cs" | jq -c '.[0].value.managerIds // []')
+          n=$(echo "$ids" | jq 'length')
+          if [ "$n" -gt 0 ]; then
+            inlist=$(echo "$ids" | jq -r 'join(",")')
+            act=$(curl -sS "$URL/rest/v1/members?id=in.($inlist)&select=id,active,is_admin" "${H[@]}")
+            na=$(echo "$act" | jq '[.[] | select(.active)] | length')
+            dev=$(curl -sS "$URL/rest/v1/push_subscriptions?member_id=in.($inlist)&select=member_id" "${H[@]}" | jq 'if type == "array" then length else 0 end')
+            [ "$na" = "$n" ] && rec "카페 담당 지정" 1 "${n}명 지정 · 사용 중 계정 ${na}명 · 알림 켠 기기 ${dev}대" || rec "카페 담당 지정" 0 "${n}명 지정, 사용 중 계정 ${na}명"
+          else
+            rec "카페 담당 지정" 0 "아직 지정 안 됨"
+          fi
           c=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$URL/functions/v1/notify" -H "apikey: $ANON" -H "Content-Type: application/json" -d '{"action":"cafe","secret":"wrong"}')
           [ "$c" = 403 ] && rec "알림 서버: 카페 예약 비밀값 확인" 1 "틀린 값 거절(403)" || rec "알림 서버: 카페 예약 비밀값 확인" 0 "HTTP $c"
           # AI 예산
