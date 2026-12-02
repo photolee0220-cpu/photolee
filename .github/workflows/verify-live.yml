@@ -295,6 +295,26 @@ jobs:
           echo "$ub" | grep -q "찾을 수 없습니다" && rec "보고 일정: admin 계정 통과" 1 "ok" || rec "보고 일정: admin 계정 통과" 0 "$(echo "$ub" | head -c 120)"
           c=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$URL/functions/v1/notify" -H "apikey: $ANON" -H "Content-Type: application/json" -d '{"action":"briefing","secret":"wrong"}')
           [ "$c" = 403 ] && rec "알림 서버: 보고 확정 비밀값 확인" 1 "틀린 값 거절(403)" || rec "알림 서버: 보고 확정 비밀값 확인" 0 "HTTP $c"
+          # 이슈 기록장 (admin 계정만)
+          r=$(curl -sS "$URL/rest/v1/issues?select=id&limit=1" "${H[@]}")
+          echo "$r" | jq -e 'type == "array"' >/dev/null && rec "이슈 기록장 표(admin 읽기)" 1 "ok" || rec "이슈 기록장 표(admin 읽기)" 0 "$(echo "$r" | head -c 120)"
+          for t in issues issue_candidates member_notes issue_scans; do
+            a=$(curl -sS "$URL/rest/v1/$t?select=id" -H "apikey: $ANON" | jq 'if type == "array" then length else 0 end')
+            [ "$a" = 0 ] && rec "$t: 로그인 안 한 사람 차단" 1 "0건" || rec "$t: 로그인 안 한 사람 차단" 0 "$a"
+          done
+          r=$(curl -sS -X POST "$URL/functions/v1/weekly-summary" "${H[@]}" -H "Content-Type: application/json" -d '{"mode":"issues-step"}')
+          echo "$r" | grep -qE '"idle"|"busy"|"done"' && rec "이슈 읽기 서버(admin)" 1 "$(echo "$r" | head -c 60)" || rec "이슈 읽기 서버(admin)" 0 "$(echo "$r" | head -c 120)"
+          # 직원 복지 · 레이어스 창가석 예약
+          r=$(curl -sS "$URL/rest/v1/cafe_reservations?select=id&limit=1" "${H[@]}")
+          echo "$r" | jq -e 'type == "array"' >/dev/null && rec "카페 예약 표(admin 읽기)" 1 "ok" || rec "카페 예약 표(admin 읽기)" 0 "$(echo "$r" | head -c 120)"
+          a=$(curl -sS "$URL/rest/v1/cafe_reservations?select=id" -H "apikey: $ANON" | jq 'if type == "array" then length else 0 end')
+          [ "$a" = 0 ] && rec "cafe_reservations: 로그인 안 한 사람 차단" 1 "0건" || rec "cafe_reservations: 로그인 안 한 사람 차단" 0 "$a"
+          rb=$(curl -sS -X POST "$URL/rest/v1/rpc/reserve_cafe" "${H[@]}" -H "Content-Type: application/json" -d '{"p_date":"2020-01-01","p_start":"10:00","p_minutes":60,"p_party":2,"p_memo":"점검"}')
+          echo "$rb" | grep -q "지난 날짜" && rec "카페 예약: 지난 날짜 거절" 1 "ok" || rec "카페 예약: 지난 날짜 거절" 0 "$(echo "$rb" | head -c 120)"
+          cb=$(curl -sS -X POST "$URL/rest/v1/rpc/confirm_cafe" "${H[@]}" -H "Content-Type: application/json" -d '{"p_id":"00000000-0000-0000-0000-000000000000"}')
+          echo "$cb" | grep -q "확인할 신청이 아닙니다" && rec "카페 예약 확인: admin 계정 통과" 1 "ok" || rec "카페 예약 확인: admin 계정 통과" 0 "$(echo "$cb" | head -c 120)"
+          c=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$URL/functions/v1/notify" -H "apikey: $ANON" -H "Content-Type: application/json" -d '{"action":"cafe","secret":"wrong"}')
+          [ "$c" = 403 ] && rec "알림 서버: 카페 예약 비밀값 확인" 1 "틀린 값 거절(403)" || rec "알림 서버: 카페 예약 비밀값 확인" 0 "HTTP $c"
           # AI 예산
           r=$(curl -sS "$URL/rest/v1/ai_usage?select=feature,cost_usd" "${H[@]}")
           echo "$r" | jq -e 'type == "array"' >/dev/null && rec "AI 사용량 기록(admin 읽기)" 1 "$(echo "$r" | jq 'length')건 · 업무 분석 기록 $(echo "$r" | jq '[.[] | select(.feature == "workmap")] | length')건" || rec "AI 사용량 기록(admin 읽기)" 0 "$(echo "$r" | head -c 120)"
