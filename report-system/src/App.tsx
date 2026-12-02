@@ -72,7 +72,8 @@ function Routes() {
       {view === 'library' && <LibraryPage />}
       {view === 'briefings' && <BriefingsPage />}
       {view === 'workmap' && <WorkMapPage />}
-      {view === 'people' && <People />}
+      {view === 'people' && <People tab="weekly" />}
+      {view === 'peopleDaily' && <People tab="daily" />}
       {view === 'mine' && <MyWeek />}
       {view === 'shared' && <Shared />}
       {view === 'report' && <MyReport />}

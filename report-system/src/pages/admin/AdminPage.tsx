@@ -749,7 +749,7 @@ function DeptsAdmin() {
               </div>
               {ordering === d.id && (
                 <div className="basis-full rounded-xl bg-sunken/60 p-2">
-                  <p className="px-2 pb-1.5 text-[12px] text-ink-3">이 순서대로 대시보드·부서 보고·일일보고·함께 보는 부서에 나옵니다.</p>
+                  <p className="px-2 pb-1.5 text-[12px] text-ink-3">이 순서대로 대시보드·주간 보고·일일 보고·함께 보는 부서에 나옵니다.</p>
                   {!peopleOf(d.id).length ? <p className="px-2 py-2 text-[13px] text-ink-3">이 부서에 사람이 없습니다.</p> : (
                     <ol>
                       {peopleOf(d.id).map((m, i, arr) => (

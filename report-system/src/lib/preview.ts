@@ -9,5 +9,5 @@ const START_KEY = 'sadakdari-start-chat';
 export const startWithChat = () => { try { return localStorage.getItem(START_KEY) === '1'; } catch { return false; } };
 export const setStartWithChat = (on: boolean) => { try { if (on) localStorage.setItem(START_KEY, '1'); else localStorage.removeItem(START_KEY); } catch { /* 저장 못 해도 괜찮다 */ } };
 
-/** 대표님 보고 신청: 체험판·실제 서버 모두 */
-export const briefingsOn = () => true;
+/** 대표님 보고 신청: 대표님 의견으로 화면에서 숨김 (서버 기능은 그대로, 다시 켜려면 true) */
+export const briefingsOn = () => false;

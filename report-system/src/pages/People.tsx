@@ -2,8 +2,7 @@ import { MapPin, MessageSquareText } from 'lucide-react';
 import { stripMarks } from '../lib/marks';
 import { RichLines } from '../components/RichText';
 import { DeadlineBadge, PageHeader, WeekSwitcher } from '../components/AppShell';
-import { Avatar, Badge, Card, cx, Empty, Segmented, Spinner } from '../components/ui';
-import { useState } from 'react';
+import { Avatar, Badge, Card, cx, Empty, Spinner } from '../components/ui';
 import { DailyBoard, DateSwitcher, useDaily } from './Daily';
 import { canViewDept, writesWeekly } from '../lib/access';
 import { activeDepartments, commentsFor, firstLines, has, hasWritten, memberDirective, memberOrder, personEntry, siteWork } from '../lib/derive';
@@ -111,29 +110,15 @@ function PersonCard({ member, deptName, siteWriter, onOpen }: { member: Member; 
   );
 }
 
-type PeopleTab = 'weekly' | 'daily';
-const PEOPLE_TAB = 'people-tab';
-
-/** 부서 보고: 주간보고(사람별 카드)와 일일보고(본사는 사람별, 현장은 현장별)를 나눠 본다 */
-export function People() {
+/** 주간 보고(사람별 카드)와 일일 보고(본사는 사람별, 현장은 현장별)는 메뉴가 따로 있다 */
+export function People({ tab }: { tab: 'weekly' | 'daily' }) {
   const { snap } = useStore();
-  const [tab, setTabState] = useState<PeopleTab>(() => {
-    try { return localStorage.getItem(PEOPLE_TAB) === 'daily' ? 'daily' : 'weekly'; } catch { return 'weekly'; }
-  });
-  const setTab = (t: PeopleTab) => { setTabState(t); try { localStorage.setItem(PEOPLE_TAB, t); } catch { /* 무시 */ } };
   if (!snap) return <div className="flex justify-center py-20"><Spinner /></div>;
-  const tabs = (
-    <Segmented<PeopleTab> value={tab} onChange={setTab} className="mb-5" options={[
-      { id: 'weekly', label: <span className="px-2 text-[14px]">주간보고</span> },
-      { id: 'daily', label: <span className="px-2 text-[14px]">일일보고</span> },
-    ]} />
-  );
   return (
     <div className="mx-auto max-w-[1400px]">
-      {tabs}
       {tab === 'weekly' ? (
         <>
-          <PageHeader title="부서 보고" right={<WeekSwitcher />}><DeadlineBadge /><DiffModeSwitch /></PageHeader>
+          <PageHeader title="주간 보고" right={<WeekSwitcher />}><DeadlineBadge /><DiffModeSwitch /></PageHeader>
           <PeopleGrid />
         </>
       ) : <DailyPeople />}
@@ -146,8 +131,8 @@ function DailyPeople() {
   const { data, reload } = useDaily(date);
   return (
     <>
-      <PageHeader title="부서 보고" right={<DateSwitcher date={date} onChange={setDate} />}>
-        <span className="text-[13px] text-ink-3">일일보고 · 본사는 사람별, 현장은 현장별로 봅니다</span>
+      <PageHeader title="일일 보고" right={<DateSwitcher date={date} onChange={setDate} />}>
+        <span className="text-[13px] text-ink-3">본사는 사람별, 현장은 현장별로 봅니다</span>
       </PageHeader>
       {data ? <DailyBoard date={date} data={data} reload={reload} /> : <div className="flex justify-center py-16"><Spinner /></div>}
     </>

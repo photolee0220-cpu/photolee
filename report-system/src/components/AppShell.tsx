@@ -46,7 +46,8 @@ function baseNavItems(me: ReturnType<typeof useStore>['me'], hasShared: boolean,
     return items;
   }
   if (me.departmentId && !isReviewer(me)) {
-    if (writesDaily(me)) items.push({ id: 'daily', label: '일일보고', icon: <ClipboardList size={18} /> });
+    // 전체를 보는 사람은 '일일 보고'(전체 보기) 메뉴가 따로 있어서, 내가 쓰는 쪽은 '일일보고 작성'으로 구분
+    if (writesDaily(me)) items.push({ id: 'daily', label: canSeeAll(me) ? '일일보고 작성' : '일일보고', icon: <ClipboardList size={18} /> });
     if (headedDepartments(me, departments).length) items.push({ id: 'team', label: '부서원 보고', icon: <UsersRound size={18} /> });
     items.push({ id: 'mine', label: '이번 주 작성', icon: <PenLine size={18} /> });
     items.push({ id: 'report', label: '내 보고', icon: <FileText size={18} /> });
@@ -54,7 +55,9 @@ function baseNavItems(me: ReturnType<typeof useStore>['me'], hasShared: boolean,
   if (!canSeeAll(me) && me.departmentId) items.push({ id: 'directives', label: '지시사항', icon: <ListChecks size={18} /> });
   if (canSeeAll(me)) {
     items.push({ id: 'dashboard', label: '대시보드', icon: <LayoutDashboard size={18} /> });
-    items.push({ id: 'people', label: '부서 보고', icon: <Users size={18} /> });
+    // 대표님 의견: '부서 보고' 대신 주간 보고·일일 보고를 메뉴로 나눔
+    items.push({ id: 'people', label: '주간 보고', icon: <Users size={18} /> });
+    items.push({ id: 'peopleDaily', label: '일일 보고', icon: <ClipboardList size={18} /> });
     items.push({ id: 'directives', label: '지시사항', icon: <ListChecks size={18} /> });
   }
   items.push({ id: 'calendar', label: '캘린더', icon: <CalendarDays size={18} /> });
