@@ -21,48 +21,45 @@ import { Avatar, Badge, cx, IconButton } from './ui';
 
 type NavItem = { id: View; label: string; icon: ReactNode; badge?: number };
 
+/**
+ * 메뉴 순서 (대표님 요청)
+ *  · 대표님·관리자: 대시보드 → 주간 보고 → 일일 보고 → 채팅 → 지시사항 → 캘린더 → 자료실 → 지난 보고 → 유튜브
+ *  · 직원: 이번 주 작성 → 내 보고 → 일일보고 → 채팅 → 지시사항 → 캘린더 → 자료실 → 지난 보고 → 유튜브
+ *  (보고 쓰는·보는 메뉴가 먼저, 소통·자료는 그 뒤)
+ */
 export function navItems(me: ReturnType<typeof useStore>['me'], hasShared: boolean, departments: Department[] = []): NavItem[] {
-  const items = baseNavItems(me, hasShared, departments);
-  // 소통은 모두에게, 앞쪽에 (휴대폰 아래 메뉴에서 바로 보이게)
-  if (talkAvailable()) {
-    items.splice(Math.min(1, items.length), 0, { id: 'talk', label: '채팅', icon: <MessagesSquare size={18} /> });
-    items.splice(Math.min(2, items.length), 0, { id: 'library', label: '자료실', icon: <FolderOpen size={18} /> });
+  const items: NavItem[] = [];
+  const all = canSeeAll(me);
+  const talk = talkAvailable();
+  const writer = !!me.departmentId && !isReviewer(me);
+  // 부서원(부서 안 보고)·현장 직원: 일일보고만 쓴다 (주간보고·지시사항·지난 보고 메뉴 없음)
+  const dailyOnly = writer && !all && !writesWeekly(me, departments);
+
+  if (all) {
+    items.push({ id: 'dashboard', label: '대시보드', icon: <LayoutDashboard size={18} /> });
+    items.push({ id: 'people', label: '주간 보고', icon: <Users size={18} /> });
+    items.push({ id: 'peopleDaily', label: '일일 보고', icon: <ClipboardList size={18} /> });
   }
-  // 대표님 보고 신청: 직원은 신청, admin 계정은 일정 정하기, 대표님은 보고 일정
-  if (briefingsOn()) items.splice(Math.min(3, items.length), 0, { id: 'briefings', label: me.isCeo ? '보고 일정' : isOwner(me) ? '대표님 보고 일정' : '대표님 보고', icon: <CalendarClock size={18} /> });
+  if (writer) {
+    if (!dailyOnly) {
+      items.push({ id: 'mine', label: '이번 주 작성', icon: <PenLine size={18} /> });
+      items.push({ id: 'report', label: '내 보고', icon: <FileText size={18} /> });
+    }
+    // 전체를 보는 사람은 '일일 보고'(전체 보기) 메뉴가 따로 있어서, 내가 쓰는 쪽은 '일일보고 작성'으로 구분
+    if (writesDaily(me)) items.push({ id: 'daily', label: all ? '일일보고 작성' : '일일보고', icon: <ClipboardList size={18} /> });
+    if (headedDepartments(me, departments).length) items.push({ id: 'team', label: '부서원 보고', icon: <UsersRound size={18} /> });
+  }
+  // 대표님 보고 신청 (지금은 꺼 둠)
+  if (briefingsOn()) items.push({ id: 'briefings', label: me.isCeo ? '보고 일정' : isOwner(me) ? '대표님 보고 일정' : '대표님 보고', icon: <CalendarClock size={18} /> });
+  if (talk) items.push({ id: 'talk', label: '채팅', icon: <MessagesSquare size={18} /> });
+  if (!dailyOnly && (all || me.departmentId)) items.push({ id: 'directives', label: '지시사항', icon: <ListChecks size={18} /> });
+  items.push({ id: 'calendar', label: '캘린더', icon: <CalendarDays size={18} /> });
+  if (talk) items.push({ id: 'library', label: '자료실', icon: <FolderOpen size={18} /> });
+  if (!dailyOnly && hasShared && !all) items.push({ id: 'shared', label: '함께 보는 부서', icon: <Eye size={18} /> });
+  if (!dailyOnly) items.push({ id: 'history', label: '지난 보고', icon: <History size={18} /> });
   if (previewOn()) items.push({ id: 'youtube', label: '사닥다리 유튜브', icon: <Tv size={18} /> });
   // 업무 분석: 찐관리자(admin 계정)만
   if (workmapOn() && isOwner(me)) items.push({ id: 'workmap', label: '업무 분석', icon: <ScanSearch size={18} /> });
-  return items;
-}
-
-function baseNavItems(me: ReturnType<typeof useStore>['me'], hasShared: boolean, departments: Department[] = []): NavItem[] {
-  const items: NavItem[] = [];
-  // 부서원(부서 안 보고)·현장 직원: 일일보고만 쓴다 (주간보고 메뉴 없음)
-  if (me.departmentId && !isReviewer(me) && !canSeeAll(me) && !writesWeekly(me, departments)) {
-    if (writesDaily(me)) items.push({ id: 'daily', label: '일일보고', icon: <ClipboardList size={18} /> });
-    if (headedDepartments(me, departments).length) items.push({ id: 'team', label: '부서원 보고', icon: <UsersRound size={18} /> });
-    items.push({ id: 'calendar', label: '캘린더', icon: <CalendarDays size={18} /> });
-    return items;
-  }
-  if (me.departmentId && !isReviewer(me)) {
-    // 전체를 보는 사람은 '일일 보고'(전체 보기) 메뉴가 따로 있어서, 내가 쓰는 쪽은 '일일보고 작성'으로 구분
-    if (writesDaily(me)) items.push({ id: 'daily', label: canSeeAll(me) ? '일일보고 작성' : '일일보고', icon: <ClipboardList size={18} /> });
-    if (headedDepartments(me, departments).length) items.push({ id: 'team', label: '부서원 보고', icon: <UsersRound size={18} /> });
-    items.push({ id: 'mine', label: '이번 주 작성', icon: <PenLine size={18} /> });
-    items.push({ id: 'report', label: '내 보고', icon: <FileText size={18} /> });
-  }
-  if (!canSeeAll(me) && me.departmentId) items.push({ id: 'directives', label: '지시사항', icon: <ListChecks size={18} /> });
-  if (canSeeAll(me)) {
-    items.push({ id: 'dashboard', label: '대시보드', icon: <LayoutDashboard size={18} /> });
-    // 대표님 의견: '부서 보고' 대신 주간 보고·일일 보고를 메뉴로 나눔
-    items.push({ id: 'people', label: '주간 보고', icon: <Users size={18} /> });
-    items.push({ id: 'peopleDaily', label: '일일 보고', icon: <ClipboardList size={18} /> });
-    items.push({ id: 'directives', label: '지시사항', icon: <ListChecks size={18} /> });
-  }
-  items.push({ id: 'calendar', label: '캘린더', icon: <CalendarDays size={18} /> });
-  if (hasShared && !canSeeAll(me)) items.push({ id: 'shared', label: '함께 보는 부서', icon: <Eye size={18} /> });
-  items.push({ id: 'history', label: '지난 보고', icon: <History size={18} /> });
   return items;
 }
 
