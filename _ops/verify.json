@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-01T07:46:55Z",
+  "at": "2026-12-02T07:05:52Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -179,7 +179,7 @@
     {
       "check": "백업 만들기",
       "ok": true,
-      "detail": "최신 백업 546919바이트"
+      "detail": "최신 백업 564921바이트"
     },
     {
       "check": "알림 서버: 서명 키",
@@ -449,7 +449,7 @@
     {
       "check": "전체 자료실 목록(관리자)",
       "ok": true,
-      "detail": "54건 · 1:1 없음: true"
+      "detail": "62건 · 1:1 없음: true"
     },
     {
       "check": "전체 자료실 파일 열기",
@@ -593,6 +593,61 @@
     },
     {
       "check": "알림 서버: 보고 확정 비밀값 확인",
+      "ok": true,
+      "detail": "틀린 값 거절(403)"
+    },
+    {
+      "check": "이슈 기록장 표(admin 읽기)",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "check": "issues: 로그인 안 한 사람 차단",
+      "ok": true,
+      "detail": "0건"
+    },
+    {
+      "check": "issue_candidates: 로그인 안 한 사람 차단",
+      "ok": true,
+      "detail": "0건"
+    },
+    {
+      "check": "member_notes: 로그인 안 한 사람 차단",
+      "ok": true,
+      "detail": "0건"
+    },
+    {
+      "check": "issue_scans: 로그인 안 한 사람 차단",
+      "ok": true,
+      "detail": "0건"
+    },
+    {
+      "check": "이슈 읽기 서버(admin)",
+      "ok": true,
+      "detail": "{\"idle\":true}"
+    },
+    {
+      "check": "카페 예약 표(admin 읽기)",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "check": "cafe_reservations: 로그인 안 한 사람 차단",
+      "ok": true,
+      "detail": "0건"
+    },
+    {
+      "check": "카페 예약: 지난 날짜 거절",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "check": "카페 예약 확인: admin 계정 통과",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "check": "알림 서버: 카페 예약 비밀값 확인",
       "ok": true,
       "detail": "틀린 값 거절(403)"
     },
