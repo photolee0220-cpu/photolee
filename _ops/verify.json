@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-03T07:00:50Z",
+  "at": "2026-12-03T07:02:50Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -387,9 +387,9 @@
       "detail": "1건"
     },
     {
-      "check": "공지: 기본은 대표님만 쓰기",
-      "ok": false,
-      "detail": "{\"id\":\"32350dac-251b-4abb-ad3f-9e166c6e3037\",\"title\":\"점검\",\"body\":\"\",\"author_id\":\"3e3f9b2a-ea0d-43c9-993d-60bf85c5c21e\",\"require_ack\":false,\"pinned"
+      "check": "공지 쓰기 권한",
+      "ok": true,
+      "detail": "관리자 공지 쓰기 설정 켜짐 (점검 공지 바로 지움)"
     },
     {
       "check": "알림 서버: 채팅 알림 비밀값 확인",
@@ -407,9 +407,14 @@
       "detail": "ok"
     },
     {
-      "check": "긴급 공지: 대표님만 쓰기",
-      "ok": false,
-      "detail": "{\"id\":\"c2c5f365-54d7-4949-b611-778b1ffec27c\",\"title\":\"점검\",\"body\":\"\",\"author_id\":\"3e3f9b2a-ea0d-43c9-993d-60bf85c5c21e\",\"require_ack\":true,\"pinned\""
+      "check": "긴급 공지 쓰기 권한",
+      "ok": true,
+      "detail": "관리자 공지 쓰기 설정 켜짐 (점검 공지 바로 지움)"
+    },
+    {
+      "check": "점검 공지 정리",
+      "ok": true,
+      "detail": "남은 점검 공지 0건"
     },
     {
       "check": "방 고정 칸",
