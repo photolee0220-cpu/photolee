@@ -125,7 +125,7 @@ export function WorkMapPage() {
   );
 }
 
-const FEATURE_LABEL: Record<string, string> = { workmap: '업무 분석', ask: '대표 AI 질문', safety: '안전 당부 초안', ocr: 'PDF 글자 읽기', site: '현장 요약', summary: '주간 요약', 'library-ask': '자료실 AI 질문', 'library-summary': '자료실 AI 요약' };
+const FEATURE_LABEL: Record<string, string> = { workmap: '업무 분석', ask: '대표 AI 질문', safety: '안전 당부 초안', ocr: 'PDF 글자 읽기', site: '현장 요약', summary: '주간 요약', 'library-ask': '자료실 AI 질문', 'library-summary': '자료실 AI 요약', issues: '이슈 기록 읽기', assistant: '관리자 AI 비서' };
 
 /** 이번 달 AI 사용액 / 예산 */
 function BudgetBar({ b, onChange }: { b: AiBudget; onChange(b: AiBudget): void }) {

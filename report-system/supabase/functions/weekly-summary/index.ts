@@ -753,6 +753,252 @@ async function issues(service: Db, body: Record<string, unknown>, authHeader: st
   return issuesStep(service);
 }
 
+/* ───────────── 관리자 AI 비서 (mode 'assistant') ───────────── */
+// 찐관리자(admin 계정)만. 보고·지시·일정·채팅방 등을 읽는 도구는 서버가 바로 실행하고,
+// 시스템을 바꾸는 일(방 인원·새 방·일정 등록)은 '제안'으로만 돌려준다 → 관리자가 화면에서 [실행]을 눌러야 바뀐다.
+// 대화 기록은 저장하지 않는다 (화면이 이전 대화를 함께 보낸다). 월 AI 예산 안에서 Sonnet, 모자라면 Haiku.
+
+const ASSISTANT_SYSTEM = (ctx: string) => `당신은 사닥다리종합건설(교회 건축 전문 종합건설사) 업무보고 시스템의 관리자 AI 비서입니다.
+관리자(시스템 운영 담당)가 시키는 정리·조회·초안 작성을 돕고, 필요하면 시스템 변경을 '제안'합니다.
+
+## 일하는 방식
+- 사실은 반드시 도구로 확인한 데이터에서만 말합니다. 데이터에 없으면 "시스템에 기록이 없습니다"라고 하고 추측하지 않습니다.
+- 질문이 넓으면 기간을 합리적으로 정해 조회하고, 어떤 기간을 봤는지 답에 밝힙니다.
+- 답은 한국어로, 결론 먼저, 짧게. 여러 사람·현장을 비교하면 마크다운 표(| 칸 | 칸 |)를 씁니다. 굵게는 **…**, 목록은 "- " 로 씁니다.
+- 공지·안내문·보고서 초안을 부탁받으면 바로 붙여 쓸 수 있는 완성 문장으로 씁니다.
+- 시스템을 바꾸는 일(채팅방 인원 넣기·빼기, 새 채팅방, 캘린더 일정 등록)은 propose_ 도구로 제안만 합니다. 실제 변경은 관리자가 화면에서 [실행]을 눌러야 일어난다고 알려 주세요. 사람·방·현장 id는 아래 목록의 id를 그대로 씁니다.
+- 그 밖의 변경(계정 만들기·비밀번호·권한·삭제·보고 내용 수정·전체 공지 발송)은 할 수 없습니다. 관리자 페이지에서 어떻게 하는지 안내만 합니다.
+- 개인 평가나 근태를 비난하는 표현은 쓰지 말고 사실만 정리합니다.
+
+## 지금 시스템 정보
+${ctx}`;
+
+const A_STR = { type: 'string' };
+const A_DATE = { type: 'string', description: 'YYYY-MM-DD' };
+const ASSISTANT_TOOLS = [
+  { name: 'daily_reports', description: '일일보고 원문 조회. 기간(최대 31일), 사람·현장으로 좁힐 수 있음. 내용은 앞부분만.',
+    input_schema: { type: 'object', properties: { from: A_DATE, to: A_DATE, member_id: A_STR, site_id: A_STR }, required: ['from', 'to'] } },
+  { name: 'weekly_reports', description: '주간보고 원문 조회. week_id는 보고일(월요일, 그 앞 주의 업무). 사람·현장으로 좁힐 수 있음.',
+    input_schema: { type: 'object', properties: { week_id: A_DATE, member_id: A_STR, site_id: A_STR }, required: ['week_id'] } },
+  { name: 'report_status', description: '일일보고 작성 현황: 그 날 써야 하는 사람 중 쓴 사람·안 쓴 사람·휴가 등 근무 상태. 주간보고 현황은 week_id를 주면 함께.',
+    input_schema: { type: 'object', properties: { date: A_DATE, week_id: A_DATE }, required: ['date'] } },
+  { name: 'search_reports', description: '일일·주간보고에서 낱말 검색 (최근 순 40건).',
+    input_schema: { type: 'object', properties: { keyword: A_STR, from: A_DATE }, required: ['keyword'] } },
+  { name: 'directives', description: '대표님 지시사항과 처리 상태(대기·진행 중·완료). from_week 이후 보고일 기준.',
+    input_schema: { type: 'object', properties: { from_week: A_DATE, status: { type: 'string', enum: ['open', 'doing', 'done', 'all'] } }, required: ['from_week'] } },
+  { name: 'calendar', description: '공유 캘린더 일정과 직원 근무 상태(연차·출장 등).',
+    input_schema: { type: 'object', properties: { from: A_DATE, to: A_DATE }, required: ['from', 'to'] } },
+  { name: 'issues', description: '이슈 기록장(관리자가 확인한 현장 문제·해결 사례).',
+    input_schema: { type: 'object', properties: { status: { type: 'string', enum: ['open', 'done', 'all'] } }, required: [] } },
+  { name: 'cafe_reservations', description: '레이어스 창가석 예약 명단.',
+    input_schema: { type: 'object', properties: { from: A_DATE, to: A_DATE }, required: ['from', 'to'] } },
+  { name: 'propose_room_members', description: '채팅방 인원 넣기·빼기를 제안 (관리자가 [실행]해야 바뀜).',
+    input_schema: { type: 'object', properties: { room_id: A_STR, add_member_ids: { type: 'array', items: A_STR }, remove_member_ids: { type: 'array', items: A_STR }, reason: A_STR }, required: ['room_id', 'reason'] } },
+  { name: 'propose_create_room', description: '새 채팅방 만들기를 제안. 현장방이면 site_id.',
+    input_schema: { type: 'object', properties: { name: A_STR, site_id: A_STR, member_ids: { type: 'array', items: A_STR }, reason: A_STR }, required: ['name', 'member_ids', 'reason'] } },
+  { name: 'propose_calendar_event', description: '공유 캘린더(전체 공개) 일정 등록을 제안.',
+    input_schema: { type: 'object', properties: { title: A_STR, start_date: A_DATE, end_date: A_DATE, time: { type: 'string', description: 'HH:MM 또는 빈 문자열' }, site_id: A_STR, memo: A_STR }, required: ['title', 'start_date'] } },
+];
+
+async function assistant(service: Db, body: Record<string, unknown>, authHeader: string): Promise<Response> {
+  const caller = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: authHeader } } });
+  const { data: auth } = await caller.auth.getUser();
+  if (!auth.user) return json({ error: '로그인이 필요합니다.' }, 401);
+  const { data: me } = await service.from('members').select('username, is_admin, active').eq('id', auth.user.id).maybeSingle();
+  if (!me?.active || !me.is_admin || me.username !== 'admin') return json({ error: 'AI 비서는 관리자(admin) 계정만 쓸 수 있습니다.' }, 403);
+  const { data: aiRow } = await service.from('app_settings').select('value').eq('key', 'ai_enabled').maybeSingle();
+  if ((aiRow?.value as Record<string, boolean> | null)?.master === false) return json({ error: '관리자가 AI 기능을 꺼 두었습니다.' }, 403);
+  const apiKey = Deno.env.get('ANTHROPIC_API_KEY');
+  if (!apiKey) return json({ error: 'AI용 API 키가 아직 설정되지 않았습니다.' }, 503);
+
+  // 이전 대화 (글만, 최근 12개, 각 6천 자까지)
+  const history = (Array.isArray(body.messages) ? body.messages : []).slice(-12)
+    .map((m: Row) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.text ?? '').slice(0, 6000) }))
+    .filter((m: Row) => m.content.trim());
+  if (!history.length || history[history.length - 1].role !== 'user') return json({ error: '물어볼 내용을 써 주세요.' }, 400);
+  while (history.length && history[0].role !== 'user') history.shift();
+
+  // 조직 정보 (사람·부서·현장·채팅방)
+  const [{ data: members }, { data: depts }, { data: sites }, { data: rooms }, { data: rm }] = await Promise.all([
+    service.from('members').select('id, name, title, department_id, affiliation, home_site_id, active, is_ceo, is_admin, is_executive, daily_enabled, weekly_enabled').order('name'),
+    service.from('departments').select('id, name, active').order('sort'),
+    service.from('sites').select('id, name, stage, archived').order('sort'),
+    service.from('chat_rooms').select('id, name, kind, site_id').neq('kind', 'dm'),
+    service.from('chat_room_members').select('room_id, member_id'),
+  ]);
+  const M = (members ?? []) as Row[];
+  const nameOf = new Map(M.map((m) => [m.id, `${m.name} ${m.title}`.trim()]));
+  const deptName = new Map(((depts ?? []) as Row[]).map((d) => [d.id, d.name]));
+  const siteName = new Map(((sites ?? []) as Row[]).map((s) => [s.id, s.name]));
+  const roomIds = new Set(((rooms ?? []) as Row[]).map((r) => r.id));
+  const roomMembers = new Map<string, string[]>();
+  ((rm ?? []) as Row[]).filter((x) => roomIds.has(x.room_id)).forEach((x) => roomMembers.set(x.room_id, [...(roomMembers.get(x.room_id) ?? []), x.member_id]));
+  const today = todayKst();
+  const dow = new Date(`${today}T00:00:00Z`).getUTCDay();
+  const week = addDays(today, (8 - (dow === 0 ? 7 : dow)) % 7);
+  const ctx = [
+    `- 오늘: ${today} (${'일월화수목금토'[dow]}요일), 이번 주간보고 주차(보고일): ${week}`,
+    `- 부서: ${((depts ?? []) as Row[]).filter((d) => d.active).map((d) => `${d.name}(id ${d.id})`).join(', ')}`,
+    `- 현장: ${((sites ?? []) as Row[]).map((s) => `${s.name}(id ${s.id}${s.archived ? ', 끝남' : ''})`).join(', ')}`,
+    `- 직원 (id · 이름 직함 · 부서 · 소속 · 비고):`,
+    ...M.map((m) => `  ${m.id} · ${m.name} ${m.title} · ${deptName.get(m.department_id) ?? (m.is_ceo ? '대표' : m.is_executive ? '임원' : '-')} · ${m.affiliation === 'site' ? `현장(${siteName.get(m.home_site_id) ?? '미지정'})` : '본사'}${m.active ? '' : ' · 퇴사/중지'}${m.is_admin ? ' · 관리자' : ''}${m.daily_enabled === false ? ' · 일일보고 제외' : ''}`),
+    `- 채팅방 (id · 이름 · 종류 · 인원):`,
+    ...((rooms ?? []) as Row[]).map((r) => `  ${r.id} · ${r.name} · ${r.kind === 'site' ? `현장방(${siteName.get(r.site_id) ?? ''})` : r.kind} · ${(roomMembers.get(r.id) ?? []).map((id) => nameOf.get(id) ?? '').filter(Boolean).join(', ')}`),
+  ].join('\n');
+
+  const clip = (t: unknown, n = 600) => { const s = plainText(String(t ?? '')); return s.length > n ? `${s.slice(0, n)}…` : s; };
+  const days = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+  const actions: Row[] = [];
+  const runTool = async (name: string, i: Row): Promise<string> => {
+    if (name === 'daily_reports') {
+      const from = String(i.from); let to = String(i.to);
+      if (days(from, to) > 31) to = addDays(from, 31);
+      let q = service.from('daily_reports').select('date, author_id, site_id, content').gte('date', from).lte('date', to).neq('content', '').order('date').limit(200);
+      if (i.member_id) q = q.eq('author_id', String(i.member_id));
+      if (i.site_id) q = q.eq('site_id', String(i.site_id));
+      const { data } = await q;
+      return (data ?? []).map((r: Row) => `[${r.date} ${nameOf.get(r.author_id) ?? ''}${r.site_id ? ` · ${siteName.get(r.site_id) ?? ''}` : ''}] ${clip(r.content)}`).join('\n') || '기록 없음';
+    }
+    if (name === 'weekly_reports') {
+      let q = service.from('entries').select('kind, author_id, writers, department_id, site_id, content').eq('week_id', String(i.week_id)).neq('content', '').limit(150);
+      if (i.site_id) q = q.eq('site_id', String(i.site_id));
+      const { data } = await q;
+      return ((data ?? []) as Row[]).filter((e) => !i.member_id || e.author_id === i.member_id || (e.writers ?? []).includes(i.member_id))
+        .map((e) => `[${e.kind === 'site' ? `현장 ${siteName.get(e.site_id) ?? ''}` : `${nameOf.get(e.author_id) ?? ''} · ${deptName.get(e.department_id) ?? ''}`}] ${clip(e.content, 900)}`).join('\n') || '기록 없음';
+    }
+    if (name === 'report_status') {
+      const date = String(i.date);
+      const [{ data: d }, { data: st }] = await Promise.all([
+        service.from('daily_reports').select('author_id').eq('date', date).neq('content', ''),
+        service.from('day_status').select('member_id, kind, memo').lte('start_date', date).gte('end_date', date),
+      ]);
+      const wrote = new Set((d ?? []).map((r: Row) => r.author_id));
+      const off = new Map((st ?? []).map((r: Row) => [r.member_id, r.kind]));
+      const expect = M.filter((m) => m.active && m.department_id && !m.is_ceo && !m.is_executive && m.daily_enabled !== false);
+      const line = (xs: Row[]) => xs.map((m) => nameOf.get(m.id)).join(', ') || '없음';
+      let out = `${date} 일일보고 — 작성 ${expect.filter((m) => wrote.has(m.id)).length}/${expect.length}명\n쓴 사람: ${line(expect.filter((m) => wrote.has(m.id)))}\n안 쓴 사람: ${line(expect.filter((m) => !wrote.has(m.id) && !off.has(m.id)))}\n근무 상태(휴가·출장 등): ${[...off.entries()].map(([id, k]) => `${nameOf.get(id) ?? ''}(${k})`).join(', ') || '없음'}`;
+      if (i.week_id) {
+        const { data: e } = await service.from('entries').select('kind, author_id, writers').eq('week_id', String(i.week_id)).neq('content', '');
+        const w = new Set(((e ?? []) as Row[]).flatMap((x) => (x.kind === 'dept' ? [x.author_id] : x.writers ?? [])));
+        const we = M.filter((m) => m.active && m.department_id && !m.is_ceo && !m.is_executive && m.weekly_enabled !== false && m.affiliation !== 'site');
+        out += `\n${i.week_id} 주간보고 — 작성 ${we.filter((m) => w.has(m.id)).length}/${we.length}명, 안 쓴 사람: ${line(we.filter((m) => !w.has(m.id)))}`;
+      }
+      return out;
+    }
+    if (name === 'search_reports') {
+      const kw = String(i.keyword ?? '').replace(/[%_,()]/g, ' ').trim().slice(0, 40);
+      if (!kw) return '검색어가 없습니다.';
+      const from = String(i.from ?? addDays(today, -180));
+      const [{ data: d }, { data: e }] = await Promise.all([
+        service.from('daily_reports').select('date, author_id, site_id, content').gte('date', from).ilike('content', `%${kw}%`).order('date', { ascending: false }).limit(30),
+        service.from('entries').select('week_id, kind, author_id, site_id, content').gte('week_id', from).ilike('content', `%${kw}%`).order('week_id', { ascending: false }).limit(15),
+      ]);
+      return [
+        ...(d ?? []).map((r: Row) => `[일일 ${r.date} ${nameOf.get(r.author_id) ?? ''}${r.site_id ? ` · ${siteName.get(r.site_id) ?? ''}` : ''}] ${clip(r.content, 400)}`),
+        ...(e ?? []).map((r: Row) => `[주간 ${r.week_id} ${r.kind === 'site' ? siteName.get(r.site_id) ?? '' : nameOf.get(r.author_id) ?? ''}] ${clip(r.content, 400)}`),
+      ].join('\n') || '찾은 보고 없음';
+    }
+    if (name === 'directives') {
+      let q = service.from('directives').select('week_id, target_kind, site_id, member_id, content, status, status_at').gte('week_id', String(i.from_week)).neq('content', '').order('week_id').limit(120);
+      if (i.status && i.status !== 'all') q = q.eq('status', String(i.status));
+      const { data } = await q;
+      const label: Record<string, string> = { open: '대기', doing: '진행 중', done: '완료' };
+      return (data ?? []).map((r: Row) => `[${r.week_id} · ${r.site_id ? siteName.get(r.site_id) ?? '현장' : nameOf.get(r.member_id) ?? '전체'} · ${label[r.status] ?? r.status}] ${clip(r.content, 400)}`).join('\n') || '지시사항 없음';
+    }
+    if (name === 'calendar') {
+      const [{ data: ev }, { data: st }] = await Promise.all([
+        service.from('calendar_events').select('title, start_date, end_date, time, site_id, memo').lte('start_date', String(i.to)).gte('end_date', String(i.from)).order('start_date').limit(150),
+        service.from('day_status').select('member_id, start_date, end_date, kind, memo').lte('start_date', String(i.to)).gte('end_date', String(i.from)).order('start_date').limit(150),
+      ]);
+      return [
+        '일정:', ...(ev ?? []).map((e: Row) => `- ${e.start_date}${e.end_date !== e.start_date ? `~${e.end_date}` : ''} ${e.time ?? ''} ${e.title}${e.site_id ? ` (${siteName.get(e.site_id) ?? ''})` : ''}${e.memo ? ` — ${clip(e.memo, 100)}` : ''}`),
+        '근무 상태:', ...(st ?? []).map((s: Row) => `- ${s.start_date}${s.end_date !== s.start_date ? `~${s.end_date}` : ''} ${nameOf.get(s.member_id) ?? ''} ${s.kind}`),
+      ].join('\n');
+    }
+    if (name === 'issues') {
+      let q = service.from('issues').select('title, category, site_id, status, opened_on, closed_on, resolution').order('opened_on', { ascending: false }).limit(80);
+      if (i.status && i.status !== 'all') q = q.eq('status', String(i.status));
+      const { data } = await q;
+      return (data ?? []).map((r: Row) => `[${r.status === 'open' ? '진행 중' : '해결'} · ${siteName.get(r.site_id) ?? '현장 없음'} · ${r.category}] ${r.title} (${r.opened_on}${r.closed_on ? `~${r.closed_on}` : ''})${r.resolution ? ` 해결: ${clip(r.resolution, 200)}` : ''}`).join('\n') || '기록된 이슈 없음';
+    }
+    if (name === 'cafe_reservations') {
+      const { data } = await service.from('cafe_reservations').select('date, start_time, minutes, member_id, party, status, blocked, memo').gte('date', String(i.from)).lte('date', String(i.to)).neq('status', 'cancelled').order('date').order('start_time');
+      return (data ?? []).map((r: Row) => `- ${r.date} ${String(r.start_time).slice(0, 5)} ${r.minutes}분 · ${r.blocked ? '매장 사용' : `${nameOf.get(r.member_id) ?? ''} ${r.party}명`} · ${r.status === 'confirmed' ? '확정' : '확인 대기'}${r.memo ? ` · ${clip(r.memo, 60)}` : ''}`).join('\n') || '예약 없음';
+    }
+    if (name.startsWith('propose_')) {
+      const id = crypto.randomUUID();
+      const known = (xs: unknown) => (Array.isArray(xs) ? xs.map(String).filter((x) => nameOf.has(x)) : []);
+      if (name === 'propose_room_members') {
+        if (!roomIds.has(String(i.room_id))) return '없는 채팅방 id입니다. 목록의 id를 쓰세요.';
+        const add = known(i.add_member_ids); const remove = known(i.remove_member_ids);
+        if (!add.length && !remove.length) return '넣거나 뺄 사람이 없습니다.';
+        const room = ((rooms ?? []) as Row[]).find((r) => r.id === i.room_id)!;
+        actions.push({ id, type: 'room_members', roomId: room.id, add, remove,
+          summary: `'${room.name}' 방에${add.length ? ` ${add.map((x) => nameOf.get(x)).join(', ')} 넣기` : ''}${remove.length ? ` ${remove.map((x) => nameOf.get(x)).join(', ')} 빼기` : ''}`, reason: String(i.reason ?? '') });
+      } else if (name === 'propose_create_room') {
+        const site = i.site_id && siteName.has(String(i.site_id)) ? String(i.site_id) : null;
+        const ms = known(i.member_ids);
+        actions.push({ id, type: 'create_room', name: String(i.name ?? '').slice(0, 40), siteId: site, memberIds: ms,
+          summary: `새 ${site ? '현장방' : '채팅방'} '${String(i.name ?? '')}' 만들기 · ${ms.length}명`, reason: String(i.reason ?? '') });
+      } else if (name === 'propose_calendar_event') {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(i.start_date))) return '날짜 형식이 맞지 않습니다.';
+        const end = /^\d{4}-\d{2}-\d{2}$/.test(String(i.end_date ?? '')) ? String(i.end_date) : String(i.start_date);
+        const time = /^\d{2}:\d{2}$/.test(String(i.time ?? '')) ? String(i.time) : '';
+        const site = i.site_id && siteName.has(String(i.site_id)) ? String(i.site_id) : null;
+        actions.push({ id, type: 'calendar_event', title: String(i.title ?? '').slice(0, 80), startDate: String(i.start_date), endDate: end, time, siteId: site, memo: String(i.memo ?? '').slice(0, 300),
+          summary: `캘린더에 '${String(i.title ?? '')}' 등록 · ${i.start_date}${end !== i.start_date ? `~${end}` : ''}${time ? ` ${time}` : ''}`, reason: '' });
+      } else return '알 수 없는 제안입니다.';
+      return '제안을 화면에 올렸습니다. 관리자가 [실행]을 눌러야 실제로 바뀝니다.';
+    }
+    return '알 수 없는 도구입니다.';
+  };
+
+  const budget = await budgetState(service);
+  const system = ASSISTANT_SYSTEM(ctx);
+  const model = budget.spentUsd + costUsd('claude-sonnet-5-5', system.length / 1.2 + 20000, 4000) <= budget.capUsd * 0.95 ? 'claude-sonnet-5-5'
+    : budget.spentUsd + costUsd('claude-haiku-5-5', system.length / 1.2 + 20000, 4000) <= budget.capUsd ? 'claude-haiku-5-5' : null;
+  if (!model) return json({ error: `이번 달 AI 예산(${won(budget.capUsd, budget.krwPerUsd)})을 거의 다 써서 AI 비서를 쉬고 있습니다. 다음 달 1일에 다시 쓸 수 있습니다.` }, 402);
+
+  const client = new Anthropic({ apiKey });
+  // deno-lint-ignore no-explicit-any
+  const msgs: any[] = history;
+  let usedModel = model;
+  try {
+    for (let turn = 0; turn < 8; turn++) {
+      // deno-lint-ignore no-explicit-any
+      const req: any = { model, max_tokens: 8000, system, tools: ASSISTANT_TOOLS, messages: msgs, output_config: { effort: 'low' } };
+      const res = model === 'claude-haiku-5-5'
+        ? await client.messages.create(req)
+        : await client.beta.messages.create({ ...req, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+      usedModel = res.model;
+      await recordUsage(service, 'assistant', res.model, res.usage).catch(() => undefined);
+      if (res.stop_reason === 'refusal') return json({ error: 'AI가 이 요청에 답하지 않았습니다. 다르게 물어봐 주세요.' }, 422);
+      // deno-lint-ignore no-explicit-any
+      const uses = res.content.filter((b: any) => b.type === 'tool_use');
+      if (res.stop_reason !== 'tool_use' || !uses.length) {
+        // deno-lint-ignore no-explicit-any
+        const text = res.content.filter((b: any) => b.type === 'text').map((b: any) => b.text).join('').trim();
+        return json({ reply: text || (actions.length ? '아래 제안을 확인하고 [실행]을 눌러 주세요.' : '답을 만들지 못했습니다. 다시 물어봐 주세요.'), actions, model: usedModel,
+          ...(res.stop_reason === 'max_tokens' ? { note: '답이 길어 끝부분이 잘렸을 수 있습니다.' } : {}) });
+      }
+      msgs.push({ role: 'assistant', content: res.content });
+      const results = [];
+      // deno-lint-ignore no-explicit-any
+      for (const u of uses as any[]) {
+        let out: string;
+        try { out = await runTool(u.name, (u.input ?? {}) as Row); } catch (e) { out = `조회 실패: ${e instanceof Error ? e.message : '알 수 없는 오류'}`; }
+        results.push({ type: 'tool_result', tool_use_id: u.id, content: out.slice(0, 60000) });
+      }
+      msgs.push({ role: 'user', content: results });
+    }
+    return json({ reply: '여러 번 찾아봤지만 답을 정리하지 못했습니다. 질문을 좁혀 다시 물어봐 주세요.', actions, model: usedModel });
+  } catch (e) {
+    if (e instanceof Anthropic.RateLimitError) return json({ error: 'AI 사용량이 많아 잠시 후 다시 시도해 주세요.' }, 429);
+    if (e instanceof Anthropic.APIError) return json({ error: billingMessage(e.message) ?? `AI 요청이 실패했습니다 (${e.status ?? '연결 오류'}).` }, 502);
+    throw e;
+  }
+}
+
 function toBase64(bytes: Uint8Array): string {
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -770,6 +1016,8 @@ Deno.serve(async (req) => {
   if (body.mode === 'library-ask' || body.mode === 'library-summary') return library(service, body, req.headers.get('Authorization') ?? '');
   // 이슈 기록장: 예약 작업(비밀값) 또는 찐관리자(admin 계정)
   if (body.mode === 'issues-scan' || body.mode === 'issues-step') return issues(service, body, req.headers.get('Authorization') ?? '');
+  // 관리자 AI 비서: 찐관리자(admin 계정)만
+  if (body.mode === 'assistant') return assistant(service, body, req.headers.get('Authorization') ?? '');
   const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
     global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
   });

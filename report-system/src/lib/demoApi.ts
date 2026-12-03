@@ -10,6 +10,7 @@ import { createDemoWorkmap } from './demoWorkmap';
 import { createDemoBriefings } from './demoBriefings';
 import { createDemoIssues } from './demoIssues';
 import { createDemoCafe } from './demoCafe';
+import { createDemoAssistant } from './demoAssistant';
 import type { ArchiveItem } from './talkTypes';
 import { askClaudeForSummary, askClaudeJson, parseSiteSummary } from './summary';
 import { checkAttachable, triggerDownload } from './fileTypes';
@@ -512,6 +513,11 @@ export const demoApi: Api = {
   }),
 
   cafe: createDemoCafe({ me: () => me(), members: () => state.members, today: demoToday, key: KEY }),
+
+  assistant: createDemoAssistant({
+    me: () => me(), members: () => state.members, sites: () => state.sites, daily: () => state.daily, dayStatus: () => state.dayStatus,
+    rooms: () => demoApi.talk.admin.rooms(), today: demoToday,
+  }),
 
   briefings: createDemoBriefings({
     me: () => me(), members: () => state.members, key: KEY,

@@ -22,6 +22,7 @@ import { LibraryPage } from './pages/Library';
 import { WorkMapPage } from './pages/WorkMap';
 import { IssuesPage } from './pages/Issues';
 import { WelfarePage } from './pages/Welfare';
+import { AssistantPage } from './pages/Assistant';
 import { YouTubePage } from './pages/YouTube';
 import { clearTalk } from './pages/talk/useTalk';
 
@@ -76,6 +77,7 @@ function Routes() {
       {view === 'workmap' && <WorkMapPage />}
       {view === 'issues' && <IssuesPage />}
       {view === 'welfare' && <WelfarePage />}
+      {view === 'assistant' && <AssistantPage />}
       {view === 'people' && <People tab="weekly" />}
       {view === 'peopleDaily' && <People tab="daily" />}
       {view === 'mine' && <MyWeek />}

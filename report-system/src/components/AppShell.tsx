@@ -1,5 +1,5 @@
 import {
-  BookOpen, MessagesSquare, Tv, ScanSearch, FolderOpen, CalendarClock, Link2, CalendarDays, ExternalLink, UsersRound, CalendarRange, ClipboardList, MoreHorizontal, ChevronLeft, ChevronRight, FileText, ListChecks, History, LayoutDashboard, LogOut, Moon, PenLine, Search, Settings, Sun, Users, Eye, BookOpenCheck, Gift,
+  BookOpen, MessagesSquare, Tv, ScanSearch, FolderOpen, CalendarClock, Link2, CalendarDays, ExternalLink, UsersRound, CalendarRange, ClipboardList, MoreHorizontal, ChevronLeft, ChevronRight, FileText, ListChecks, History, LayoutDashboard, LogOut, Moon, PenLine, Search, Settings, Sun, Users, Eye, BookOpenCheck, Gift, Bot,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import logoDiscUrl from '../assets/logo-disc.png';
@@ -14,7 +14,7 @@ import { NotificationButton, NotificationGate } from './Notifications';
 import { NoticeAckGate } from './ReportNotice';
 import { talkAvailable, talkBadge, useTalk } from '../pages/talk/useTalk';
 import { UrgentGate } from '../pages/talk/Extras';
-import { briefingsOn, issuesOn, previewOn, welfareOn, workmapOn } from '../lib/preview';
+import { assistantOn, briefingsOn, issuesOn, previewOn, welfareOn, workmapOn } from '../lib/preview';
 import { isOwner } from '../lib/workmapTypes';
 import { useAppSettings } from '../lib/settings';
 import { Avatar, Badge, cx, IconButton } from './ui';
@@ -62,6 +62,7 @@ export function navItems(me: ReturnType<typeof useStore>['me'], hasShared: boole
   // 업무 분석: 찐관리자(admin 계정)만
   if (workmapOn() && isOwner(me)) items.push({ id: 'workmap', label: '업무 분석', icon: <ScanSearch size={18} /> });
   if (issuesOn() && isOwner(me)) items.push({ id: 'issues', label: '이슈 기록', icon: <BookOpenCheck size={18} /> });
+  if (assistantOn() && isOwner(me)) items.push({ id: 'assistant', label: 'AI 비서', icon: <Bot size={18} /> });
   return items;
 }
 

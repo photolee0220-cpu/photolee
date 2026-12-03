@@ -7,6 +7,7 @@ import type { WorkmapApi } from './workmapTypes';
 import type { BriefingsApi } from './briefingTypes';
 import type { IssuesApi } from './issueTypes';
 import type { CafeApi } from './cafeTypes';
+import type { AssistantApi } from './assistantTypes';
 
 export interface WeekSummary {
   weekId: WeekId;
@@ -107,6 +108,8 @@ export interface Api {
   issues: IssuesApi;
   /** 직원 복지: 레이어스 창가석 예약 */
   cafe: CafeApi;
+  /** 관리자 AI 비서 (찐관리자 admin 계정만) */
+  assistant: AssistantApi;
   /** 대표님 보고 신청 */
   briefings: BriefingsApi;
   /** 사닥다리 유튜브 최근 영상 */

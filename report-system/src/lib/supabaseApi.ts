@@ -419,6 +419,19 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
     issues: createSupabaseIssues(sb, () => todayIso()),
     // 직원 복지: 레이어스 창가석 예약 (규칙·알림은 서버가)
     cafe: createSupabaseCafe(sb, () => todayIso()),
+    // 관리자 AI 비서: 서버가 admin 계정인지 확인하고, 바꾸는 일은 제안으로만 돌려준다
+    assistant: {
+      async ask(messages) {
+        const { data, error } = await sb.functions.invoke('weekly-summary', { body: { mode: 'assistant', messages } });
+        if (error) {
+          let msg = 'AI 비서에 연결하지 못했습니다.';
+          try { const b = await (error as { context?: Response }).context?.json(); if (b?.error) msg = b.error; } catch { /* 기본 문구 */ }
+          throw new ApiError(msg);
+        }
+        if (data?.error) throw new ApiError(data.error);
+        return { reply: String(data.reply ?? ''), actions: Array.isArray(data.actions) ? data.actions : [], model: String(data.model ?? ''), note: data.note };
+      },
+    },
     // 대표님 보고 신청: 서버가 권한(신청자·같이 들어올 사람·admin 계정·대표님)과 마감을 확인한다
     briefings: (() => {
       const BRIEF_FILES = 'talk-files';
