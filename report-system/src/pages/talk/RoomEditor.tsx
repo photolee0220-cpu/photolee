@@ -1,4 +1,4 @@
-import { FolderLock, Plus, Search, Trash2, X } from 'lucide-react';
+import { Building2, FolderLock, Plus, Search, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/client';
 import { activeDepartments, byId } from '../../lib/derive';
@@ -110,6 +110,7 @@ export function AdminRooms() {
   const { snap, toast } = useStore();
   const [rooms, setRooms] = useState<ChatRoom[] | null>(null);
   const [edit, setEdit] = useState<ChatRoom | 'new' | null>(null);
+  const [bulk, setBulk] = useState(false);
   const [settings, setSettings] = useState<TalkSettings>(DEFAULT_TALK_SETTINGS);
   const load = () => {
     api.talk.admin.rooms().then(setRooms).catch((e) => { toast(e.message, 'error'); setRooms([]); });
@@ -139,7 +140,8 @@ export function AdminRooms() {
       <Card className="p-5">
         <div className="mb-3 flex items-center gap-2">
           <h3 className="text-[16px] font-bold">채팅방</h3>
-          <Button tone="primary" size="sm" className="ml-auto" onClick={() => setEdit('new')}><Plus size={15} />방 만들기</Button>
+          <Button size="sm" className="ml-auto" disabled={!rooms} onClick={() => setBulk(true)}><Building2 size={15} />현장방 한 번에 만들기</Button>
+          <Button tone="primary" size="sm" onClick={() => setEdit('new')}><Plus size={15} />방 만들기</Button>
         </div>
         <p className="mb-3 text-[13px] text-ink-3">방 이름을 넣고 인원을 고르면 방이 생깁니다. 현장을 연결하면 현장방이 됩니다. 문의방·안전방은 기본 방이라 인원만 바꿉니다. 1:1 대화는 두 사람만 볼 수 있어 여기에 나오지 않습니다.</p>
         {!rooms ? <Spinner /> : (
@@ -186,7 +188,82 @@ export function AdminRooms() {
         </div>
       </Card>
       {edit && <RoomEditor room={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); }} />}
+      {bulk && rooms && <SiteRoomsBulk rooms={rooms} onClose={() => setBulk(false)} onDone={() => { setBulk(false); load(); }} />}
     </div>
+  );
+}
+
+/** 관리자: 현장마다 '그 현장 소속 직원'만 넣은 현장방을 한 번에 만든다. 이미 있는 현장방은 빠진 소속 직원만 넣는다 */
+function SiteRoomsBulk({ rooms, onClose, onDone }: { rooms: ChatRoom[]; onClose(): void; onDone(): void }) {
+  const { snap, toast } = useStore();
+  const members = (snap?.members ?? []).filter((m) => m.active);
+  const plans = (snap?.sites ?? []).filter((s) => !s.archived).map((site) => {
+    const staff = members.filter((m) => m.homeSiteId === site.id);
+    const room = rooms.find((r) => r.kind === 'site' && r.siteId === site.id) ?? null;
+    const missing = room ? staff.filter((m) => !room.memberIds.includes(m.id)) : staff;
+    const action: 'create' | 'add' | 'done' | 'empty' = !staff.length ? (room ? 'done' : 'empty') : !room ? 'create' : missing.length ? 'add' : 'done';
+    return { site, staff, room, missing, action };
+  });
+  const [pick, setPick] = useState<Set<string>>(() => new Set(plans.filter((p) => p.action === 'create' || p.action === 'add').map((p) => p.site.id)));
+  const [busy, setBusy] = useState(false);
+  const chosen = plans.filter((p) => pick.has(p.site.id) && (p.action === 'create' || p.action === 'add'));
+  const run = async () => {
+    setBusy(true);
+    let made = 0; let added = 0;
+    try {
+      for (const p of chosen) {
+        if (p.action === 'create') {
+          await api.talk.admin.saveRoom({ ...blankRoom(), kind: 'site', name: p.site.name, siteId: p.site.id, memberIds: p.staff.map((m) => m.id) });
+          made++;
+        } else if (p.room) {
+          await api.talk.admin.saveRoom({ ...p.room, memberIds: [...new Set([...p.room.memberIds, ...p.missing.map((m) => m.id)])] });
+          added++;
+        }
+      }
+      await refreshTalk();
+      toast(`${[made ? `현장방 ${made}개를 만들었습니다` : '', added ? `${added}개 방에 빠진 직원을 넣었습니다` : ''].filter(Boolean).join(' · ')}. 그 밖의 인원은 방마다 직접 추가해 주세요.`);
+      onDone();
+    } catch (e) {
+      toast(`${made + added}개까지 처리하고 멈췄습니다: ${e instanceof Error ? e.message : '저장하지 못했습니다.'}`, 'error');
+      setBusy(false);
+    }
+  };
+  const label = { create: '새로 만들기', add: '빠진 직원 넣기', done: '이미 있음', empty: '소속 직원 없음' } as const;
+  return (
+    <Modal open onClose={onClose} title="현장방 한 번에 만들기" width={640}
+      footer={<>
+        <Button onClick={onClose}>취소</Button>
+        <Button tone="primary" disabled={busy || !chosen.length} onClick={() => void run()}>{busy && <Spinner />}{chosen.length ? `${chosen.length}개 현장 처리하기` : '처리할 현장 없음'}</Button>
+      </>}>
+      <p className="mb-3 text-[13px] text-ink-3">현장마다 <b>그 현장 소속 직원</b>만 넣은 현장방을 만듭니다. 대표님·관리자·본부장·공무 등 다른 인원은 만든 뒤 방마다 직접 추가해 주세요. 소속 현장은 관리자 페이지의 직원 정보(소속 현장)를 따릅니다.</p>
+      {!plans.length ? <p className="py-6 text-center text-[13px] text-ink-3">진행 중인 현장이 없습니다.</p> : (
+        <ul className="divide-y divide-line">
+          {plans.map((p) => {
+            const can = p.action === 'create' || p.action === 'add';
+            const list = p.action === 'add' ? p.missing : p.staff;
+            return (
+              <li key={p.site.id} className={cx('flex items-start gap-3 py-2.5', !can && 'opacity-60')}>
+                <input type="checkbox" className="mt-1 h-4 w-4 accent-[rgb(var(--brand))]" disabled={!can || busy} checked={can && pick.has(p.site.id)}
+                  onChange={(e) => setPick((cur) => { const n = new Set(cur); if (e.target.checked) n.add(p.site.id); else n.delete(p.site.id); return n; })} aria-label={`${p.site.name} 선택`} />
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-2 text-[14px] font-bold">{p.site.name}
+                    <span className={cx('rounded-full px-2 py-[2px] text-[11.5px] font-semibold', p.action === 'create' ? 'bg-brand-soft text-brand-ink' : p.action === 'add' ? 'bg-warn-soft text-warn' : 'bg-sunken text-ink-3')}>{label[p.action]}</span>
+                    {p.room && <span className="text-[12px] font-normal text-ink-3">'{p.room.name}' 방 · 지금 {p.room.memberIds.length}명</span>}
+                  </p>
+                  {list.length > 0 && (
+                    <p className="mt-1 flex flex-wrap gap-1.5 text-[12.5px] text-ink-2">
+                      {p.action === 'add' && <span className="text-ink-3">넣을 직원:</span>}
+                      {list.map((m) => <span key={m.id} className="inline-flex items-center gap-1 rounded-full bg-sunken py-0.5 pl-0.5 pr-2"><Avatar id={m.id} name={m.name} size={18} />{m.name} {m.title}</span>)}
+                    </p>
+                  )}
+                  {p.action === 'empty' && <p className="mt-0.5 text-[12px] text-ink-3">이 현장을 소속 현장으로 둔 직원이 없어 방을 만들지 않습니다.</p>}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Modal>
   );
 }
 
