@@ -195,7 +195,10 @@ jobs:
           sq=$(curl -sS -G "$URL/rest/v1/site_docs" "${H[@]}" --data-urlencode "select=id" --data-urlencode "or=(title.ilike.%점검%,note.ilike.%점검%,file_name.ilike.%점검%,text.ilike.%점검%)" --data-urlencode "limit=5")
           echo "$sq" | jq -e 'type == "array"' >/dev/null && rec "자료 검색(제목·본문)" 1 "$(echo "$sq" | jq 'length')건" || rec "자료 검색(제목·본문)" 0 "$(echo "$sq" | head -c 150)"
           nt=$(curl -sS -X POST "$URL/rest/v1/rpc/save_notice" "${H[@]}" -H "Content-Type: application/json" -d '{"p_id":null,"p_title":"점검","p_body":"","p_require_ack":false,"p_pinned":false}')
-          echo "$nt" | grep -q "대표님만" && rec "공지: 기본은 대표님만 쓰기" 1 "관리자 거절 확인" || rec "공지: 기본은 대표님만 쓰기" 0 "$(echo "$nt" | head -c 150)"
+          # 관리자 공지 쓰기 설정이 켜져 있으면 점검 공지가 실제로 생기므로 바로 지운다
+          nid=$(echo "$nt" | jq -r '.id // empty' 2>/dev/null)
+          if [ -n "$nid" ]; then curl -sS -X POST "$URL/rest/v1/rpc/delete_notice" "${H[@]}" -H "Content-Type: application/json" -d "{\"p_id\":\"$nid\"}" >/dev/null; rec "공지 쓰기 권한" 1 "관리자 공지 쓰기 설정 켜짐 (점검 공지 바로 지움)";
+          else echo "$nt" | grep -q "대표님만" && rec "공지 쓰기 권한" 1 "기본: 대표님만 (관리자 거절 확인)" || rec "공지 쓰기 권한" 0 "$(echo "$nt" | head -c 150)"; fi
           c=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$URL/functions/v1/notify" -H "apikey: $ANON" -H "Content-Type: application/json" -d '{"action":"chat","secret":"wrong"}')
           [ "$c" = 403 ] && rec "알림 서버: 채팅 알림 비밀값 확인" 1 "틀린 값 거절(403)" || rec "알림 서버: 채팅 알림 비밀값 확인" 0 "HTTP $c"
           f=$(curl -sS -X POST "$URL/functions/v1/weekly-summary" "${H[@]}" -H "Content-Type: application/json" -d '{"mode":"safety","prompt":"점검"}')
@@ -204,7 +207,15 @@ jobs:
           r=$(curl -sS "$URL/rest/v1/notices?select=urgent,urgent_reminded_at&limit=1" "${H[@]}")
           echo "$r" | jq -e 'type == "array"' >/dev/null && rec "긴급 공지 칸" 1 "ok" || rec "긴급 공지 칸" 0 "$(echo "$r" | head -c 150)"
           nt=$(curl -sS -X POST "$URL/rest/v1/rpc/save_notice" "${H[@]}" -H "Content-Type: application/json" -d '{"p_id":null,"p_title":"점검","p_body":"","p_require_ack":false,"p_pinned":false,"p_urgent":true}')
-          echo "$nt" | grep -q "대표님만" && rec "긴급 공지: 대표님만 쓰기" 1 "관리자 거절 확인" || rec "긴급 공지: 대표님만 쓰기" 0 "$(echo "$nt" | head -c 150)"
+          nid=$(echo "$nt" | jq -r '.id // empty' 2>/dev/null)
+          if [ -n "$nid" ]; then curl -sS -X POST "$URL/rest/v1/rpc/delete_notice" "${H[@]}" -H "Content-Type: application/json" -d "{\"p_id\":\"$nid\"}" >/dev/null; rec "긴급 공지 쓰기 권한" 1 "관리자 공지 쓰기 설정 켜짐 (점검 공지 바로 지움)";
+          else echo "$nt" | grep -q "대표님만" && rec "긴급 공지 쓰기 권한" 1 "기본: 대표님만 (관리자 거절 확인)" || rec "긴급 공지 쓰기 권한" 0 "$(echo "$nt" | head -c 150)"; fi
+          # 예전 점검에서 남은 '점검' 공지 정리 (제목 '점검'·본문 없음만)
+          for id in $(curl -sS "$URL/rest/v1/notices?title=eq.%EC%A0%90%EA%B2%80&body=eq.&select=id" "${H[@]}" | jq -r '.[].id' 2>/dev/null); do
+            curl -sS -X POST "$URL/rest/v1/rpc/delete_notice" "${H[@]}" -H "Content-Type: application/json" -d "{\"p_id\":\"$id\"}" >/dev/null
+          done
+          left=$(curl -sS "$URL/rest/v1/notices?title=eq.%EC%A0%90%EA%B2%80&body=eq.&select=id" "${H[@]}" | jq 'length' 2>/dev/null)
+          [ "$left" = 0 ] && rec "점검 공지 정리" 1 "남은 점검 공지 0건" || rec "점검 공지 정리" 0 "남음 $left건"
           tr=$(curl -sS -X POST "$URL/rest/v1/rpc/talk_rooms" "${H[@]}" -H "Content-Type: application/json" -d '{}')
           echo "$tr" | jq -e 'length == 0 or (.[0] | has("starred"))' >/dev/null && rec "방 고정 칸" 1 "ok" || rec "방 고정 칸" 0 "$(echo "$tr" | head -c 150)"
           av=$(curl -sS -X POST "$URL/rest/v1/rpc/announce_video" "${H[@]}" -H "Content-Type: application/json" -d '{"p_title":"점검","p_video_id":"x"}')
