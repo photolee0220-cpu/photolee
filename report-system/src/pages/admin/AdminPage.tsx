@@ -18,7 +18,7 @@ import { currentWeekId, formatDate, parseIsoDate, shiftWeek, toIsoDate, weekLabe
 import { defaultView, useStore } from '../../state/store';
 import { useExport } from '../useExport';
 import { previewOn } from '../../lib/preview';
-import { AdminRooms } from '../talk/RoomEditor';
+import { AdminRooms, moveSiteRoom } from '../talk/RoomEditor';
 import { talkAvailable } from '../talk/useTalk';
 
 type Tab = 'sites' | 'members' | 'depts' | 'rooms' | 'weeks' | 'storage' | 'ai';
@@ -549,7 +549,7 @@ function MembersAdmin() {
 }
 
 function MemberForm({ member, onClose }: { member: Member | null; onClose(): void }) {
-  const { snap, me } = useStore();
+  const { snap, me, toast } = useStore();
   const { run, busy } = useRun();
   const [m, set] = useState({
     name: member?.name ?? '', title: member?.title ?? '', username: member?.username ?? '', password: genPassword(),
@@ -579,10 +579,21 @@ function MemberForm({ member, onClose }: { member: Member | null; onClose(): voi
       const ok = await run(async () => {
         if (renamed) await api.admin.changeUsername(member.id, m.username);
         await api.admin.updateMember({ ...member, username: m.username, name: m.name, title: m.title, departmentId: m.departmentId || null, isAdmin: m.isAdmin, isCeo: m.isCeo, isExecutive: m.isExecutive, active: m.active, affiliation: m.affiliation, homeSiteId: m.affiliation === 'site' ? m.homeSiteId || null : null, dailyEnabled: m.dailyEnabled, weeklyEnabled: m.weeklyEnabled });
+        // 근무 현장이 바뀌면 현장방도 옮긴다
+        const from = member.affiliation === 'site' ? member.homeSiteId ?? null : null;
+        const to = m.affiliation === 'site' ? m.homeSiteId || null : null;
+        if (talkAvailable() && from !== to) {
+          const moved = await moveSiteRoom(member.id, from, to).catch(() => '');
+          if (moved) toast(`현장방도 옮겼습니다: ${moved}`);
+        }
       }, renamed ? `저장했습니다. 이제 아이디 ${m.username}(으)로 로그인합니다` : '저장했습니다');
       if (ok) onClose();
     } else {
-      const ok = await run(() => api.admin.createMember({ username: m.username, password: m.password, name: m.name, title: m.title, departmentId: m.departmentId || null, isAdmin: m.isAdmin, isCeo: m.isCeo, isExecutive: m.isExecutive, affiliation: m.affiliation, homeSiteId: m.affiliation === 'site' ? m.homeSiteId || null : null, dailyEnabled: m.dailyEnabled, weeklyEnabled: m.weeklyEnabled }), `${m.name}님 계정을 만들었습니다`);
+      const ok = await run(async () => {
+        const made = await api.admin.createMember({ username: m.username, password: m.password, name: m.name, title: m.title, departmentId: m.departmentId || null, isAdmin: m.isAdmin, isCeo: m.isCeo, isExecutive: m.isExecutive, affiliation: m.affiliation, homeSiteId: m.affiliation === 'site' ? m.homeSiteId || null : null, dailyEnabled: m.dailyEnabled, weeklyEnabled: m.weeklyEnabled });
+        // 현장 직원이면 그 현장방이 있을 때 바로 넣는다
+        if (talkAvailable() && m.affiliation === 'site' && m.homeSiteId) await moveSiteRoom(made.id, null, m.homeSiteId).catch(() => '');
+      }, `${m.name}님 계정을 만들었습니다`);
       if (ok) setCreated({ username: m.username, password: m.password });
     }
   };

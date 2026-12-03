@@ -140,10 +140,10 @@ export function AdminRooms() {
       <Card className="p-5">
         <div className="mb-3 flex items-center gap-2">
           <h3 className="text-[16px] font-bold">채팅방</h3>
-          <Button size="sm" className="ml-auto" disabled={!rooms} onClick={() => setBulk(true)}><Building2 size={15} />현장방 한 번에 만들기</Button>
+          <Button size="sm" className="ml-auto" disabled={!rooms} onClick={() => setBulk(true)}><Building2 size={15} />현장방 한 번에 만들기·맞추기</Button>
           <Button tone="primary" size="sm" onClick={() => setEdit('new')}><Plus size={15} />방 만들기</Button>
         </div>
-        <p className="mb-3 text-[13px] text-ink-3">방 이름을 넣고 인원을 고르면 방이 생깁니다. 현장을 연결하면 현장방이 됩니다. 문의방·안전방은 기본 방이라 인원만 바꿉니다. 1:1 대화는 두 사람만 볼 수 있어 여기에 나오지 않습니다.</p>
+        <p className="mb-3 text-[13px] text-ink-3">방을 누르면 이름·인원을 고치거나 방을 지울 수 있습니다. 방 이름을 넣고 인원을 고르면 방이 생기고, 현장을 연결하면 현장방이 됩니다. 문의방·안전방은 기본 방이라 인원만 바꿉니다. 1:1 대화는 두 사람만 볼 수 있어 여기에 나오지 않습니다.</p>
         {!rooms ? <Spinner /> : (
           <ul className="divide-y divide-line">
             {rooms.map((r) => (
@@ -193,69 +193,100 @@ export function AdminRooms() {
   );
 }
 
-/** 관리자: 현장마다 '그 현장 소속 직원'만 넣은 현장방을 한 번에 만든다. 이미 있는 현장방은 빠진 소속 직원만 넣는다 */
+/** 관리자: 현장마다 '그 현장 소속 직원 + admin 계정'으로 현장방을 맞춘다.
+ *  없으면 만들고, 있으면 빠진 사람을 넣고, 다른 현장으로 옮긴 직원은 뺀다 (본사 직원 등 직접 넣은 사람은 그대로) */
 function SiteRoomsBulk({ rooms, onClose, onDone }: { rooms: ChatRoom[]; onClose(): void; onDone(): void }) {
-  const { snap, toast } = useStore();
+  const { snap, me, toast } = useStore();
   const members = (snap?.members ?? []).filter((m) => m.active);
+  const siteName = (id: string | null | undefined) => snap?.sites.find((s) => s.id === id)?.name ?? '';
   const plans = (snap?.sites ?? []).filter((s) => !s.archived).map((site) => {
     const staff = members.filter((m) => m.homeSiteId === site.id);
     const room = rooms.find((r) => r.kind === 'site' && r.siteId === site.id) ?? null;
-    const missing = room ? staff.filter((m) => !room.memberIds.includes(m.id)) : staff;
-    const action: 'create' | 'add' | 'done' | 'empty' = !staff.length ? (room ? 'done' : 'empty') : !room ? 'create' : missing.length ? 'add' : 'done';
-    return { site, staff, room, missing, action };
+    const want = [...staff.map((m) => m.id), me.id];
+    const missing = room ? members.filter((m) => want.includes(m.id) && !room.memberIds.includes(m.id)) : [];
+    // 이 현장방에 있지만 지금은 다른 현장 소속인 현장 직원
+    const moved = room ? members.filter((m) => room.memberIds.includes(m.id) && m.affiliation === 'site' && m.homeSiteId && m.homeSiteId !== site.id) : [];
+    const action: 'create' | 'update' | 'done' | 'empty' = !room ? (staff.length ? 'create' : 'empty') : missing.length || moved.length ? 'update' : 'done';
+    return { site, staff, room, missing, moved, action };
   });
-  const [pick, setPick] = useState<Set<string>>(() => new Set(plans.filter((p) => p.action === 'create' || p.action === 'add').map((p) => p.site.id)));
+  const [pick, setPick] = useState<Set<string>>(() => new Set(plans.filter((p) => p.action === 'create' || p.action === 'update').map((p) => p.site.id)));
   const [busy, setBusy] = useState(false);
-  const chosen = plans.filter((p) => pick.has(p.site.id) && (p.action === 'create' || p.action === 'add'));
+  const [result, setResult] = useState<ChatRoom[] | null>(null);
+  const [edit, setEdit] = useState<ChatRoom | null>(null);
+  const chosen = plans.filter((p) => pick.has(p.site.id) && (p.action === 'create' || p.action === 'update'));
+  const name = (id: string) => { const m = members.find((x) => x.id === id); return m ? `${m.name} ${m.title}`.trim() : ''; };
   const run = async () => {
     setBusy(true);
-    let made = 0; let added = 0;
+    let n = 0;
     try {
       for (const p of chosen) {
         if (p.action === 'create') {
-          await api.talk.admin.saveRoom({ ...blankRoom(), kind: 'site', name: p.site.name, siteId: p.site.id, memberIds: p.staff.map((m) => m.id) });
-          made++;
+          await api.talk.admin.saveRoom({ ...blankRoom(), kind: 'site', name: p.site.name, siteId: p.site.id, memberIds: [...p.staff.map((m) => m.id), me.id] });
         } else if (p.room) {
-          await api.talk.admin.saveRoom({ ...p.room, memberIds: [...new Set([...p.room.memberIds, ...p.missing.map((m) => m.id)])] });
-          added++;
+          const out = new Set(p.moved.map((m) => m.id));
+          await api.talk.admin.saveRoom({ ...p.room, memberIds: [...new Set([...p.room.memberIds.filter((x) => !out.has(x)), ...p.missing.map((m) => m.id)])] });
         }
+        n++;
       }
       await refreshTalk();
-      toast(`${[made ? `현장방 ${made}개를 만들었습니다` : '', added ? `${added}개 방에 빠진 직원을 넣었습니다` : ''].filter(Boolean).join(' · ')}. 그 밖의 인원은 방마다 직접 추가해 주세요.`);
-      onDone();
+      const after = await api.talk.admin.rooms();
+      setResult(after.filter((r) => chosen.some((p) => r.kind === 'site' && r.siteId === p.site.id)));
+      toast(`현장방 ${n}곳을 맞췄습니다.`);
     } catch (e) {
-      toast(`${made + added}개까지 처리하고 멈췄습니다: ${e instanceof Error ? e.message : '저장하지 못했습니다.'}`, 'error');
-      setBusy(false);
+      toast(`${n}곳까지 처리하고 멈췄습니다: ${e instanceof Error ? e.message : '저장하지 못했습니다.'}`, 'error');
     }
+    setBusy(false);
   };
-  const label = { create: '새로 만들기', add: '빠진 직원 넣기', done: '이미 있음', empty: '소속 직원 없음' } as const;
+  const label = { create: '새로 만들기', update: '인원 맞추기', done: '맞음', empty: '소속 직원 없음' } as const;
+
+  if (edit) return <RoomEditor room={edit} onClose={() => setEdit(null)} onSaved={async () => { setEdit(null); const after = await api.talk.admin.rooms(); setResult((cur) => (cur ?? []).map((r) => after.find((x) => x.id === r.id)).filter(Boolean) as ChatRoom[]); }} />;
+
+  if (result) {
+    return (
+      <Modal open onClose={onDone} title="현장방을 맞췄습니다" width={640} footer={<Button tone="primary" onClick={onDone}>확인</Button>}>
+        <p className="mb-3 text-[13px] text-ink-3">아래 방이 지금 이렇게 되어 있습니다. 방을 누르면 이름·인원을 고치거나 지울 수 있습니다. admin 계정도 들어가 있어 <b>채팅</b> 화면에서 바로 보입니다 (알림이 많으면 방마다 알림을 끌 수 있습니다).</p>
+        <ul className="divide-y divide-line">
+          {result.map((r) => (
+            <li key={r.id}>
+              <button type="button" onClick={() => setEdit(r)} className="flex w-full items-start gap-3 py-2.5 text-left hover:bg-sunken/50">
+                <RoomIcon room={r} size={15} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14px] font-bold">{r.name} <span className="font-normal text-ink-3">· {r.memberIds.length}명</span></span>
+                  <span className="mt-0.5 block text-[12.5px] text-ink-2">{r.memberIds.map(name).filter(Boolean).join(', ')}</span>
+                </span>
+                <span className="shrink-0 text-[12.5px] font-semibold text-brand-ink">고치기 ›</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Modal>
+    );
+  }
+
   return (
-    <Modal open onClose={onClose} title="현장방 한 번에 만들기" width={640}
+    <Modal open onClose={onClose} title="현장방 한 번에 만들기·맞추기" width={640}
       footer={<>
         <Button onClick={onClose}>취소</Button>
         <Button tone="primary" disabled={busy || !chosen.length} onClick={() => void run()}>{busy && <Spinner />}{chosen.length ? `${chosen.length}개 현장 처리하기` : '처리할 현장 없음'}</Button>
       </>}>
-      <p className="mb-3 text-[13px] text-ink-3">현장마다 <b>그 현장 소속 직원</b>만 넣은 현장방을 만듭니다. 대표님·관리자·본부장·공무 등 다른 인원은 만든 뒤 방마다 직접 추가해 주세요. 소속 현장은 관리자 페이지의 직원 정보(소속 현장)를 따릅니다.</p>
+      <p className="mb-3 text-[13px] text-ink-3">현장마다 <b>그 현장 소속 직원과 admin 계정</b>으로 현장방을 맞춥니다. 다른 현장으로 옮긴 직원은 예전 현장방에서 빠집니다. 대표님·본부장·공무 등 직접 넣은 사람은 그대로 둡니다. 소속 현장은 관리자 페이지 → 인원에서 바꿉니다.</p>
       {!plans.length ? <p className="py-6 text-center text-[13px] text-ink-3">진행 중인 현장이 없습니다.</p> : (
         <ul className="divide-y divide-line">
           {plans.map((p) => {
-            const can = p.action === 'create' || p.action === 'add';
-            const list = p.action === 'add' ? p.missing : p.staff;
+            const can = p.action === 'create' || p.action === 'update';
+            const chip = (id: string, extra?: string) => <span key={id} className="inline-flex items-center gap-1 rounded-full bg-sunken py-0.5 pl-0.5 pr-2"><Avatar id={id} name={name(id)} size={18} />{name(id)}{extra}</span>;
             return (
               <li key={p.site.id} className={cx('flex items-start gap-3 py-2.5', !can && 'opacity-60')}>
                 <input type="checkbox" className="mt-1 h-4 w-4 accent-[rgb(var(--brand))]" disabled={!can || busy} checked={can && pick.has(p.site.id)}
                   onChange={(e) => setPick((cur) => { const n = new Set(cur); if (e.target.checked) n.add(p.site.id); else n.delete(p.site.id); return n; })} aria-label={`${p.site.name} 선택`} />
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 text-[14px] font-bold">{p.site.name}
-                    <span className={cx('rounded-full px-2 py-[2px] text-[11.5px] font-semibold', p.action === 'create' ? 'bg-brand-soft text-brand-ink' : p.action === 'add' ? 'bg-warn-soft text-warn' : 'bg-sunken text-ink-3')}>{label[p.action]}</span>
+                    <span className={cx('rounded-full px-2 py-[2px] text-[11.5px] font-semibold', p.action === 'create' ? 'bg-brand-soft text-brand-ink' : p.action === 'update' ? 'bg-warn-soft text-warn' : 'bg-sunken text-ink-3')}>{label[p.action]}</span>
                     {p.room && <span className="text-[12px] font-normal text-ink-3">'{p.room.name}' 방 · 지금 {p.room.memberIds.length}명</span>}
                   </p>
-                  {list.length > 0 && (
-                    <p className="mt-1 flex flex-wrap gap-1.5 text-[12.5px] text-ink-2">
-                      {p.action === 'add' && <span className="text-ink-3">넣을 직원:</span>}
-                      {list.map((m) => <span key={m.id} className="inline-flex items-center gap-1 rounded-full bg-sunken py-0.5 pl-0.5 pr-2"><Avatar id={m.id} name={m.name} size={18} />{m.name} {m.title}</span>)}
-                    </p>
-                  )}
+                  {p.action === 'create' && <p className="mt-1 flex flex-wrap gap-1.5 text-[12.5px] text-ink-2">{[...p.staff.map((m) => m.id), me.id].map((id) => chip(id))}</p>}
+                  {p.missing.length > 0 && <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-2"><span className="text-ink-3">넣을 사람:</span>{p.missing.map((m) => chip(m.id))}</p>}
+                  {p.moved.length > 0 && <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-2"><span className="text-ink-3">뺄 사람 (현장 이동):</span>{p.moved.map((m) => chip(m.id, ` → ${siteName(m.homeSiteId)}`))}</p>}
                   {p.action === 'empty' && <p className="mt-0.5 text-[12px] text-ink-3">이 현장을 소속 현장으로 둔 직원이 없어 방을 만들지 않습니다.</p>}
                 </div>
               </li>
@@ -265,6 +296,23 @@ function SiteRoomsBulk({ rooms, onClose, onDone }: { rooms: ChatRoom[]; onClose(
       )}
     </Modal>
   );
+}
+
+/** 직원의 소속 현장이 바뀌면 현장방도 옮긴다: 예전 현장방에서 빼고, 새 현장방이 있으면 넣는다. 바뀐 내용을 글로 돌려준다 */
+export async function moveSiteRoom(memberId: string, from: string | null, to: string | null): Promise<string> {
+  if (from === to) return '';
+  const rooms = await api.talk.admin.rooms();
+  const done: string[] = [];
+  for (const r of rooms.filter((x) => x.kind === 'site' && x.siteId === from && x.memberIds.includes(memberId))) {
+    await api.talk.admin.saveRoom({ ...r, memberIds: r.memberIds.filter((x) => x !== memberId) });
+    done.push(`'${r.name}' 방에서 뺌`);
+  }
+  for (const r of rooms.filter((x) => x.kind === 'site' && x.siteId === to && !x.memberIds.includes(memberId))) {
+    await api.talk.admin.saveRoom({ ...r, memberIds: [...r.memberIds, memberId] });
+    done.push(`'${r.name}' 방에 넣음`);
+  }
+  if (done.length) await refreshTalk();
+  return done.join(', ');
 }
 
 /** 전체 자료실 볼 수 있는 사람 (대표님·관리자는 늘 볼 수 있다) */
