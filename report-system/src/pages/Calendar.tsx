@@ -39,6 +39,8 @@ export function CalendarPage() {
   const [editing, setEditing] = useState<CalendarEvent | null>(null);
   const [siteFilter, setSiteFilter] = useState<string>('all');
   const [mode, setMode] = useState<'month' | 'sites'>('month');
+  /** 날짜를 누르면 그날 일정 전체를 창으로 보여 준다 */
+  const [dayOpen, setDayOpen] = useState<string | null>(null);
   const days = useMemo(() => monthGrid(month), [month]);
 
   const load = useCallback(async () => {
@@ -114,7 +116,8 @@ export function CalendarPage() {
             const inMonth = d.startsWith(month);
             const dow = parseIsoDate(d).getDay();
             return (
-              <button key={d} type="button" onClick={() => setSelected(d)} onDoubleClick={() => setEditing(blank(d))}
+              <button key={d} type="button" onClick={() => { setSelected(d); setDayOpen(d); }} onDoubleClick={() => { setDayOpen(null); setEditing(blank(d)); }}
+                title={[...list.map((e) => `${e.time ? `${e.time} ` : ''}${label(e)}`), ...away(d).map(awayLabel)].join('\n') || undefined}
                 className={cx('flex min-h-[64px] flex-col border-b border-r border-line p-1 text-left align-top transition-colors last:border-r-0 sm:min-h-[104px] sm:p-1.5 [&:nth-child(7n)]:border-r-0',
                   !inMonth && 'bg-sunken/50', selected === d ? 'bg-brand-soft/60' : 'hover:bg-sunken/70')}>
                 <span className={cx('mb-1 inline-flex h-6 w-6 items-center justify-center rounded-full text-[12.5px] font-bold tabular',
@@ -160,6 +163,24 @@ export function CalendarPage() {
       </section>
       </>}
 
+      {dayOpen && (() => {
+        const list = on(dayOpen);
+        const off = away(dayOpen);
+        return (
+          <Modal open onClose={() => setDayOpen(null)} title={`${dayLabel(dayOpen)} · 일정 ${list.length}건`} width={560}
+            footer={<><Button onClick={() => setDayOpen(null)}>닫기</Button><Button tone="primary" onClick={() => { const d = dayOpen; setDayOpen(null); setEditing(blank(d)); }}><Plus size={15} />이 날 일정 추가</Button></>}>
+            {!list.length && !off.length ? <p className="py-6 text-center text-[13.5px] text-ink-3">일정이 없습니다</p> : (
+              <div className="space-y-2.5">{list.map((e) => <EventCard key={e.id} e={e} onEdit={() => { setDayOpen(null); setEditing(e); }} onChanged={load} />)}</div>
+            )}
+            {off.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-ink-3"><CalendarOff size={13} />근무 상태</span>
+                {off.map((x) => <span key={x.id} className="rounded-full border border-note-line bg-note px-2.5 py-0.5 text-[12.5px] font-semibold text-note-ink">{awayLabel(x)}{x.memo && ` (${x.memo})`}</span>)}
+              </div>
+            )}
+          </Modal>
+        );
+      })()}
       {editing && <EventForm event={editing} isNew={!events.some((x) => x.id === editing.id)} onClose={() => setEditing(null)} onSaved={(e) => { setEditing(null); setSelected(e.startDate); void load(); }} />}
     </div>
   );
