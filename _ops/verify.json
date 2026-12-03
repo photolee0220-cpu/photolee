@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-02T07:54:36Z",
+  "at": "2026-12-03T07:00:50Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -179,7 +179,7 @@
     {
       "check": "백업 만들기",
       "ok": true,
-      "detail": "최신 백업 565371바이트"
+      "detail": "최신 백업 594951바이트"
     },
     {
       "check": "알림 서버: 서명 키",
@@ -388,8 +388,8 @@
     },
     {
       "check": "공지: 기본은 대표님만 쓰기",
-      "ok": true,
-      "detail": "관리자 거절 확인"
+      "ok": false,
+      "detail": "{\"id\":\"32350dac-251b-4abb-ad3f-9e166c6e3037\",\"title\":\"점검\",\"body\":\"\",\"author_id\":\"3e3f9b2a-ea0d-43c9-993d-60bf85c5c21e\",\"require_ack\":false,\"pinned"
     },
     {
       "check": "알림 서버: 채팅 알림 비밀값 확인",
@@ -408,8 +408,8 @@
     },
     {
       "check": "긴급 공지: 대표님만 쓰기",
-      "ok": true,
-      "detail": "관리자 거절 확인"
+      "ok": false,
+      "detail": "{\"id\":\"c2c5f365-54d7-4949-b611-778b1ffec27c\",\"title\":\"점검\",\"body\":\"\",\"author_id\":\"3e3f9b2a-ea0d-43c9-993d-60bf85c5c21e\",\"require_ack\":true,\"pinned\""
     },
     {
       "check": "방 고정 칸",
@@ -449,7 +449,7 @@
     {
       "check": "전체 자료실 목록(관리자)",
       "ok": true,
-      "detail": "62건 · 1:1 없음: true"
+      "detail": "82건 · 1:1 없음: true"
     },
     {
       "check": "전체 자료실 파일 열기",
@@ -625,6 +625,16 @@
       "check": "이슈 읽기 서버(admin)",
       "ok": true,
       "detail": "{\"idle\":true}"
+    },
+    {
+      "check": "AI 비서 서버(admin)",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "check": "AI 비서: 로그인 안 한 사람 차단",
+      "ok": true,
+      "detail": "HTTP 401"
     },
     {
       "check": "카페 예약 표(admin 읽기)",
