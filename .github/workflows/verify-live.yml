@@ -304,6 +304,11 @@ jobs:
           done
           r=$(curl -sS -X POST "$URL/functions/v1/weekly-summary" "${H[@]}" -H "Content-Type: application/json" -d '{"mode":"issues-step"}')
           echo "$r" | grep -qE '"idle"|"busy"|"done"' && rec "이슈 읽기 서버(admin)" 1 "$(echo "$r" | head -c 60)" || rec "이슈 읽기 서버(admin)" 0 "$(echo "$r" | head -c 120)"
+          # 관리자 AI 비서 (빈 질문으로 서버·권한만 확인, AI 비용 없음)
+          r=$(curl -sS -X POST "$URL/functions/v1/weekly-summary" "${H[@]}" -H "Content-Type: application/json" -d '{"mode":"assistant","messages":[]}')
+          echo "$r" | grep -q "물어볼 내용" && rec "AI 비서 서버(admin)" 1 "ok" || rec "AI 비서 서버(admin)" 0 "$(echo "$r" | head -c 120)"
+          c=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$URL/functions/v1/weekly-summary" -H "apikey: $ANON" -H "Authorization: Bearer $ANON" -H "Content-Type: application/json" -d '{"mode":"assistant","messages":[{"role":"user","text":"점검"}]}')
+          [ "$c" = 401 ] && rec "AI 비서: 로그인 안 한 사람 차단" 1 "HTTP 401" || rec "AI 비서: 로그인 안 한 사람 차단" 0 "HTTP $c"
           # 직원 복지 · 레이어스 창가석 예약
           r=$(curl -sS "$URL/rest/v1/cafe_reservations?select=id&limit=1" "${H[@]}")
           echo "$r" | jq -e 'type == "array"' >/dev/null && rec "카페 예약 표(admin 읽기)" 1 "ok" || rec "카페 예약 표(admin 읽기)" 0 "$(echo "$r" | head -c 120)"
