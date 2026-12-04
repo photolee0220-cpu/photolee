@@ -34,11 +34,12 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
 
   const setS = (patch: Partial<ScaleInput>) => setData((x) => { x.site = { land: x.site?.land ?? null, scale: { ...(x.site?.scale ?? s), ...patch } }; });
 
-  const lookup = async (query: string) => {
+  const [cands, setCands] = useState<string[]>([]);
+  const lookup = async (query: string, exact = false) => {
     if (!query.trim()) return;
-    setBusy(true);
+    setBusy(true); setCands([]);
     try {
-      const found = await api.feasibility.lookupLand(query);
+      const found = await api.feasibility.lookupLand(query, exact);
       const demo = DEMO_PARCELS.find((p) => p.land.address === found.address);
       setData((x) => {
         const prev = x.site?.scale;
@@ -54,7 +55,11 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
       });
       setQ(found.address.replace(/ \(예시\)$/, ''));
       toast('토지 정보를 찾았습니다.');
-    } catch (e) { toast(e instanceof Error ? e.message : '찾지 못했습니다.', 'error'); }
+    } catch (e) {
+      const c = (e as { candidates?: string[] }).candidates;
+      if (c?.length) setCands(c);
+      else toast(e instanceof Error ? e.message : '찾지 못했습니다.', 'error');
+    }
     finally { setBusy(false); }
   };
 
@@ -88,7 +93,7 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
         <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); void lookup(q); }}>
           <div className="relative flex-1">
             <MapPin size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="지번 또는 도로명 주소 (예: ○○구 ○○동 123-4)" className={cx(smallInput, '!h-11 pl-9 text-[15px]')} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="시·구까지 넣은 지번 또는 도로명 주소 (예: 안산시 단원구 와동 123-4)" className={cx(smallInput, '!h-11 pl-9 text-[15px]')} />
           </div>
           <Button tone="primary" type="submit" disabled={busy} className="!h-11">{busy ? <Spinner className="border-white/40 border-t-white" /> : <Search size={16} />}토지 정보 찾기</Button>
         </form>
@@ -96,6 +101,14 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-3">
             <span>예시:</span>
             {DEMO_PARCELS.map((p) => <button key={p.label} type="button" onClick={() => { setQ(p.label); void lookup(p.label); }} className="rounded-full border border-line px-2.5 py-1 hover:border-line-strong hover:text-ink">{p.label}</button>)}
+          </div>
+        )}
+        {cands.length > 0 && (
+          <div className="mt-3 rounded-lg border border-warn/40 bg-warn-soft/50 p-3">
+            <p className="mb-2 text-[13px] font-semibold">어느 주소인가요? 시·구까지 넣으면 바로 찾습니다.</p>
+            <div className="flex flex-wrap gap-1.5">
+              {cands.map((c) => <button key={c} type="button" onClick={() => { setQ(c); void lookup(c, true); }} className="rounded-full border border-line bg-surface px-3 py-1.5 text-[13px] hover:border-brand hover:text-brand">{c}</button>)}
+            </div>
           </div>
         )}
         <p className="mt-2 text-[12px] text-ink-3">용도지역·대지면적·공시지가·토지이용계획을 공공데이터(브이월드)에서 가져옵니다. 주소 없이 아래 조건만 직접 넣어도 됩니다.</p>

@@ -135,7 +135,8 @@ export interface FeasibilityApi {
   save(p: FeasibilityProject): Promise<FeasibilityProject>;
   remove(id: string): Promise<void>;
   /** 주소(지번·도로명)로 토지 정보 찾기: 용도지역·면적·공시지가·토지이용계획 */
-  lookupLand(query: string): Promise<LandInfo>;
+  /** exact: 후보 중에서 고른 주소 (다시 후보를 묻지 않는다). 후보가 여럿이면 error.candidates로 돌려준다 */
+  lookupLand(query: string, exact?: boolean): Promise<LandInfo>;
   /** 사업지 주변 실거래 (국토부, 같은 법정동) */
   trades(q: TradesQuery): Promise<TradesResult>;
   /** 지역별 시장 동향 (분기별 중위 평당가) */

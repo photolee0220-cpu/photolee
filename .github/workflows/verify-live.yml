@@ -347,6 +347,8 @@ jobs:
           r=$(FS '{"mode":"land","query":"서울특별시 중구 태평로1가 31"}')
           PNU=$(echo "$r" | jq -r '.land.pnu // empty')
           [ -n "$PNU" ] && rec "사업성: 토지 정보(브이월드)" 1 "$(echo "$r" | jq -r '.land | "용도지역 \(.zoning) · 면적 \(.landM2)㎡ · 공시지가 \(if .officialPrice then "있음" else "없음" end) · 계획 \(.plans|length)건 · 시군구 \(.lawdCd) · 동 \(if (.dong // "") != "" then "있음" else "없음" end) · 위치 \(if .lat then "있음" else "없음" end)"')" || rec "사업성: 토지 정보(브이월드)" 0 "$(echo "$r" | head -c 400)"
+          r3=$(FS '{"mode":"land","query":"중앙동 1"}')
+          echo "$r3" | jq -e '(.candidates | length) > 1' >/dev/null && rec "사업성: 시·구 없는 주소 → 후보 제시" 1 "후보 $(echo "$r3" | jq '.candidates|length')곳" || rec "사업성: 시·구 없는 주소 → 후보 제시" 0 "$(echo "$r3" | head -c 200)"
           r2=$(FS '{"mode":"land","query":"서울특별시 중구 세종대로 110"}')
           echo "$r2" | jq -e '.land.pnu' >/dev/null && rec "사업성: 토지 정보(도로명 주소)" 1 "$(echo "$r2" | jq -r '.land | "용도지역 \(.zoning) · 면적 \(.landM2)㎡"')" || rec "사업성: 토지 정보(도로명 주소)" 0 "$(echo "$r2" | head -c 300)"
           [ -z "$PNU" ] && PNU=$(echo "$r2" | jq -r '.land.pnu // empty')

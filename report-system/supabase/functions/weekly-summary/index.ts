@@ -1051,9 +1051,13 @@ async function land(body: Record<string, unknown>, authHeader: string): Promise<
     const why: string[] = [];
     for (const category of ['parcel', 'road']) {
       const u = new URL('https://api.vworld.kr/req/search');
-      Object.entries({ service: 'search', request: 'search', version: '2.0', crs: 'EPSG:4326', size: '1', page: '1', query, type: 'address', category, format: 'json', errorformat: 'json', key, domain }).forEach(([k, v]) => u.searchParams.set(k, v));
+      Object.entries({ service: 'search', request: 'search', version: '2.0', crs: 'EPSG:4326', size: '10', page: '1', query, type: 'address', category, format: 'json', errorformat: 'json', key, domain }).forEach(([k, v]) => u.searchParams.set(k, v));
       const r = await get(u.toString());
-      const first = r?.response?.result?.items?.[0];
+      const items = (r?.response?.result?.items ?? []) as Record<string, any>[];
+      // 같은 동·지번이 여러 지역에 있으면 (시·구를 안 넣었을 때) 사람이 고르게 한다
+      const addrs = [...new Set(items.map((x) => String(x.address?.parcel ?? x.address?.road ?? '')).filter(Boolean))];
+      if (addrs.length > 1 && !body.exact) return json({ error: '같은 주소가 여러 곳에 있습니다. 아래에서 골라 주세요.', candidates: addrs.slice(0, 8) }, 409);
+      const first = items[0];
       if (first) { item = first; break; }
       why.push(`검색(${category}): ${r?.response?.status ?? '?'} ${r?.response?.error?.text ?? r?.response?.error?.code ?? ''}`.trim());
     }
@@ -1077,6 +1081,22 @@ async function land(body: Record<string, unknown>, authHeader: string): Promise<
         const props = r?.response?.result?.featureCollection?.features?.[0]?.properties;
         if (props?.pnu) { pnu = String(props.pnu); if (props.addr) address = String(props.addr); }
         else why.push(`지적도: ${r?.response?.status ?? '?'} ${r?.response?.error?.text ?? ''}`.trim());
+      }
+    }
+    if (!/^\d{19}$/.test(pnu) && !why.some((w) => /인증키/.test(w))) {
+      const m = query.match(/(\S+?(?:동|리|가|읍|면))\s*((?:산\s*)?\d+(?:-\d+)?)?\s*$/);
+      if (m) {
+        const u = new URL('https://api.vworld.kr/req/search');
+        Object.entries({ service: 'search', request: 'search', version: '2.0', size: '10', page: '1', query: m[1], type: 'district', category: 'L4', format: 'json', errorformat: 'json', key, domain }).forEach(([k, v]) => u.searchParams.set(k, v));
+        const r = await get(u.toString()).catch(() => null);
+        let names = [...new Set(((r?.response?.result?.items ?? []) as Record<string, any>[]).map((x) => String(x.title ?? '').trim()).filter(Boolean))];
+        // '와동동'처럼 '동'이 두 번 들어간 경우: 끝의 '동'을 빼고 한 번 더 (와동)
+        if (!names.length && /동동$/.test(m[1])) {
+          u.searchParams.set('query', m[1].slice(0, -1));
+          const r2 = await get(u.toString()).catch(() => null);
+          names = [...new Set(((r2?.response?.result?.items ?? []) as Record<string, any>[]).map((x) => String(x.title ?? '').trim()).filter(Boolean))];
+        }
+        if (names.length) return json({ error: `'${m[1]}'만으로는 어느 지역인지 알 수 없습니다. 아래에서 골라 주세요.`, candidates: names.slice(0, 8).map((n) => (m[2] ? `${n} ${m[2]}` : n)) }, 409);
       }
     }
     if (!/^\d{19}$/.test(pnu)) return json({ error: `주소를 찾지 못했습니다. 지번(○○동 123-4)이나 도로명으로 다시 입력해 주세요. [${why.join(' / ').slice(0, 300)}${why.some((w) => /인증키/.test(w)) ? ` · 키 ${key.length}자${/^[0-9A-F-]+$/i.test(key) ? '' : '(영문·숫자 외 글자 있음)'}` : ''}]` }, 404);

@@ -19,8 +19,9 @@ export function createSupabaseFeasibility(sb: SupabaseClient): FeasibilityApi {
     const { data, error } = await sb.functions.invoke('weekly-summary', { body, region: FunctionRegion.ApNortheast2 });
     if (error) {
       let msg = fallback;
-      try { const b = await (error as { context?: Response }).context?.json(); if (b?.error) msg = b.error; } catch { /* 기본 문구 */ }
-      throw new ApiError(msg);
+      let candidates: string[] | null = null;
+      try { const b = await (error as { context?: Response }).context?.json(); if (b?.error) msg = b.error; if (Array.isArray(b?.candidates)) candidates = b.candidates; } catch { /* 기본 문구 */ }
+      throw Object.assign(new ApiError(msg), candidates ? { candidates } : {});
     }
     if (data?.error) throw new ApiError(data.error);
     return data as Row;
@@ -56,8 +57,8 @@ export function createSupabaseFeasibility(sb: SupabaseClient): FeasibilityApi {
     },
     async remove(id) { check(await sb.from('feasibility_projects').delete().eq('id', id)); },
     // 토지 정보: 서버가 공공데이터(브이월드)에 물어본다 (키는 서버 비밀값)
-    async lookupLand(query) {
-      return (await fn({ mode: 'land', query }, '토지 정보를 찾지 못했습니다.')).land as LandInfo;
+    async lookupLand(query, exact) {
+      return (await fn({ mode: 'land', query, exact: !!exact }, '토지 정보를 찾지 못했습니다.')).land as LandInfo;
     },
     // 주변 실거래: 서버가 국토부 실거래가(공공데이터포털)를 모아 같은 동만 돌려준다 (한 번 받은 달은 서버에 보관)
     async trades(q) {
