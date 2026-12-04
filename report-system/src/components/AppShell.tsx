@@ -233,7 +233,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="flex min-h-full flex-col">
       {api.mode === 'demo' && <DemoBar />}
       <div className="flex min-h-0 flex-1">
-        <aside className="sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col border-r border-line bg-surface lg:flex">
+        {/* 왼쪽 메뉴: 화면 높이에 고정. 로고·검색·내 계정은 그대로, 메뉴 목록만 따로 스크롤 (내용 화면과 따로 움직임) */}
+        <aside className="sticky top-0 hidden h-screen max-h-[100dvh] w-[248px] shrink-0 flex-col border-r border-line bg-surface lg:flex">
           <div className="flex items-center gap-3 px-5 pb-5 pt-6">
             <Logo size={44} />
             <div className="min-w-0 leading-tight">
@@ -246,35 +247,35 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Search size={15} />현장·사람 검색<kbd className="ml-auto font-sans text-[11px]">Ctrl K</kbd>
             </button>
           </div>
-          <nav className="mt-4 flex flex-col gap-0.5 px-3">
+          <nav className="mt-4 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain px-3 pb-3 scrollbar-thin">
             {items.map((it) => (
               <button key={it.id} onClick={() => setView(it.id)}
-                className={cx('flex h-10 items-center gap-3 rounded-lg px-3 text-[14px] font-medium transition-colors',
+                className={cx('flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 text-[14px] font-medium transition-colors',
                   view === it.id ? 'bg-brand-soft font-semibold text-brand-ink' : 'text-ink-2 hover:bg-sunken hover:text-ink')}>
                 {it.icon}{it.label}
                 {!!it.badge && <span className="ml-auto rounded-full bg-danger px-1.5 text-[11px] font-bold leading-[18px] text-white">{it.badge > 99 ? '99+' : it.badge}</span>}
               </button>
             ))}
-            <div className="mx-3 my-3 h-px bg-line" />
+            <div className="mx-3 my-3 h-px shrink-0 bg-line" />
             {me.isAdmin && (
               <button onClick={() => setView('admin')}
-                className="flex h-10 items-center gap-3 rounded-lg px-3 text-[14px] font-medium text-ink-2 transition-colors hover:bg-sunken hover:text-ink">
+                className="flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 text-[14px] font-medium text-ink-2 transition-colors hover:bg-sunken hover:text-ink">
                 <Settings size={18} />관리자 페이지
               </button>
             )}
-            {me.isCeo && <LayersLink className="flex h-10 items-center gap-3 rounded-lg px-3 text-[14px] font-medium text-ink-2 transition-colors hover:bg-sunken hover:text-ink" />}
+            {me.isCeo && <LayersLink className="flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 text-[14px] font-medium text-ink-2 transition-colors hover:bg-sunken hover:text-ink" />}
             {quickLinks.map((l) => (
               <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer"
-                className="flex h-10 items-center gap-3 rounded-lg px-3 text-[14px] font-medium text-ink-2 transition-colors hover:bg-sunken hover:text-ink">
+                className="flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 text-[14px] font-medium text-ink-2 transition-colors hover:bg-sunken hover:text-ink">
                 <Link2 size={18} /><span className="truncate">{l.label}</span>
               </a>
             ))}
             <a href={`${import.meta.env.BASE_URL}guide/`} target="_blank" rel="noopener"
-              className="flex h-10 items-center gap-3 rounded-lg px-3 text-[14px] font-medium text-ink-2 transition-colors hover:bg-sunken hover:text-ink">
+              className="flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 text-[14px] font-medium text-ink-2 transition-colors hover:bg-sunken hover:text-ink">
               <BookOpen size={18} />사용 설명서
             </a>
           </nav>
-          <div className="mt-auto border-t border-line p-3">
+          <div className="shrink-0 border-t border-line p-3">
             <div className="flex items-center gap-2.5 rounded-lg px-2 py-2">
               <Avatar id={me.id} name={me.name} size={32} />
               <div className="min-w-0 flex-1 leading-tight">
