@@ -1007,6 +1007,25 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
+/** 브이월드 키 (앞뒤 공백·따옴표 제거) */
+const vworldKey = () => (Deno.env.get('VWORLD_API_KEY') ?? '').trim().replace(/^["']|["']$/g, '').trim();
+let vworldDomainCache: string | null = null;
+/** 키를 발급받을 때 적은 서비스 URL과 같아야 한다: https 포함/미포함 중 통하는 것을 찾아 기억한다 */
+async function vworldDomain(key: string): Promise<string> {
+  if (vworldDomainCache) return vworldDomainCache;
+  const base = (Deno.env.get('VWORLD_DOMAIN') ?? 'photolee0220-cpu.github.io').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const cands = [`https://${base}`, base, `http://${base}`, `https://${base}/photolee`, `https://${base}/photolee/`];
+  for (const domain of cands) {
+    try {
+      const u = new URL('https://api.vworld.kr/req/search');
+      Object.entries({ service: 'search', request: 'search', version: '2.0', size: '1', page: '1', query: '세종대로 110', type: 'address', category: 'road', format: 'json', errorformat: 'json', key, domain }).forEach(([k, v]) => u.searchParams.set(k, v));
+      const r = await (await fetch(u.toString(), { signal: AbortSignal.timeout(8000) })).json();
+      if (r?.response?.status === 'OK' || r?.response?.status === 'NOT_FOUND') { vworldDomainCache = domain; return domain; }
+    } catch { /* 다음 후보 */ }
+  }
+  return `https://${base}`;
+}
+
 /* ───────────── 사업성 검토: 주소 → 토지 정보 (브이월드 공공데이터) ───────────── */
 // 볼 수 있는 사람(대표님·관리자·지정한 사람)만. 키는 서버 비밀값 VWORLD_API_KEY (브이월드 오픈API 인증키)
 async function land(body: Record<string, unknown>, authHeader: string): Promise<Response> {
@@ -1015,9 +1034,9 @@ async function land(body: Record<string, unknown>, authHeader: string): Promise<
   if (!auth.user) return json({ error: '로그인이 필요합니다.' }, 401);
   const { data: allowed } = await caller.rpc('can_feasibility');
   if (allowed !== true) return json({ error: '사업성 검토는 지정된 사람만 쓸 수 있습니다.' }, 403);
-  const key = Deno.env.get('VWORLD_API_KEY');
+  const key = vworldKey();
   if (!key) return json({ error: '토지 정보 조회 키(브이월드)가 아직 설정되지 않았습니다. 관리자에게 알려 주세요.' }, 503);
-  const domain = Deno.env.get('VWORLD_DOMAIN') ?? 'photolee0220-cpu.github.io';
+  const domain = await vworldDomain(key);
   const query = String(body.query ?? '').trim().slice(0, 120);
   if (query.length < 4) return json({ error: '주소를 입력해 주세요. (예: ○○구 ○○동 123-4)' }, 400);
 
@@ -1060,7 +1079,7 @@ async function land(body: Record<string, unknown>, authHeader: string): Promise<
         else why.push(`지적도: ${r?.response?.status ?? '?'} ${r?.response?.error?.text ?? ''}`.trim());
       }
     }
-    if (!/^\d{19}$/.test(pnu)) return json({ error: `주소를 찾지 못했습니다. 지번(○○동 123-4)이나 도로명으로 다시 입력해 주세요. [${why.join(' / ').slice(0, 300)}]` }, 404);
+    if (!/^\d{19}$/.test(pnu)) return json({ error: `주소를 찾지 못했습니다. 지번(○○동 123-4)이나 도로명으로 다시 입력해 주세요. [${why.join(' / ').slice(0, 300)}${why.some((w) => /인증키/.test(w)) ? ` · 키 ${key.length}자${/^[0-9A-F-]+$/i.test(key) ? '' : '(영문·숫자 외 글자 있음)'}` : ''}]` }, 404);
     if (!item) item = { address: { parcel: address }, point: point ?? undefined };
 
     // 2) 토지특성: 면적·지목·용도지역·공시지가 (가장 최근 연도)
@@ -1112,7 +1131,7 @@ const KINDS = Object.keys(RTMS) as TradeKind[];
 const MARKET_REGIONS = ['11110', '11140', '11170', '11200', '11215', '11230', '11260', '11290', '11305', '11320', '11350', '11380', '11410', '11440', '11470', '11500', '11530', '11545', '11560', '11590', '11620', '11650', '11680', '11710', '11740',
   '41111', '41113', '41115', '41117', '41131', '41133', '41135', '41150', '41171', '41173', '41210', '41220', '41271', '41273', '41281', '41285', '41287', '41290', '41310', '41360', '41370', '41390', '41410', '41430', '41450', '41461', '41463', '41465', '41480', '41500', '41570', '41610'];
 
-const dataKey = () => { const k = Deno.env.get('DATA_GO_KR_KEY') ?? ''; try { return k.includes('%') ? decodeURIComponent(k) : k; } catch { return k; } };
+const dataKey = () => { const k = (Deno.env.get('DATA_GO_KR_KEY') ?? '').trim().replace(/^["']|["']$/g, '').trim(); try { return k.includes('%') ? decodeURIComponent(k) : k; } catch { return k; } };
 const kstYm = (offset = 0) => { const d = new Date(Date.now() + 9 * 3600_000); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - offset); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
 const xmlItems = (xml: string) => [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => Object.fromEntries([...m[1].matchAll(/<(\w+)>([^<]*)<\/\1>/g)].map((x) => [x[1], x[2].trim()])) as Record<string, string>);
 const num = (v: unknown) => { const n = Number(String(v ?? '').replace(/,/g, '').trim()); return Number.isFinite(n) ? n : 0; };
@@ -1198,8 +1217,8 @@ async function trades(service: Db, body: Record<string, unknown>, authHeader: st
   if (failed === jobs.length) return json({ error: lastErr || '실거래가를 가져오지 못했습니다.' }, 502);
 
   // 위치: 지번이 다 나온 거래만 (토지는 일부 가려져 나와 뺀다), 한 번 찾은 위치는 보관
-  const vkey = Deno.env.get('VWORLD_API_KEY');
-  const domain = Deno.env.get('VWORLD_DOMAIN') ?? 'photolee0220-cpu.github.io';
+  const vkey = vworldKey();
+  const domain = vkey ? await vworldDomain(vkey) : '';
   const prefix = String(body.addrPrefix ?? '').trim();
   const coords = new Map<string, { lat: number; lng: number } | null>();
   const addrs = [...new Set(got.filter((t) => t.kind !== 'land' && /^\d+(-\d+)?$/.test(String(t.jibun))).map((t) => `${prefix} ${t.jibun}`))].slice(0, 60);
@@ -1260,7 +1279,7 @@ async function buildings(body: Record<string, unknown>, authHeader: string): Pro
 async function mapKey(authHeader: string): Promise<Response> {
   const denied = await feasCaller(authHeader);
   if (denied) return denied;
-  return json({ key: Deno.env.get('VWORLD_API_KEY') ?? null });
+  return json({ key: vworldKey() || null });
 }
 
 /** 예약 작업: 시장 동향 자료를 한 번에 조금씩 모으고(하루 호출 한도 안에서) 분기별 통계를 다시 계산한다 */
