@@ -339,6 +339,9 @@ jobs:
           fi
           c=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$URL/functions/v1/notify" -H "apikey: $ANON" -H "Content-Type: application/json" -d '{"action":"cafe","secret":"wrong"}')
           [ "$c" = 403 ] && rec "알림 서버: 카페 예약 비밀값 확인" 1 "틀린 값 거절(403)" || rec "알림 서버: 카페 예약 비밀값 확인" 0 "HTTP $c"
+          # 브라우저에서 부르는 것과 같은 사전 확인(CORS): 서울 지역 지정 머리글을 허용하는지
+          ph=$(curl -sS -i -X OPTIONS "$URL/functions/v1/weekly-summary" -H "Origin: https://photolee0220-cpu.github.io" -H "Access-Control-Request-Method: POST" -H "Access-Control-Request-Headers: authorization,apikey,content-type,x-client-info,x-region" | tr -d '\r' | grep -i '^access-control-allow-headers' | head -1)
+          echo "$ph" | grep -qi "x-region" && rec "사업성: 브라우저 호출 허용(서울 지역)" 1 "ok" || rec "사업성: 브라우저 호출 허용(서울 지역)" 0 "${ph:-머리글 없음}"
           # 사업성 검토: 공공데이터 키 시험 (공개된 서울시청 필지·잠실동 거래로, 개수·성공 여부만 기록)
           FS() { curl -sS -m 120 -X POST "$URL/functions/v1/weekly-summary" "${H[@]}" -H "x-region: ap-northeast-2" -H "Content-Type: application/json" -d "$1"; }
           r=$(FS '{"mode":"land","query":"서울특별시 중구 태평로1가 31"}')
