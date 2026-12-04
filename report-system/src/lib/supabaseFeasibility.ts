@@ -1,4 +1,4 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
+import { FunctionRegion, type SupabaseClient } from '@supabase/supabase-js';
 import { ApiError } from './api';
 import type { FeasibilityApi, FeasibilityProject, FeasibilitySettings } from './feasibility';
 import type { LandInfo } from './siteScale';
@@ -15,7 +15,8 @@ const toProject = (r: Row): FeasibilityProject => ({
 /** 사업 자료는 서버가 '볼 수 있는 사람'(대표님·관리자·지정한 사람)만 읽고 쓰게 막는다 */
 export function createSupabaseFeasibility(sb: SupabaseClient): FeasibilityApi {
   const fn = async (body: Record<string, unknown>, fallback: string): Promise<Row> => {
-    const { data, error } = await sb.functions.invoke('weekly-summary', { body });
+    // 브이월드·공공데이터포털은 해외 접속을 막는 경우가 있어 서울 지역에서 실행한다
+    const { data, error } = await sb.functions.invoke('weekly-summary', { body, region: FunctionRegion.ApNortheast2 });
     if (error) {
       let msg = fallback;
       try { const b = await (error as { context?: Response }).context?.json(); if (b?.error) msg = b.error; } catch { /* 기본 문구 */ }

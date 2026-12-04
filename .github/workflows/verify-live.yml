@@ -345,7 +345,7 @@ jobs:
           c=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$URL/functions/v1/notify" -H "apikey: $ANON" -H "Content-Type: application/json" -d '{"action":"cafe","secret":"wrong"}')
           [ "$c" = 403 ] && rec "알림 서버: 카페 예약 비밀값 확인" 1 "틀린 값 거절(403)" || rec "알림 서버: 카페 예약 비밀값 확인" 0 "HTTP $c"
           # 사업성 검토: 공공데이터 키 시험 (공개된 서울시청 필지·잠실동 거래로, 개수·성공 여부만 기록)
-          FS() { curl -sS -m 120 -X POST "$URL/functions/v1/weekly-summary" "${H[@]}" -H "Content-Type: application/json" -d "$1"; }
+          FS() { curl -sS -m 120 -X POST "$URL/functions/v1/weekly-summary" "${H[@]}" -H "x-region: ap-northeast-2" -H "Content-Type: application/json" -d "$1"; }
           r=$(FS '{"mode":"land","query":"서울특별시 중구 태평로1가 31"}')
           PNU=$(echo "$r" | jq -r '.land.pnu // empty')
           [ -n "$PNU" ] && rec "사업성: 토지 정보(브이월드)" 1 "$(echo "$r" | jq -r '.land | "용도지역 \(.zoning) · 면적 \(.landM2)㎡ · 공시지가 \(if .officialPrice then "있음" else "없음" end) · 계획 \(.plans|length)건 · 시군구 \(.lawdCd) · 동 \(if (.dong // "") != "" then "있음" else "없음" end) · 위치 \(if .lat then "있음" else "없음" end)"')" || rec "사업성: 토지 정보(브이월드)" 0 "$(echo "$r" | head -c 200)"

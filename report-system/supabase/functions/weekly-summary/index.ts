@@ -1165,12 +1165,14 @@ async function trades(service: Db, body: Record<string, unknown>, authHeader: st
   const got: Record<string, unknown>[] = [];
   let failed = 0;
   let lastErr = '';
+  const errs = new Map<TradeKind, string>();
   const started = Date.now();
   await pool(jobs, 6, async ({ kind, ym }) => {
     if (Date.now() - started > 90_000) { failed++; return; }
     try { (await rtmsCached(service, kind, lawdCd, ym)).forEach((r) => { if (String(r.dong) === dong) got.push({ ...r, kind }); }); }
-    catch (e) { failed++; lastErr = e instanceof Error ? e.message : ''; }
+    catch (e) { failed++; lastErr = e instanceof Error ? e.message : ''; errs.set(kind, lastErr.slice(0, 120)); }
   });
+  const KLABEL: Record<TradeKind, string> = { land: '토지', officetel: '오피스텔', rowhouse: '연립·다세대', commercial: '상업·업무' };
   if (failed === jobs.length) return json({ error: lastErr || '실거래가를 가져오지 못했습니다.' }, 502);
 
   // 위치: 지번이 다 나온 거래만 (토지는 일부 가려져 나와 뺀다), 한 번 찾은 위치는 보관
@@ -1199,7 +1201,7 @@ async function trades(service: Db, body: Record<string, unknown>, authHeader: st
     .sort((a, b) => String(b.ym).localeCompare(String(a.ym)) || Number(b.day ?? 0) - Number(a.day ?? 0));
   return json({
     trades: list, from: yms[0], to: yms[yms.length - 1], site: null, source: 'public', fetchedAt: new Date().toISOString(),
-    note: failed ? `${failed}개 달 자료를 아직 못 받았습니다. 잠시 뒤 [다시 불러오기]를 눌러 주세요.` : '토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다.',
+    note: failed ? `${failed}개 달 자료를 아직 못 받았습니다 (${[...errs].map(([k, m]) => `${KLABEL[k]}: ${m}`).join(' / ') || '시간 초과'}). 잠시 뒤 [다시 불러오기]를 눌러 주세요.` : '토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다.',
   });
 }
 
