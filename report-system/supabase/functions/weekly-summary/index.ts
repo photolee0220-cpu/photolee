@@ -1027,19 +1027,41 @@ async function land(body: Record<string, unknown>, authHeader: string): Promise<
     return await res.json() as Record<string, any>;
   };
   try {
-    // 1) 주소 → 필지 고유번호(PNU): 지번으로 먼저, 없으면 도로명으로
+    // 1) 주소 → 필지 고유번호(PNU): 검색 API(지번 → 도로명), 안 되면 주소 → 좌표 → 연속지적도에서 그 자리 필지
     let item: Record<string, any> | null = null;
+    const why: string[] = [];
     for (const category of ['parcel', 'road']) {
       const u = new URL('https://api.vworld.kr/req/search');
       Object.entries({ service: 'search', request: 'search', version: '2.0', crs: 'EPSG:4326', size: '1', page: '1', query, type: 'address', category, format: 'json', errorformat: 'json', key, domain }).forEach(([k, v]) => u.searchParams.set(k, v));
       const r = await get(u.toString());
       const first = r?.response?.result?.items?.[0];
       if (first) { item = first; break; }
+      why.push(`검색(${category}): ${r?.response?.status ?? '?'} ${r?.response?.error?.text ?? r?.response?.error?.code ?? ''}`.trim());
     }
-    if (!item) return json({ error: '주소를 찾지 못했습니다. 지번(○○동 123-4)이나 도로명으로 다시 입력해 주세요.' }, 404);
-    const pnu = String(item.id ?? '');
-    const address = String(item.address?.parcel ?? item.address?.road ?? query);
-    if (!/^\d{19}$/.test(pnu)) return json({ error: '필지 번호를 찾지 못했습니다. 지번 주소로 다시 입력해 주세요.' }, 404);
+    let pnu = String(item?.id ?? '');
+    let address = String(item?.address?.parcel ?? item?.address?.road ?? query);
+    let point = item?.point ? { x: Number(item.point.x), y: Number(item.point.y) } : null;
+    if (!/^\d{19}$/.test(pnu)) {
+      for (const type of ['parcel', 'road']) {
+        if (point) break;
+        const g = new URL('https://api.vworld.kr/req/address');
+        Object.entries({ service: 'address', request: 'getcoord', version: '2.0', crs: 'epsg:4326', address: query, refine: 'true', simple: 'false', format: 'json', type, key, domain }).forEach(([k, v]) => g.searchParams.set(k, v));
+        const r = await get(g.toString());
+        const pt = r?.response?.result?.point;
+        if (pt) { point = { x: Number(pt.x), y: Number(pt.y) }; address = String(r?.response?.refined?.text ?? address); }
+        else why.push(`좌표(${type}): ${r?.response?.status ?? '?'} ${r?.response?.error?.text ?? ''}`.trim());
+      }
+      if (point) {
+        const d = new URL('https://api.vworld.kr/req/data');
+        Object.entries({ service: 'data', request: 'GetFeature', data: 'LP_PA_CBND_BUBUN', key, domain, format: 'json', crs: 'EPSG:4326', size: '1', page: '1', geometry: 'false', attribute: 'true', geomFilter: `POINT(${point.x} ${point.y})` }).forEach(([k, v]) => d.searchParams.set(k, v));
+        const r = await get(d.toString());
+        const props = r?.response?.result?.featureCollection?.features?.[0]?.properties;
+        if (props?.pnu) { pnu = String(props.pnu); if (props.addr) address = String(props.addr); }
+        else why.push(`지적도: ${r?.response?.status ?? '?'} ${r?.response?.error?.text ?? ''}`.trim());
+      }
+    }
+    if (!/^\d{19}$/.test(pnu)) return json({ error: `주소를 찾지 못했습니다. 지번(○○동 123-4)이나 도로명으로 다시 입력해 주세요. [${why.join(' / ').slice(0, 300)}]` }, 404);
+    if (!item) item = { address: { parcel: address }, point: point ?? undefined };
 
     // 2) 토지특성: 면적·지목·용도지역·공시지가 (가장 최근 연도)
     const cu = new URL('https://api.vworld.kr/ned/data/getLandCharacteristics');
