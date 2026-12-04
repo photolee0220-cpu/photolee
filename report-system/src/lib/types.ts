@@ -399,6 +399,8 @@ export interface AppSettings {
   youtubeUrl?: string;
   /** 메뉴에 넣는 자주 쓰는 링크 (관리자가 넣고 뺀다) */
   links?: QuickLink[];
+  /** 사업성 검토 메뉴를 볼 사람 (대표님·관리자 외에 관리자가 지정) */
+  feasibilityIds?: string[];
 }
 
 export interface QuickLink { label: string; url: string }

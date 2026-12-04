@@ -8,6 +8,7 @@ import type { BriefingsApi } from './briefingTypes';
 import type { IssuesApi } from './issueTypes';
 import type { CafeApi } from './cafeTypes';
 import type { AssistantApi } from './assistantTypes';
+import type { FeasibilityApi } from './feasibility';
 
 export interface WeekSummary {
   weekId: WeekId;
@@ -110,6 +111,8 @@ export interface Api {
   cafe: CafeApi;
   /** 관리자 AI 비서 (찐관리자 admin 계정만) */
   assistant: AssistantApi;
+  /** 사업성 검토 (대표님·관리자·지정한 사람만) */
+  feasibility: FeasibilityApi;
   /** 대표님 보고 신청 */
   briefings: BriefingsApi;
   /** 사닥다리 유튜브 최근 영상 */

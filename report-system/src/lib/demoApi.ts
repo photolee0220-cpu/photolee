@@ -11,6 +11,7 @@ import { createDemoBriefings } from './demoBriefings';
 import { createDemoIssues } from './demoIssues';
 import { createDemoCafe } from './demoCafe';
 import { createDemoAssistant } from './demoAssistant';
+import { createDemoFeasibility, DEMO_FEAS_KEY } from './demoFeasibility';
 import type { ArchiveItem } from './talkTypes';
 import { askClaudeForSummary, askClaudeJson, parseSiteSummary } from './summary';
 import { checkAttachable, triggerDownload } from './fileTypes';
@@ -479,7 +480,9 @@ export const demoApi: Api = {
 
   async getSettings() {
     me();
-    return delay(structuredClone({ youtubeUrl: 'https://www.youtube.com/@SADAKDARITV', links: [], ...state.settings }));
+    let feasibilityIds = ['m_c'];
+    try { const f = JSON.parse(safeGet(DEMO_FEAS_KEY(KEY)) ?? '') as { settings?: { memberIds?: string[] } }; if (Array.isArray(f?.settings?.memberIds)) feasibilityIds = f.settings.memberIds; } catch { /* 처음 */ }
+    return delay(structuredClone({ youtubeUrl: 'https://www.youtube.com/@SADAKDARITV', links: [], ...state.settings, feasibilityIds }));
   },
 
   memo: {
@@ -513,6 +516,8 @@ export const demoApi: Api = {
   }),
 
   cafe: createDemoCafe({ me: () => me(), members: () => state.members, today: demoToday, key: KEY }),
+
+  feasibility: createDemoFeasibility({ me: () => me(), today: demoToday, key: KEY }),
 
   assistant: createDemoAssistant({
     me: () => me(), members: () => state.members, sites: () => state.sites, daily: () => state.daily, dayStatus: () => state.dayStatus,
@@ -968,7 +973,7 @@ export const demoApi: Api = {
     reset() {
       state = fresh();
       resetDemoTalk();
-      try { localStorage.removeItem(`${KEY}-issues`); localStorage.removeItem(`${KEY}-cafe2`); } catch { /* 저장소를 못 써도 괜찮다 */ }
+      try { localStorage.removeItem(`${KEY}-issues`); localStorage.removeItem(`${KEY}-cafe2`); localStorage.removeItem(DEMO_FEAS_KEY(KEY)); } catch { /* 저장소를 못 써도 괜찮다 */ }
       persist();
     },
   },

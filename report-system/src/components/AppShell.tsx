@@ -1,5 +1,5 @@
 import {
-  BookOpen, MessagesSquare, Tv, ScanSearch, FolderOpen, CalendarClock, Link2, CalendarDays, ExternalLink, UsersRound, CalendarRange, ClipboardList, MoreHorizontal, ChevronLeft, ChevronRight, FileText, ListChecks, History, LayoutDashboard, LogOut, Moon, PenLine, Search, Settings, Sun, Users, Eye, BookOpenCheck, Gift, Bot,
+  BookOpen, MessagesSquare, Tv, ScanSearch, FolderOpen, CalendarClock, Link2, CalendarDays, ExternalLink, UsersRound, CalendarRange, ClipboardList, MoreHorizontal, ChevronLeft, ChevronRight, FileText, ListChecks, History, LayoutDashboard, LogOut, Moon, PenLine, Search, Settings, Sun, Users, Eye, BookOpenCheck, Gift, Bot, Calculator,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import logoDiscUrl from '../assets/logo-disc.png';
@@ -14,7 +14,7 @@ import { NotificationButton, NotificationGate } from './Notifications';
 import { NoticeAckGate } from './ReportNotice';
 import { talkAvailable, talkBadge, useTalk } from '../pages/talk/useTalk';
 import { UrgentGate } from '../pages/talk/Extras';
-import { assistantOn, briefingsOn, issuesOn, previewOn, welfareOn, workmapOn } from '../lib/preview';
+import { assistantOn, briefingsOn, feasibilityOn, issuesOn, previewOn, welfareOn, workmapOn } from '../lib/preview';
 import { isOwner } from '../lib/workmapTypes';
 import { useAppSettings } from '../lib/settings';
 import { Avatar, Badge, cx, IconButton } from './ui';
@@ -27,7 +27,7 @@ type NavItem = { id: View; label: string; icon: ReactNode; badge?: number };
  *  · 직원: 이번 주 작성 → 내 보고 → 일일보고 → 채팅 → 지시사항 → 캘린더 → 자료실 → 지난 보고 → 유튜브
  *  (보고 쓰는·보는 메뉴가 먼저, 소통·자료는 그 뒤)
  */
-export function navItems(me: ReturnType<typeof useStore>['me'], hasShared: boolean, departments: Department[] = []): NavItem[] {
+export function navItems(me: ReturnType<typeof useStore>['me'], hasShared: boolean, departments: Department[] = [], feasibility = false): NavItem[] {
   const items: NavItem[] = [];
   const all = canSeeAll(me);
   const talk = talkAvailable();
@@ -55,6 +55,8 @@ export function navItems(me: ReturnType<typeof useStore>['me'], hasShared: boole
   if (!dailyOnly && (all || me.departmentId)) items.push({ id: 'directives', label: '지시사항', icon: <ListChecks size={18} /> });
   items.push({ id: 'calendar', label: '캘린더', icon: <CalendarDays size={18} /> });
   if (talk) items.push({ id: 'library', label: '자료실', icon: <FolderOpen size={18} /> });
+  // 사업성 검토: 대표님·관리자·관리자가 지정한 사람 (시행부서)
+  if (feasibilityOn() && (me.isCeo || me.isAdmin || feasibility)) items.push({ id: 'feasibility', label: '사업성 검토', icon: <Calculator size={18} /> });
   if (!dailyOnly && hasShared && !all) items.push({ id: 'shared', label: '함께 보는 부서', icon: <Eye size={18} /> });
   if (!dailyOnly) items.push({ id: 'history', label: '지난 보고', icon: <History size={18} /> });
   if (welfareOn()) items.push({ id: 'welfare', label: '직원 복지', icon: <Gift size={18} /> });
@@ -224,7 +226,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (badge > 0) void n.setAppBadge?.(badge).catch(() => undefined);
     else void n.clearAppBadge?.().catch(() => undefined);
   }, [badge]);
-  const items = navItems(me, hasShared, snap?.departments ?? []).map((it) => (it.id === 'talk' ? { ...it, badge } : it));
+  const items = navItems(me, hasShared, snap?.departments ?? [], !!appSettings?.feasibilityIds?.includes(me.id)).map((it) => (it.id === 'talk' ? { ...it, badge } : it));
   const dept = snap?.departments.find((d) => d.id === me.departmentId);
 
   return (

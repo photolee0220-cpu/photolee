@@ -13,6 +13,9 @@ export const welfareOn = () => true;
 /** 관리자 AI 비서: admin 계정만 */
 export const assistantOn = () => true;
 
+/** 사업성 검토 (시행): 대표님·관리자·지정한 사람 */
+export const feasibilityOn = () => true;
+
 /** 이 기기에서 앱을 열면 채팅부터 */
 const START_KEY = 'sadakdari-start-chat';
 export const startWithChat = () => { try { return localStorage.getItem(START_KEY) === '1'; } catch { return false; } };

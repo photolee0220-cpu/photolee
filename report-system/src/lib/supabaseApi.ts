@@ -4,6 +4,7 @@ import { DEFAULT_SUMMARY_MODEL } from './models';
 import { createSupabaseTalk } from './supabaseTalk';
 import { createSupabaseIssues } from './supabaseIssues';
 import { createSupabaseCafe } from './supabaseCafe';
+import { createSupabaseFeasibility } from './supabaseFeasibility';
 import { parseSummary } from './summary';
 import { currentWeekId, shiftWeek, todayIso } from './week';
 import { checkAttachable, extOf, triggerDownload } from './fileTypes';
@@ -388,7 +389,7 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
     },
 
     async getSettings() {
-      const rows = check(await sb.from('app_settings').select('key, value').in('key', ['summary_model', 'layers_url', 'ai_enabled', 'report_notice', 'notice_version', 'notice_ack_enabled', 'youtube_url', 'quick_links'])) as Row[];
+      const rows = check(await sb.from('app_settings').select('key, value').in('key', ['summary_model', 'layers_url', 'ai_enabled', 'report_notice', 'notice_version', 'notice_ack_enabled', 'youtube_url', 'quick_links', 'feasibility_access'])) as Row[];
       const get = (k: string) => rows.find((r) => r.key === k)?.value;
       return {
         summaryModel: (get('summary_model') as string) || DEFAULT_SUMMARY_MODEL,
@@ -399,6 +400,7 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
         ackEnabled: get('notice_ack_enabled') === true,
         youtubeUrl: (get('youtube_url') as string | undefined) || undefined,
         links: Array.isArray(get('quick_links')) ? (get('quick_links') as QuickLink[]) : [],
+        feasibilityIds: Array.isArray((get('feasibility_access') as { memberIds?: unknown } | undefined)?.memberIds) ? (get('feasibility_access') as { memberIds: string[] }).memberIds : [],
       };
     },
 
@@ -419,6 +421,8 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
     issues: createSupabaseIssues(sb, () => todayIso()),
     // 직원 복지: 레이어스 창가석 예약 (규칙·알림은 서버가)
     cafe: createSupabaseCafe(sb, () => todayIso()),
+    // 사업성 검토: 볼 수 있는 사람만 서버가 읽고 쓰게 한다
+    feasibility: createSupabaseFeasibility(sb),
     // 관리자 AI 비서: 서버가 admin 계정인지 확인하고, 바꾸는 일은 제안으로만 돌려준다
     assistant: {
       async ask(messages) {

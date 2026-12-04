@@ -1,0 +1,84 @@
+import { ApiError } from './api';
+import { blankData, calc, canFeasibility, fid, type FeasibilityApi, type FeasibilityProject, type FeasibilitySettings } from './feasibility';
+import type { Member } from './types';
+
+/** 체험판 사업성 검토 (이 브라우저에만 저장). 견본 사업은 가상의 숫자다 */
+export const DEMO_FEAS_KEY = (key: string) => `${key}-feasibility`;
+
+export function createDemoFeasibility(ctx: { me(): Member; key: string; today: string }): FeasibilityApi {
+  const K = DEMO_FEAS_KEY(ctx.key);
+  type Store = { settings: FeasibilitySettings; projects: FeasibilityProject[] };
+  const write = (s: Store) => { try { localStorage.setItem(K, JSON.stringify(s)); } catch { throw new ApiError('체험판 저장 공간이 가득 찼습니다.'); } };
+  const read = (): Store => {
+    try { const s = JSON.parse(localStorage.getItem(K) ?? '') as Store; if (s?.settings) return s; } catch { /* 처음 */ }
+    const s: Store = { settings: { memberIds: ['m_c'], good: 7, low: 3, template: null }, projects: samples(ctx.today) };
+    write(s);
+    return s;
+  };
+  const delay = <T,>(v: T) => new Promise<T>((r) => setTimeout(() => r(structuredClone(v)), 60));
+  const guard = () => { if (!canFeasibility(ctx.me(), read().settings)) throw new ApiError('사업성 검토는 지정된 사람만 볼 수 있습니다.'); };
+  return {
+    async settings() { return delay(read().settings); },
+    async saveSettings(next) {
+      guard();
+      const s = read();
+      s.settings = { ...next, memberIds: ctx.me().isAdmin ? next.memberIds : s.settings.memberIds };
+      write(s);
+      return delay(s.settings);
+    },
+    async list() { guard(); return delay(read().projects.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))); },
+    async save(p) {
+      guard();
+      if (!p.name.trim()) throw new ApiError('사업명을 입력해 주세요.');
+      const s = read();
+      const now = new Date().toISOString();
+      const next = { ...p, id: p.id || fid('fp'), name: p.name.trim(), createdBy: p.createdBy || ctx.me().id, createdAt: p.createdAt || now, updatedAt: now };
+      s.projects = [...s.projects.filter((x) => x.id !== next.id), next];
+      write(s);
+      return delay(next);
+    },
+    async remove(id) { guard(); const s = read(); s.projects = s.projects.filter((x) => x.id !== id); write(s); await delay(null); },
+  };
+}
+
+/** 견본: 가상의 사업지 두 곳 (실제 사업과 관계없는 숫자) */
+function samples(today: string): FeasibilityProject[] {
+  const at = `${today}T09:00:00.000Z`;
+  const a = blankData();
+  Object.assign(a, { address: '서울 ○○구 ○○동 100-1 (예시)', zoning: '제3종일반주거지역', landM2: 1000, coverage: 50, far: 299, buildingM2: 500, aboveM2: 2990, belowM2: 150, scale: '지하1 / 지상8', parking: 22, months: 14, mode: 'lh', revenueOverride: 27_000_000 });
+  a.rows = [
+    { id: fid('rv'), kind: '오피스텔', type: '27A', exclusiveM2: 27, supplyM2: 45, count: 50, priceMode: 'unit', price: 0 },
+    { id: fid('rv'), kind: '도시형생활주택', type: '27B', exclusiveM2: 27, supplyM2: 43, count: 20, priceMode: 'unit', price: 0 },
+  ];
+  a.groups[0].items[0].value = 15_000_000; // 부지매입비
+  a.groups[0].items[1].apply = 30; // 취득세 70% 감면
+  a.groups[0].items[3].value = 300_000;
+  a.groups[1].items[2].qty = 250;
+  a.groups[3].items[2].value = 50_000;
+  a.groups[3].items[3].value = 10_000;
+  Object.assign(a.groups[4].items[0], { qty: 9_000_000, months: 16, draw: 60 });
+  a.groups[4].items[1].value = 90_000;
+  a.groups[4].items[2].value = 90_000;
+
+  const b = blankData();
+  Object.assign(b, { address: '경기 ○○시 ○○동 20 (예시)', zoning: '일반상업지역', landM2: 600, coverage: 60, far: 600, buildingM2: 360, aboveM2: 3600, belowM2: 900, scale: '지하2 / 지상10', parking: 30, months: 18, mode: 'sale', revenueOverride: null });
+  b.rows = [
+    { id: fid('rv'), kind: '상가', type: '1층', exclusiveM2: 50, supplyM2: 90, count: 6, priceMode: 'pyeong', price: 45_000 },
+    { id: fid('rv'), kind: '오피스텔', type: '24A', exclusiveM2: 24, supplyM2: 48, count: 80, priceMode: 'pyeong', price: 22_000 },
+  ];
+  b.groups[0].items[0].value = 9_000_000;
+  b.groups[1].items[0].value = 7500;
+  Object.assign(b.groups[4].items[0], { qty: 12_000_000, months: 20, draw: 60 });
+
+  const mk = (name: string, d: typeof a, status: FeasibilityProject['status'], memo: string): FeasibilityProject => {
+    const r = calc(d);
+    return {
+      id: fid('fp'), name, status, memo, data: d, createdBy: 'm_c', createdAt: at, updatedAt: at,
+      versions: [{ id: fid('fv'), at, by: 'm_c', note: '1차 검토', revenue: r.revenue, cost: r.cost, profit: r.profit, margin: r.margin, data: structuredClone(d) }],
+    };
+  };
+  return [
+    mk('예시) ○○동 오피스텔·도생 신축 (LH 매입)', a, 'review', '토지비 협상 여지 확인 필요'),
+    mk('예시) ○○동 근린생활·오피스텔 분양', b, 'hold', ''),
+  ];
+}
