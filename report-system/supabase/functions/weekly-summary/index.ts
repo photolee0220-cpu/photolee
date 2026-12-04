@@ -1054,10 +1054,16 @@ async function land(body: Record<string, unknown>, authHeader: string): Promise<
       Object.entries({ service: 'search', request: 'search', version: '2.0', crs: 'EPSG:4326', size: '10', page: '1', query, type: 'address', category, format: 'json', errorformat: 'json', key, domain }).forEach(([k, v]) => u.searchParams.set(k, v));
       const r = await get(u.toString());
       const items = (r?.response?.result?.items ?? []) as Record<string, any>[];
-      // 같은 동·지번이 여러 지역에 있으면 (시·구를 안 넣었을 때) 사람이 고르게 한다
-      const addrs = [...new Set(items.map((x) => String(x.address?.parcel ?? x.address?.road ?? '')).filter(Boolean))];
-      if (addrs.length > 1 && !body.exact) return json({ error: '같은 주소가 여러 곳에 있습니다. 아래에서 골라 주세요.', candidates: addrs.slice(0, 8) }, 409);
-      const first = items[0];
+      const addrOf = (x: Record<string, any>) => String((category === 'parcel' ? x.address?.parcel : x.address?.road) ?? x.address?.parcel ?? '');
+      // 넣은 주소의 끝(지번·건물번호)과 똑같이 끝나는 것만 '정확히 맞음' (31을 넣었는데 31-1이 먼저 나오는 경우 방지)
+      const tail = query.trim().split(/\s+/).slice(-1)[0];
+      const exactItems = items.filter((x) => addrOf(x).trim().endsWith(` ${tail}`) || addrOf(x).trim() === query.trim());
+      const pool = exactItems.length ? exactItems : items;
+      const addrs = [...new Set(pool.map(addrOf).filter(Boolean))];
+      // 똑같은 주소가 여러 지역에 있을 때만 (시·구를 안 넣었을 때) 사람이 고르게 한다
+      if (exactItems.length > 1 && addrs.length > 1 && !body.exact) return json({ error: '같은 주소가 여러 곳에 있습니다. 아래에서 골라 주세요.', candidates: addrs.slice(0, 8) }, 409);
+      if (!exactItems.length && addrs.length > 1 && !body.exact) return json({ error: '정확히 같은 주소가 없습니다. 비슷한 주소 중에서 골라 주세요.', candidates: addrs.slice(0, 8) }, 409);
+      const first = pool[0];
       if (first) { item = first; break; }
       why.push(`검색(${category}): ${r?.response?.status ?? '?'} ${r?.response?.error?.text ?? r?.response?.error?.code ?? ''}`.trim());
     }
@@ -1322,12 +1328,26 @@ async function marketStep(service: Db, body: Record<string, unknown>): Promise<R
     if (t == null || (ym >= kstYm(2) && Date.now() - t > 7 * 86400_000)) todo.push({ lawdCd, kind, ym });
   }
   const total = MARKET_REGIONS.length * KINDS.length * yms.length;
-  const batch = todo.slice(0, Number(body.limit) || 160);
+  // 종류별로 번갈아 (한 종류가 막혀도 다른 종류는 계속 모인다)
+  const byKind = KINDS.map((k) => todo.filter((t) => t.kind === k));
+  const mixed: typeof todo = [];
+  for (let i = 0; mixed.length < todo.length; i++) for (const q of byKind) if (q[i]) mixed.push(q[i]);
+  const batch = mixed.slice(0, Number(body.limit) || 120);
   const touched = new Set<string>();
+  const blocked = new Set<TradeKind>();
   let failed = 0;
+  let skipped = 0;
   let lastErr = '';
-  await pool(batch, 6, async (j) => {
-    try { await rtmsCached(service, j.kind, j.lawdCd, j.ym, true); touched.add(`${j.lawdCd}|${j.kind}`); } catch (e) { failed++; lastErr = `${j.kind}: ${e instanceof Error ? e.message : ''}`.slice(0, 160); }
+  await pool(batch, 4, async (j) => {
+    if (blocked.has(j.kind)) { skipped++; return; }
+    try { await rtmsCached(service, j.kind, j.lawdCd, j.ym, true); touched.add(`${j.lawdCd}|${j.kind}`); }
+    catch (e) {
+      failed++;
+      const m = e instanceof Error ? e.message : '';
+      lastErr = `${j.kind}: ${m}`.slice(0, 160);
+      // 키가 안 맞거나 하루 한도를 넘으면 이번에는 그 종류를 더 부르지 않는다
+      if (/등록되지 않은|SERVICE_KEY|한도|LIMITED|초과|EXCEED/i.test(m)) blocked.add(j.kind);
+    }
   });
   // 통계: 바뀐 지역·종류만 다시 계산 (분기별 평당가 중위값·거래 수)
   for (const key of touched) {
@@ -1347,9 +1367,9 @@ async function marketStep(service: Db, body: Record<string, unknown>): Promise<R
     });
     if (up.length) await service.from('market_stats').upsert(up);
   }
-  const done = total - Math.max(0, todo.length - (batch.length - failed));
+  const done = total - Math.max(0, todo.length - (batch.length - failed - skipped));
   await service.from('app_settings').upsert({ key: 'market_status', value: { updatedAt: new Date().toISOString(), done, total }, updated_at: new Date().toISOString() });
-  return json({ fetched: batch.length - failed, failed, remaining: todo.length - (batch.length - failed), ...(lastErr ? { error: lastErr } : {}) });
+  return json({ fetched: batch.length - failed - skipped, failed, skipped, remaining: todo.length - (batch.length - failed - skipped), ...(blocked.size ? { blocked: [...blocked] } : {}), ...(lastErr ? { error: lastErr } : {}) });
 }
 
 Deno.serve(async (req) => {
