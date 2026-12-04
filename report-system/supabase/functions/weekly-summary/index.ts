@@ -1261,6 +1261,11 @@ async function buildings(body: Record<string, unknown>, authHeader: string): Pro
     const res = await fetch(u.toString(), { signal: AbortSignal.timeout(15_000) });
     const text = await res.text();
     let items: Record<string, unknown>[] = [];
+    const code = text.match(/<resultCode>([^<]*)<\/resultCode>/)?.[1] ?? (() => { try { return String(JSON.parse(text)?.response?.header?.resultCode ?? ''); } catch { return ''; } })();
+    if (!res.ok || (code && !/^0+$/.test(code))) {
+      const msg = text.match(/<(?:resultMsg|returnAuthMsg)>([^<]*)</)?.[1] ?? (() => { try { return String(JSON.parse(text)?.response?.header?.resultMsg ?? ''); } catch { return ''; } })() ?? `HTTP ${res.status}`;
+      return json({ error: `건축물대장 조회 오류: ${msg || `HTTP ${res.status}`}` }, 502);
+    }
     try {
       const j = JSON.parse(text);
       const it = j?.response?.body?.items?.item;
@@ -1300,8 +1305,9 @@ async function marketStep(service: Db, body: Record<string, unknown>): Promise<R
   const batch = todo.slice(0, Number(body.limit) || 160);
   const touched = new Set<string>();
   let failed = 0;
+  let lastErr = '';
   await pool(batch, 6, async (j) => {
-    try { await rtmsCached(service, j.kind, j.lawdCd, j.ym, true); touched.add(`${j.lawdCd}|${j.kind}`); } catch { failed++; }
+    try { await rtmsCached(service, j.kind, j.lawdCd, j.ym, true); touched.add(`${j.lawdCd}|${j.kind}`); } catch (e) { failed++; lastErr = `${j.kind}: ${e instanceof Error ? e.message : ''}`.slice(0, 160); }
   });
   // 통계: 바뀐 지역·종류만 다시 계산 (분기별 평당가 중위값·거래 수)
   for (const key of touched) {
@@ -1323,7 +1329,7 @@ async function marketStep(service: Db, body: Record<string, unknown>): Promise<R
   }
   const done = total - Math.max(0, todo.length - (batch.length - failed));
   await service.from('app_settings').upsert({ key: 'market_status', value: { updatedAt: new Date().toISOString(), done, total }, updated_at: new Date().toISOString() });
-  return json({ fetched: batch.length - failed, failed, remaining: todo.length - (batch.length - failed) });
+  return json({ fetched: batch.length - failed, failed, remaining: todo.length - (batch.length - failed), ...(lastErr ? { error: lastErr } : {}) });
 }
 
 Deno.serve(async (req) => {
