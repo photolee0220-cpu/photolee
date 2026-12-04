@@ -55,8 +55,8 @@ export function navItems(me: ReturnType<typeof useStore>['me'], hasShared: boole
   if (!dailyOnly && (all || me.departmentId)) items.push({ id: 'directives', label: '지시사항', icon: <ListChecks size={18} /> });
   items.push({ id: 'calendar', label: '캘린더', icon: <CalendarDays size={18} /> });
   if (talk) items.push({ id: 'library', label: '자료실', icon: <FolderOpen size={18} /> });
-  // 사업성 검토: 대표님·관리자·관리자가 지정한 사람 (시행부서)
-  if (feasibilityOn() && (me.isCeo || me.isAdmin || feasibility)) items.push({ id: 'feasibility', label: '사업성 검토', icon: <Calculator size={18} /> });
+  // 사업성 검토: 관리자 + 관리자가 지정한 사람 (대표님도 지정해야 보인다)
+  if (feasibilityOn() && (me.isAdmin || feasibility)) items.push({ id: 'feasibility', label: '사업성 검토', icon: <Calculator size={18} /> });
   if (!dailyOnly && hasShared && !all) items.push({ id: 'shared', label: '함께 보는 부서', icon: <Eye size={18} /> });
   if (!dailyOnly) items.push({ id: 'history', label: '지난 보고', icon: <History size={18} /> });
   if (welfareOn()) items.push({ id: 'welfare', label: '직원 복지', icon: <Gift size={18} /> });

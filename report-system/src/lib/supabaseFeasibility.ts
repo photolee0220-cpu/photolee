@@ -12,7 +12,7 @@ const toProject = (r: Row): FeasibilityProject => ({
   id: r.id, name: r.name, status: r.status, memo: r.memo ?? '', data: r.data, versions: r.versions ?? [], createdBy: r.created_by ?? '', createdAt: r.created_at, updatedAt: r.updated_at,
 });
 
-/** 사업 자료는 서버가 '볼 수 있는 사람'(대표님·관리자·지정한 사람)만 읽고 쓰게 막는다 */
+/** 사업 자료는 서버가 '볼 수 있는 사람'(관리자·지정한 사람)만 읽고 쓰게 막는다 */
 export function createSupabaseFeasibility(sb: SupabaseClient): FeasibilityApi {
   const fn = async (body: Record<string, unknown>, fallback: string): Promise<Row> => {
     // 브이월드·공공데이터포털은 해외 접속을 막는 경우가 있어 서울 지역에서 실행한다

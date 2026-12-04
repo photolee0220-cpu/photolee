@@ -560,7 +560,7 @@ function SettingsModal({ s, onClose, onSaved }: { s: FeasibilitySettings; onClos
   const [resetTemplate, setResetTemplate] = useState(false);
   const [find, setFind] = useState('');
   const [busy, setBusy] = useState(false);
-  const people = useMemo(() => (snap?.members ?? []).filter((m) => m.active && !m.isCeo && !m.isAdmin).sort(memberOrder(snap?.departments ?? [])), [snap]);
+  const people = useMemo(() => (snap?.members ?? []).filter((m) => m.active && !m.isAdmin).sort(memberOrder(snap?.departments ?? [])), [snap]);
   const dept = (id: string | null) => snap?.departments.find((d) => d.id === id)?.name ?? '';
   const save = async () => {
     if (low > good) { toast('부족 기준이 양호 기준보다 클 수 없습니다.', 'error'); return; }
@@ -591,7 +591,7 @@ function SettingsModal({ s, onClose, onSaved }: { s: FeasibilitySettings; onClos
         </div>
         <div>
           <p className="mb-1 text-[13px] font-semibold text-ink-2">볼 수 있는 사람</p>
-          <p className="mb-2 text-[12.5px] text-ink-3">대표님·관리자는 늘 볼 수 있습니다. 토지가·수지 같은 민감한 숫자라 다른 직원에게는 메뉴도 보이지 않습니다.</p>
+          <p className="mb-2 text-[12.5px] text-ink-3">관리자는 늘 볼 수 있습니다. 대표님을 포함해 여기서 체크한 사람만 메뉴가 보입니다 (토지가·수지 같은 민감한 숫자).</p>
           {me.isAdmin ? (<>
             <div className="mb-2 flex items-center gap-2">
               <Input value={find} onChange={(e) => setFind(e.target.value)} placeholder="이름·부서로 찾기" className="!h-9" />

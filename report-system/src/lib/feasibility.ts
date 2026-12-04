@@ -6,7 +6,7 @@ import type { BuildingInfo, MarketResult, MarketSnapshot, TradeKind, TradesQuery
  * 사업성 검토 (시행): 매출 · 지출 · 손익 개략
  *  · 계산은 정해진 공식으로만 한다 (AI 없음). 금액 단위는 천원
  *  · 항목·단가·산식은 사업마다 자유롭게 고친다. 기본 틀은 신축매입약정 수지표(서식10)를 따른다
- *  · 볼 수 있는 사람: 대표님·관리자·관리자가 지정한 사람(시행부서)
+ *  · 볼 수 있는 사람: 관리자 + 관리자가 지정한 사람 (대표님도 지정해야 보인다)
  */
 
 export const PY = 3.305785;
@@ -119,7 +119,7 @@ export interface FeasibilityProject {
 }
 
 export interface FeasibilitySettings {
-  /** 볼 수 있는 사람 (대표님·관리자는 늘) */
+  /** 볼 수 있는 사람 (관리자는 늘, 대표님도 여기서 지정) */
   memberIds: string[];
   /** 판정 기준 수익률(%) */
   good: number;
@@ -146,7 +146,7 @@ export interface FeasibilityApi {
   mapKey(): Promise<string | null>;
 }
 
-export const canFeasibility = (me: Member | null | undefined, s: FeasibilitySettings | null) => !!me && (me.isCeo || me.isAdmin || !!s?.memberIds.includes(me.id));
+export const canFeasibility = (me: Member | null | undefined, s: FeasibilitySettings | null) => !!me && (me.isAdmin || !!s?.memberIds.includes(me.id));
 
 let seq = 0;
 export const fid = (p: string) => `${p}_${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 5)}`;
