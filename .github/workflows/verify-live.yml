@@ -344,6 +344,29 @@ jobs:
           fi
           c=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$URL/functions/v1/notify" -H "apikey: $ANON" -H "Content-Type: application/json" -d '{"action":"cafe","secret":"wrong"}')
           [ "$c" = 403 ] && rec "알림 서버: 카페 예약 비밀값 확인" 1 "틀린 값 거절(403)" || rec "알림 서버: 카페 예약 비밀값 확인" 0 "HTTP $c"
+          # 사업성 검토: 공공데이터 키 시험 (공개된 서울시청 필지·잠실동 거래로, 개수·성공 여부만 기록)
+          FS() { curl -sS -m 120 -X POST "$URL/functions/v1/weekly-summary" "${H[@]}" -H "Content-Type: application/json" -d "$1"; }
+          r=$(FS '{"mode":"land","query":"서울특별시 중구 태평로1가 31"}')
+          PNU=$(echo "$r" | jq -r '.land.pnu // empty')
+          [ -n "$PNU" ] && rec "사업성: 토지 정보(브이월드)" 1 "$(echo "$r" | jq -r '.land | "용도지역 \(.zoning) · 면적 \(.landM2)㎡ · 공시지가 \(if .officialPrice then "있음" else "없음" end) · 계획 \(.plans|length)건 · 시군구 \(.lawdCd) · 동 \(if (.dong // "") != "" then "있음" else "없음" end) · 위치 \(if .lat then "있음" else "없음" end)"')" || rec "사업성: 토지 정보(브이월드)" 0 "$(echo "$r" | head -c 200)"
+          if [ -n "$PNU" ]; then
+            r=$(FS "{\"mode\":\"buildings\",\"pnu\":\"$PNU\"}")
+            echo "$r" | jq -e '.buildings | type == "array"' >/dev/null && rec "사업성: 건축물대장" 1 "$(echo "$r" | jq -r '"\(.buildings|length)동 · 연면적 채워짐 \([.buildings[]|select(.totalM2>0)]|length) · 용도 \(.buildings[0].mainUse // "-")"')" || rec "사업성: 건축물대장" 0 "$(echo "$r" | head -c 200)"
+          fi
+          r=$(FS '{"mode":"trades","lawdCd":"11710","dong":"잠실동","addrPrefix":"서울특별시 송파구 잠실동","kinds":["land","officetel","rowhouse","commercial"],"months":3}')
+          echo "$r" | jq -e '.trades | type == "array"' >/dev/null && rec "사업성: 실거래가(공공데이터포털)" "$(echo "$r" | jq -r 'if (.trades|length) > 0 then 1 else 0 end')" "$(echo "$r" | jq -r '"\(.from)~\(.to) · 토지 \([.trades[]|select(.kind=="land")]|length) · 오피스텔 \([.trades[]|select(.kind=="officetel")]|length) · 연립 \([.trades[]|select(.kind=="rowhouse")]|length) · 상업 \([.trades[]|select(.kind=="commercial")]|length) · 면적·금액 채워짐 \([.trades[]|select(.areaM2>0 and .priceManwon>0)]|length) · 위치 \([.trades[]|select(.lat!=null)]|length) · \(.note // "")"')" || rec "사업성: 실거래가(공공데이터포털)" 0 "$(echo "$r" | head -c 300)"
+          r=$(FS '{"mode":"map-key"}')
+          echo "$r" | jq -e '.key | type == "string" and length > 10' >/dev/null && rec "사업성: 지도 키" 1 "있음" || rec "사업성: 지도 키" 0 "없음"
+          CS=$(curl -sS "$URL/rest/v1/app_secrets?key=eq.cron_secret&select=value" -H "apikey: $SRV" -H "Authorization: Bearer $SRV" | jq -r '.[0].value // empty')
+          echo "::add-mask::$CS"
+          r=$(curl -sS -m 140 -X POST "$URL/functions/v1/weekly-summary" -H "apikey: $ANON" -H "Authorization: Bearer $ANON" -H "Content-Type: application/json" -d "$(jq -n --arg s "$CS" '{mode:"market-step", secret:$s, limit:8}')")
+          echo "$r" | jq -e '.fetched >= 1' >/dev/null && rec "사업성: 시장 동향 모으기" 1 "$(echo "$r" | jq -c .)" || rec "사업성: 시장 동향 모으기" 0 "$(echo "$r" | head -c 200)"
+          n=$(curl -sS "$URL/rest/v1/market_stats?select=quarter" "${H[@]}" | jq 'if type == "array" then length else -1 end')
+          rec "사업성: 시장 동향 통계(admin 읽기)" "$([ "$n" -ge 0 ] && echo 1 || echo 0)" "${n}칸"
+          for t in market_stats market_trades feasibility_projects; do
+            a=$(curl -sS "$URL/rest/v1/$t?select=*&limit=1" -H "apikey: $ANON" | jq 'if type == "array" then length else 0 end')
+            [ "$a" = 0 ] && rec "$t: 로그인 안 한 사람 차단" 1 "0건" || rec "$t: 로그인 안 한 사람 차단" 0 "$a"
+          done
           # AI 예산
           r=$(curl -sS "$URL/rest/v1/ai_usage?select=feature,cost_usd" "${H[@]}")
           echo "$r" | jq -e 'type == "array"' >/dev/null && rec "AI 사용량 기록(admin 읽기)" 1 "$(echo "$r" | jq 'length')건 · 업무 분석 기록 $(echo "$r" | jq '[.[] | select(.feature == "workmap")] | length')건" || rec "AI 사용량 기록(admin 읽기)" 0 "$(echo "$r" | head -c 120)"
