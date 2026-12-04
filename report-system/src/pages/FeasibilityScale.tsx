@@ -44,9 +44,10 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
   const setS = (patch: Partial<ScaleInput>) => setData((x) => { x.site = { land: x.site?.land ?? null, scale: { ...(x.site?.scale ?? s), ...patch } }; });
 
   const [cands, setCands] = useState<string[]>([]);
+  const [why, setWhy] = useState<{ msg: string; tips: string[] } | null>(null);
   const lookup = async (query: string, exact = false) => {
     if (!query.trim()) return;
-    setBusy(true); setCands([]);
+    setBusy(true); setCands([]); setWhy(null);
     try {
       const found = await api.feasibility.lookupLand(query, exact);
       const demo = DEMO_PARCELS.find((p) => p.land.address === found.address);
@@ -66,8 +67,9 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
       toast('토지 정보를 찾았습니다.');
     } catch (e) {
       const c = (e as { candidates?: string[] }).candidates;
+      const msg = e instanceof Error ? e.message : '찾지 못했습니다.';
       if (c?.length) setCands(c);
-      else toast(e instanceof Error ? e.message : '찾지 못했습니다.', 'error');
+      else setWhy(explain(msg, query));
     }
     finally { setBusy(false); }
   };
@@ -110,6 +112,13 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-3">
             <span>예시:</span>
             {DEMO_PARCELS.map((p) => <button key={p.label} type="button" onClick={() => { setQ(p.label); void lookup(p.label); }} className="rounded-full border border-line px-2.5 py-1 hover:border-line-strong hover:text-ink">{p.label}</button>)}
+          </div>
+        )}
+        {why && (
+          <div role="alert" className="mt-3 rounded-lg border border-danger/30 bg-danger-soft/60 p-3 text-[13px]">
+            <p className="font-semibold text-danger">찾지 못했습니다: {why.msg}</p>
+            {why.tips.length > 0 && <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-ink-2">{why.tips.map((t) => <li key={t}>{t}</li>)}</ul>}
+            <p className="mt-1.5 text-[12px] text-ink-3">주소 없이도 아래 [검토 조건]에 용도지역·대지면적을 직접 넣으면 계산됩니다.</p>
           </div>
         )}
         {cands.length > 0 && (
@@ -268,6 +277,24 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
       </div>
     </div>
   );
+}
+
+/** 서버가 준 실패 이유를 사람이 알아듣는 말 + 해결 방법으로 */
+function explain(raw: string, query: string): { msg: string; tips: string[] } {
+  const detail = raw.match(/\[(.*)\]\s*$/)?.[1] ?? '';
+  const base = raw.replace(/\s*\[.*\]\s*$/, '');
+  const tips: string[] = [];
+  if (/인증키|키/.test(detail + base)) return { msg: '토지 정보 서버 연결 키에 문제가 있습니다.', tips: ['관리자에게 알려 주세요 (브이월드 인증키 확인 필요).'] };
+  if (/HTTP 5\d\d|응답 오류|잠시 뒤|시간|timeout/i.test(base + detail)) return { msg: '정부 서버(브이월드)가 잠시 응답하지 않습니다.', tips: ['1~2분 뒤 다시 눌러 보세요.'] };
+  if (/NOT_FOUND|찾지 못했습니다/.test(base + detail)) {
+    if (!/(시|군|구)\s/.test(query)) tips.push('시·구까지 함께 넣어 보세요 (예: 안산시 단원구 와동 123-4).');
+    if (/동동\s|동동$/.test(query)) tips.push("'○○동동'처럼 '동'이 두 번 들어가지 않았는지 확인해 주세요.");
+    if (/\d+-\d+/.test(query)) tips.push('지번이 맞는지 확인해 주세요 (토지 분할·합병으로 번지가 바뀌었을 수 있음).');
+    tips.push('지번 대신 도로명 주소로도 찾아 보세요 (예: ○○로 12).');
+    tips.push('새로 조성된 택지는 지번이 아직 정리되지 않았을 수 있습니다.');
+    return { msg: '브이월드에 이 주소가 없습니다.', tips };
+  }
+  return { msg: base || raw, tips };
 }
 
 const Group = ({ label, children }: { label: string; children: ReactNode }) => (
