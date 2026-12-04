@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-04T07:37:16Z",
+  "at": "2026-12-04T08:18:45Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -179,7 +179,7 @@
     {
       "check": "백업 만들기",
       "ok": true,
-      "detail": "최신 백업 638228바이트"
+      "detail": "최신 백업 636793바이트"
     },
     {
       "check": "알림 서버: 서명 키",
@@ -704,7 +704,7 @@
     {
       "check": "사업성: 시장 동향 모으기",
       "ok": true,
-      "detail": "{\"fetched\":6,\"failed\":1,\"skipped\":1,\"remaining\":5294,\"blocked\":[\"rowhouse\"],\"error\":\"rowhouse: 실거래가 조회 오류: 등록되지 않은 서비스키\"}"
+      "detail": "{\"fetched\":6,\"failed\":1,\"skipped\":1,\"remaining\":5198,\"blocked\":[\"rowhouse\"],\"error\":\"rowhouse: 실거래가 조회 오류: 등록되지 않은 서비스키\"}"
     },
     {
       "check": "사업성: 시장 동향 통계(admin 읽기)",
