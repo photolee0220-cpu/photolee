@@ -111,8 +111,15 @@ export interface ScaleInput {
   sideGap: number;
 }
 
+/** 토지 정보의 용도지역 (칸이 비어 있으면 토지이용계획 목록에서 찾는다) */
+export function zoningOfLand(land?: Partial<LandInfo> | null): string {
+  if (land?.zoning && zoneOf(land.zoning)) return zoneOf(land.zoning)!.name;
+  for (const p of land?.plans ?? []) { const z = zoneOf(p); if (z) return z.name; }
+  return land?.zoning ?? '';
+}
+
 export function defaultScale(land?: Partial<LandInfo>): ScaleInput {
-  const zoning = land?.zoning ?? '';
+  const zoning = zoningOfLand(land);
   const z = zoneOf(zoning);
   return {
     region: regionOf(land?.address ?? ''), zoning, landM2: land?.landM2 ?? 0, lossM2: 0, coverage: null, far: null,

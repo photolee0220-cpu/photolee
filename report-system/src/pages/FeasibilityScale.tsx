@@ -5,7 +5,7 @@ import { api } from '../lib/client';
 import { DEMO_PARCELS } from '../lib/demoFeasibility';
 import { fid, toPy, type FeasibilityData } from '../lib/feasibility';
 import {
-  FIRST_FLOOR_LABEL, REGION_LABEL, SOURCE_LABEL, USE_LABEL, ZONES, computeScale, defaultScale, northGapAt, zoneLimit, zoneOf,
+  FIRST_FLOOR_LABEL, REGION_LABEL, SOURCE_LABEL, USE_LABEL, ZONES, computeScale, defaultScale, northGapAt, zoneLimit, zoneOf, zoningOfLand,
   type BuildingUse, type FirstFloor, type LandInfo, type Region, type ScaleInput, type ScaleResult, type Source,
 } from '../lib/siteScale';
 import { useStore } from '../state/store';
@@ -31,6 +31,15 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
   const r = useMemo(() => computeScale(s), [s]);
   const [q, setQ] = useState(land?.address.replace(/ \(예시\)$/, '') ?? d.address);
   const [busy, setBusy] = useState(false);
+
+  // 이미 찾아 둔 땅인데 용도지역이 비어 있으면 (예전 조회) 토지이용계획에서 채운다
+  useEffect(() => {
+    if (land && !zoneOf(s.zoning)) {
+      const z = zoningOfLand(land);
+      if (zoneOf(z)) setData((x) => { if (x.site) x.site = { ...x.site, scale: { ...x.site.scale, zoning: z, sunlight: !!zoneOf(z)?.residential } }; });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [land, s.zoning]);
 
   const setS = (patch: Partial<ScaleInput>) => setData((x) => { x.site = { land: x.site?.land ?? null, scale: { ...(x.site?.scale ?? s), ...patch } }; });
 
@@ -189,7 +198,7 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
             <h3 className="mb-3 text-[15px] font-bold">설계 개요 <span className="text-[12px] font-normal text-ink-3">(개략)</span></h3>
             <dl className="grid gap-x-6 text-sm sm:grid-cols-2">
               <Row k="대지위치" v={land?.address || d.address || '-'} src={land ? (land.source === 'public' ? 'public' : 'input') : 'input'} />
-              <Row k="용도지역" v={s.zoning || '확인 필요'} src={land?.zoning && land.zoning === s.zoning ? 'public' : s.zoning ? 'input' : 'check'} />
+              <Row k="용도지역" v={s.zoning || '확인 필요'} src={land && zoningOfLand(land) === s.zoning ? 'public' : s.zoning ? 'input' : 'check'} />
               <Row k="대지면적" v={`${m2(s.landM2)} (${py(s.landM2)})`} src={land && land.landM2 === s.landM2 ? 'public' : 'input'} />
               {s.lossM2 > 0 && <Row k="사업 대지" v={`${m2(r.netLandM2)} (도로 후퇴 등 ${m2(s.lossM2)} 제외)`} src="calc" />}
               <Row k="건폐율" v={limit || s.coverage != null ? `한도 ${s.coverage ?? limit?.cov}% · 적용 ${r.appliedCov.toFixed(1)}%` : '확인 필요'} src={s.coverage != null ? 'input' : limit?.source ?? 'check'} />
@@ -344,7 +353,7 @@ function LandCard({ land }: { land: LandInfo }) {
       <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
         <Info2 k="주소" v={land.address} wide />
         <Info2 k="지목" v={land.jimok || '확인 필요'} />
-        <Info2 k="용도지역" v={land.zoning || '확인 필요'} />
+        <Info2 k="용도지역" v={zoningOfLand(land) || '확인 필요'} />
         <Info2 k="대지면적" v={`${m2(land.landM2)} · ${py(land.landM2)}`} />
         <Info2 k={`개별공시지가${land.priceYear ? ` (${land.priceYear})` : ''}`} v={land.officialPrice != null ? `${land.officialPrice.toLocaleString('ko-KR')}원/㎡` : '확인 필요'} />
         <Info2 k="공시지가 × 면적" v={total != null ? `${won(total)}천원 (${(total / 100_000).toFixed(1)}억)` : '-'} />

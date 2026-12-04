@@ -1121,7 +1121,9 @@ async function land(body: Record<string, unknown>, authHeader: string): Promise<
     const uses = await get(lu.toString()).catch(() => null);
     const plans = [...new Set(((uses?.landUses?.field ?? []) as Record<string, any>[]).map((f) => String(f.prposAreaDstrcCodeNm ?? '').trim()).filter(Boolean))];
 
-    const zoning = String(latest.prposArea1Nm ?? plans.find((p) => /지역$/.test(p)) ?? '');
+    // 토지특성의 용도지역 칸이 비어 오는 곳이 있다 (신설 구 등) → 토지이용계획 목록에서 '○○지역'을 쓴다
+    const ZONE_RE = /(전용주거|일반주거|준주거|중심상업|일반상업|근린상업|유통상업|전용공업|일반공업|준공업|보전녹지|생산녹지|자연녹지|보전관리|생산관리|계획관리|농림|자연환경보전)지역/;
+    const zoning = String(latest.prposArea1Nm || latest.prposArea1 || plans.find((p) => ZONE_RE.test(p))?.match(new RegExp(`제?[1-3]?종?${ZONE_RE.source}`))?.[0] || '');
     const parcelAddr = String(item.address?.parcel ?? address);
     const dongM = parcelAddr.match(/(\S+(?:동|가|리|읍|면))(?:\d+가)?\s+(?:산\s*)?\d/);
     const dong = dongM ? dongM[1] : '';
@@ -1133,7 +1135,7 @@ async function land(body: Record<string, unknown>, authHeader: string): Promise<
       landM2: Number(latest.lndpclAr ?? 0) || 0,
       officialPrice: latest.pblntfPclnd != null ? Number(latest.pblntfPclnd) : null,
       priceYear: latest.stdrYear != null ? String(latest.stdrYear) : null,
-      roadSide: latest.roadSideCodeNm ?? null, shape: latest.tpgrphFrmCodeNm ?? null,
+      roadSide: latest.roadSideCodeNm || null, shape: latest.tpgrphFrmCodeNm || null,
       plans: plans.filter((p) => p !== zoning).slice(0, 20), source: 'public', fetchedAt: new Date().toISOString(),
     } });
   } catch (e) {
