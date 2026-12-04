@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ApiError } from './api';
 import type { FeasibilityApi, FeasibilityProject, FeasibilitySettings } from './feasibility';
+import type { LandInfo } from './siteScale';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -42,5 +43,16 @@ export function createSupabaseFeasibility(sb: SupabaseClient): FeasibilityApi {
       return toProject(r as Row);
     },
     async remove(id) { check(await sb.from('feasibility_projects').delete().eq('id', id)); },
+    // 토지 정보: 서버가 공공데이터(브이월드)에 물어본다 (키는 서버 비밀값)
+    async lookupLand(query) {
+      const { data, error } = await sb.functions.invoke('weekly-summary', { body: { mode: 'land', query } });
+      if (error) {
+        let msg = '토지 정보를 찾지 못했습니다.';
+        try { const b = await (error as { context?: Response }).context?.json(); if (b?.error) msg = b.error; } catch { /* 기본 문구 */ }
+        throw new ApiError(msg);
+      }
+      if (data?.error) throw new ApiError(data.error);
+      return data.land as LandInfo;
+    },
   };
 }

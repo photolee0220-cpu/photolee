@@ -2,6 +2,7 @@
 // mode: 'site' 이면 현장 하나의 여러 달 기록을 요약한다 (대표·관리자)
 // mode: 'ask' 이면 대표님 질문에 보고 원문(화면에서 골라 보낸 것)만 근거로 답한다 (저장하지 않음)
 // mode: 'safety' 이면 현장 보고에서 찾은 위험 작업으로 대표님 안전 당부 초안을 쓴다 (대표)
+// mode: 'land' 이면 사업성 검토용 토지 정보(브이월드 공공데이터)를 찾는다 (AI 없음, 지정한 사람만)
 // mode: 'ocr' 이면 글자가 없는 현장 자료(스캔 PDF·사진)를 읽어 글자를 저장한다 (올린 사람·대표·관리자)
 // 배포: supabase functions deploy weekly-summary
 // 비밀값: supabase secrets set ANTHROPIC_API_KEY=...
@@ -1005,6 +1006,67 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
+/* ───────────── 사업성 검토: 주소 → 토지 정보 (브이월드 공공데이터) ───────────── */
+// 볼 수 있는 사람(대표님·관리자·지정한 사람)만. 키는 서버 비밀값 VWORLD_API_KEY (브이월드 오픈API 인증키)
+async function land(body: Record<string, unknown>, authHeader: string): Promise<Response> {
+  const caller = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: authHeader } } });
+  const { data: auth } = await caller.auth.getUser();
+  if (!auth.user) return json({ error: '로그인이 필요합니다.' }, 401);
+  const { data: allowed } = await caller.rpc('can_feasibility');
+  if (allowed !== true) return json({ error: '사업성 검토는 지정된 사람만 쓸 수 있습니다.' }, 403);
+  const key = Deno.env.get('VWORLD_API_KEY');
+  if (!key) return json({ error: '토지 정보 조회 키(브이월드)가 아직 설정되지 않았습니다. 관리자에게 알려 주세요.' }, 503);
+  const domain = Deno.env.get('VWORLD_DOMAIN') ?? 'photolee0220-cpu.github.io';
+  const query = String(body.query ?? '').trim().slice(0, 120);
+  if (query.length < 4) return json({ error: '주소를 입력해 주세요. (예: ○○구 ○○동 123-4)' }, 400);
+
+  const get = async (url: string) => {
+    const res = await fetch(url, { signal: AbortSignal.timeout(12_000) });
+    if (!res.ok) throw new Error(`공공데이터 응답 오류 (${res.status})`);
+    return await res.json() as Record<string, any>;
+  };
+  try {
+    // 1) 주소 → 필지 고유번호(PNU): 지번으로 먼저, 없으면 도로명으로
+    let item: Record<string, any> | null = null;
+    for (const category of ['parcel', 'road']) {
+      const u = new URL('https://api.vworld.kr/req/search');
+      Object.entries({ service: 'search', request: 'search', version: '2.0', size: '1', page: '1', query, type: 'address', category, format: 'json', errorformat: 'json', key, domain }).forEach(([k, v]) => u.searchParams.set(k, v));
+      const r = await get(u.toString());
+      const first = r?.response?.result?.items?.[0];
+      if (first) { item = first; break; }
+    }
+    if (!item) return json({ error: '주소를 찾지 못했습니다. 지번(○○동 123-4)이나 도로명으로 다시 입력해 주세요.' }, 404);
+    const pnu = String(item.id ?? '');
+    const address = String(item.address?.parcel ?? item.address?.road ?? query);
+    if (!/^\d{19}$/.test(pnu)) return json({ error: '필지 번호를 찾지 못했습니다. 지번 주소로 다시 입력해 주세요.' }, 404);
+
+    // 2) 토지특성: 면적·지목·용도지역·공시지가 (가장 최근 연도)
+    const cu = new URL('https://api.vworld.kr/ned/data/getLandCharacteristics');
+    Object.entries({ key, domain, pnu, format: 'json', numOfRows: '20', pageNo: '1' }).forEach(([k, v]) => cu.searchParams.set(k, v));
+    const ch = await get(cu.toString());
+    const rows = (ch?.landCharacteristicss?.field ?? []) as Record<string, any>[];
+    const latest = rows.sort((a, b) => String(b.stdrYear ?? '').localeCompare(String(a.stdrYear ?? '')))[0] ?? {};
+
+    // 3) 토지이용계획: 지구단위계획구역·정비구역 등
+    const lu = new URL('https://api.vworld.kr/ned/data/getLandUseAttr');
+    Object.entries({ key, domain, pnu, format: 'json', numOfRows: '100', pageNo: '1' }).forEach(([k, v]) => lu.searchParams.set(k, v));
+    const uses = await get(lu.toString()).catch(() => null);
+    const plans = [...new Set(((uses?.landUses?.field ?? []) as Record<string, any>[]).map((f) => String(f.prposAreaDstrcCodeNm ?? '').trim()).filter(Boolean))];
+
+    const zoning = String(latest.prposArea1Nm ?? plans.find((p) => /지역$/.test(p)) ?? '');
+    return json({ land: {
+      address, pnu, jimok: String(latest.lndcgrCodeNm ?? ''), zoning,
+      landM2: Number(latest.lndpclAr ?? 0) || 0,
+      officialPrice: latest.pblntfPclnd != null ? Number(latest.pblntfPclnd) : null,
+      priceYear: latest.stdrYear != null ? String(latest.stdrYear) : null,
+      roadSide: latest.roadSideCodeNm ?? null, shape: latest.tpgrphFrmCodeNm ?? null,
+      plans: plans.filter((p) => p !== zoning).slice(0, 20), source: 'public', fetchedAt: new Date().toISOString(),
+    } });
+  } catch (e) {
+    return json({ error: `토지 정보를 가져오지 못했습니다. 잠시 뒤 다시 해 주세요. (${e instanceof Error ? e.message : '알 수 없는 오류'})` }, 502);
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
 
@@ -1018,6 +1080,8 @@ Deno.serve(async (req) => {
   if (body.mode === 'issues-scan' || body.mode === 'issues-step') return issues(service, body, req.headers.get('Authorization') ?? '');
   // 관리자 AI 비서: 찐관리자(admin 계정)만
   if (body.mode === 'assistant') return assistant(service, body, req.headers.get('Authorization') ?? '');
+  // 사업성 검토 토지 정보: 볼 수 있는 사람만 (AI 없음)
+  if (body.mode === 'land') return land(body, req.headers.get('Authorization') ?? '');
   const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
     global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
   });

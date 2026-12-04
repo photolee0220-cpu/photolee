@@ -1,4 +1,5 @@
 import { triggerDownload } from './fileTypes';
+import { computeScale, SOURCE_LABEL, USE_LABEL } from './siteScale';
 import { COST_BASIS, PROJECT_STATUS, REVENUE_MODE, calc, maxLandFor, rowRevenue, sensitivity, toPy, type FeasibilityProject, type FeasibilitySettings } from './feasibility';
 
 /** 사업성 검토 내보내기: 엑셀 수지표 · 인쇄용 1장 요약 (금액 단위 천원) */
@@ -86,6 +87,25 @@ export async function exportFeasibilityExcel(p: FeasibilityProject, s: Feasibili
   add(['공사비 ↓ / 토지비 →', ...STEPS.map((x) => `토지비 ${stepLabel(x)}`)], { bold: true, fill: sub });
   sensitivity(d, STEPS).forEach((row, i) => add([`공사비 ${stepLabel(STEPS[i])}`, ...row.map(pct)]));
 
+  if (d.site) {
+    const sc = computeScale(d.site.scale);
+    const w2 = wb.addWorksheet('규모검토', { pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+    w2.columns = [{ width: 16 }, { width: 30 }, { width: 14 }, { width: 14 }, { width: 10 }, { width: 50 }];
+    const t2 = w2.addRow([`규모 검토 (개략) — ${d.site.land?.address ?? d.address}`]);
+    t2.font = { name: '맑은 고딕', size: 14, bold: true };
+    w2.addRow([`용도지역 ${d.site.scale.zoning} · 대지 ${d.site.scale.landM2}㎡ · ${USE_LABEL[d.site.scale.use]} · 사전 검토용 개략 계산 (인허가·실시설계는 건축사 검토 필요)`]).font = { name: '맑은 고딕', size: 9, color: { argb: 'FF6B7380' } };
+    w2.addRow([]);
+    const hr = w2.addRow(['층', '용도', '면적(㎡)', '면적(평)', '세대', '비고']);
+    hr.font = { name: '맑은 고딕', size: 10, bold: true };
+    [...sc.floors].reverse().forEach((f) => w2.addRow([f.label, f.use, Math.round(f.areaM2 * 10) / 10, Math.round(toPy(f.areaM2) * 10) / 10, f.units || '', `${f.counted ? '' : '용적률 제외'}${f.northGap != null ? ` 정북 띄움 ${f.northGap.toFixed(1)}m` : ''}`.trim()]));
+    const tot = w2.addRow(['합계', `지상 ${sc.floorsAbove}층 / 지하 ${d.site.scale.basements}층`, Math.round(sc.totalM2 * 10) / 10, Math.round(toPy(sc.totalM2) * 10) / 10, sc.units, `용적률 ${sc.appliedFar.toFixed(1)}% · 건폐율 ${sc.appliedCov.toFixed(1)}%`]);
+    tot.font = { name: '맑은 고딕', size: 10, bold: true };
+    w2.addRow([]);
+    w2.addRow(['법규 검토', '값', '', '', '출처', '근거']).font = { name: '맑은 고딕', size: 10, bold: true };
+    sc.checks.forEach((c) => w2.addRow([c.item, c.value, '', '', SOURCE_LABEL[c.source], c.rule]));
+    (d.site.land?.plans ?? []).forEach((pl) => w2.addRow(['토지이용계획', pl, '', '', SOURCE_LABEL.check, '결정 내용 확인 필요']));
+  }
+
   const buf = await wb.xlsx.writeBuffer();
   const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   triggerDownload(url, `사업수지_${p.name.replace(/[\\/:*?"<>|]/g, '_')}.xlsx`);
@@ -119,6 +139,7 @@ export function feasibilitySummaryHtml(p: FeasibilityProject, s: FeasibilitySett
     <table><tr><th>대지</th><td>${d.landM2.toLocaleString()}㎡ (${r.landPy.toFixed(1)}평)</td><th>연면적</th><td>${r.gfaM2.toLocaleString()}㎡ (${r.gfaPy.toFixed(1)}평)</td></tr>
     <tr><th>건폐율/용적률</th><td>${d.coverage}% / ${d.far}%</td><th>규모</th><td>${esc(d.scale)}</td></tr>
     <tr><th>세대수</th><td>${r.units}세대</td><th>사업기간</th><td>${d.months}개월</td></tr></table>
+    ${d.site ? (() => { const sc = computeScale(d.site.scale); return `<h2>규모 검토 (개략)</h2><p>${esc(d.site.scale.zoning)} · 지하 ${d.site.scale.basements}층 / 지상 ${sc.floorsAbove}층 · 연면적 ${Math.round(sc.totalM2).toLocaleString()}㎡ · ${esc(USE_LABEL[d.site.scale.use])} ${sc.units}세대 · 용적률 ${sc.appliedFar.toFixed(1)}% · 주차 필요 ${sc.parkingNeed}대${d.site.land?.officialPrice ? ` · 공시지가 ${d.site.land.officialPrice.toLocaleString()}원/㎡` : ''}</p>${(d.site.land?.plans ?? []).length ? `<p class="mut">토지이용계획: ${esc(d.site.land!.plans.join(' · '))} (확인 필요)</p>` : ''}`; })() : ''}
     <h2>지출 구성</h2>
     <table><tr><th>구분</th><th class="num">금액</th><th class="num">비율</th></tr>
     ${r.groups.map((g) => `<tr><td>${esc(g.name)}</td><td class="num">${won(g.total)}</td><td class="num">${r.cost ? ((g.total / r.cost) * 100).toFixed(1) : '0'}%</td></tr>`).join('')}

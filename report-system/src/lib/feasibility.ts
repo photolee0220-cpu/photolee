@@ -1,4 +1,5 @@
 import type { Member } from './types';
+import type { LandInfo, ScaleInput } from './siteScale';
 
 /**
  * 사업성 검토 (시행): 매출 · 지출 · 손익 개략
@@ -88,6 +89,8 @@ export interface FeasibilityData {
   revenueOverride: number | null;
   /* 지출 */
   groups: CostGroup[];
+  /** 2단계: 주소로 찾은 토지 정보와 규모 검토 입력 (없으면 아직 안 함) */
+  site?: { land: LandInfo | null; scale: ScaleInput } | null;
 }
 
 export type ProjectStatus = 'review' | 'go' | 'hold' | 'drop';
@@ -128,6 +131,8 @@ export interface FeasibilityApi {
   list(): Promise<FeasibilityProject[]>;
   save(p: FeasibilityProject): Promise<FeasibilityProject>;
   remove(id: string): Promise<void>;
+  /** 주소(지번·도로명)로 토지 정보 찾기: 용도지역·면적·공시지가·토지이용계획 */
+  lookupLand(query: string): Promise<LandInfo>;
 }
 
 export const canFeasibility = (me: Member | null | undefined, s: FeasibilitySettings | null) => !!me && (me.isCeo || me.isAdmin || !!s?.memberIds.includes(me.id));

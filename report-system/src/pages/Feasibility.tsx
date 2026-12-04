@@ -11,6 +11,8 @@ import {
 import { exportFeasibilityExcel, feasibilitySummaryHtml, judge } from '../lib/feasibilityExport';
 import { settingsChanged, useAppSettings } from '../lib/settings';
 import { useStore } from '../state/store';
+import { dateLabel, eok, Kpi, NumInput, pct, smallInput, STEPS, stepLabel, TONE_TEXT, won } from './feasibilityUi';
+import { ScaleTab } from './FeasibilityScale';
 
 /**
  * 사업성 검토 (시행부서): 사업지별 매출 · 지출 · 손익 개략
@@ -18,15 +20,8 @@ import { useStore } from '../state/store';
  *  · 금액 단위 천원. 1억 = 100,000
  */
 
-const won = (v: number) => Math.round(v).toLocaleString('ko-KR');
-const eok = (v: number) => `${(v / 100_000).toLocaleString('ko-KR', { maximumFractionDigits: 1 })}억`;
-const pct = (v: number | null) => (v == null ? '-' : `${(v * 100).toFixed(2)}%`);
-const STEPS = [-0.1, -0.05, 0, 0.05, 0.1];
-const stepLabel = (s: number) => (s === 0 ? '현재' : `${s > 0 ? '+' : ''}${Math.round(s * 100)}%`);
-const dateLabel = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-const TONE_TEXT = { ok: 'text-ok', warn: 'text-warn', danger: 'text-danger', neutral: 'text-ink-3' } as const;
 
-type Tab = 'overview' | 'revenue' | 'cost' | 'result' | 'history';
+type Tab = 'scale' | 'overview' | 'revenue' | 'cost' | 'result' | 'history';
 
 export function FeasibilityPage() {
   const { me, toast } = useStore();
@@ -125,25 +120,7 @@ function Mini({ label, v }: { label: string; v: number }) {
 
 /* ───────────── 숫자 칸 ───────────── */
 
-function NumInput({ value, onChange, className, placeholder, suffix }: { value: number | null | undefined; onChange(v: number): void; className?: string; placeholder?: string; suffix?: string }) {
-  const [text, setText] = useState<string | null>(null);
-  const shown = text ?? (value == null || value === 0 ? (value === 0 && !placeholder ? '0' : '') : value.toLocaleString('ko-KR', { maximumFractionDigits: 4 }));
-  return (
-    <div className={cx('relative', className)}>
-      <input
-        inputMode="decimal" value={shown} placeholder={placeholder}
-        onFocus={() => setText(value ? String(value) : '')}
-        onBlur={() => setText(null)}
-        onChange={(e) => { const t = e.target.value.replace(/[^0-9.\-]/g, ''); setText(t); const n = Number(t); onChange(Number.isFinite(n) ? n : 0); }}
-        style={suffix ? { paddingRight: 14 + suffix.length * 11 } : undefined}
-        className="h-9 w-full rounded-lg border border-line bg-surface px-2.5 text-right text-sm tabular-nums text-ink transition-colors hover:border-line-strong focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/10"
-      />
-      {suffix && <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-ink-3">{suffix}</span>}
-    </div>
-  );
-}
 
-const smallInput = 'h-9 w-full rounded-lg border border-line bg-surface px-2.5 text-sm text-ink placeholder:text-ink-3 hover:border-line-strong focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/10';
 
 /* ───────────── 편집 화면 ───────────── */
 
@@ -152,7 +129,7 @@ function Editor({ initial, settings, onClose, onSaved, onDeleted }: {
 }) {
   const { me, snap, toast } = useStore();
   const [p, setP] = useState<FeasibilityProject>(initial);
-  const [tab, setTab] = useState<Tab>(initial.id ? 'result' : 'overview');
+  const [tab, setTab] = useState<Tab>(initial.id ? 'result' : 'scale');
   const [dirty, setDirty] = useState(!initial.id);
   const [busy, setBusy] = useState(false);
   const [snapOpen, setSnapOpen] = useState(false);
@@ -220,11 +197,12 @@ function Editor({ initial, settings, onClose, onSaved, onDeleted }: {
 
       <div className="mb-4 overflow-x-auto scrollbar-thin">
         <Segmented<Tab> value={tab} onChange={setTab} options={[
-          { id: 'overview', label: '개요' }, { id: 'revenue', label: '매출' }, { id: 'cost', label: '지출' },
+          { id: 'scale', label: '규모 검토' }, { id: 'overview', label: '개요' }, { id: 'revenue', label: '매출' }, { id: 'cost', label: '지출' },
           { id: 'result', label: '결과·판단' }, { id: 'history', label: `기록 ${p.versions.length}` },
         ]} />
       </div>
 
+      {tab === 'scale' && <ScaleTab d={p.data} setData={setData} onApplied={() => setTab('revenue')} />}
       {tab === 'overview' && <OverviewTab p={p} r={r} setData={setData} setMeta={setMeta} />}
       {tab === 'revenue' && <RevenueTab d={p.data} r={r} setData={setData} />}
       {tab === 'cost' && <CostTab d={p.data} r={r} setData={setData} settings={settings} />}
@@ -241,15 +219,6 @@ function Editor({ initial, settings, onClose, onSaved, onDeleted }: {
   );
 }
 
-function Kpi({ label, v, sub, tone }: { label: string; v: string; sub?: string; tone?: keyof typeof TONE_TEXT }) {
-  return (
-    <div className="min-w-0 rounded-xl bg-sunken px-3 py-2">
-      <div className="text-[12px] text-ink-3">{label}</div>
-      <div className={cx('truncate text-[18px] font-bold tabular-nums', tone && TONE_TEXT[tone])}>{v}</div>
-      {sub && <div className={cx('text-[12px]', tone ? cx('font-semibold', TONE_TEXT[tone]) : 'text-ink-3')}>{sub}</div>}
-    </div>
-  );
-}
 
 /* ───────────── 개요 ───────────── */
 
@@ -580,6 +549,7 @@ function SettingsModal({ s, onClose, onSaved }: { s: FeasibilitySettings; onClos
   const [low, setLow] = useState(s.low);
   const [ids, setIds] = useState<string[]>(s.memberIds);
   const [resetTemplate, setResetTemplate] = useState(false);
+  const [find, setFind] = useState('');
   const [busy, setBusy] = useState(false);
   const people = useMemo(() => (snap?.members ?? []).filter((m) => m.active && !m.isCeo && !m.isAdmin).sort(memberOrder(snap?.departments ?? [])), [snap]);
   const dept = (id: string | null) => snap?.departments.find((d) => d.id === id)?.name ?? '';
@@ -613,9 +583,13 @@ function SettingsModal({ s, onClose, onSaved }: { s: FeasibilitySettings; onClos
         <div>
           <p className="mb-1 text-[13px] font-semibold text-ink-2">볼 수 있는 사람</p>
           <p className="mb-2 text-[12.5px] text-ink-3">대표님·관리자는 늘 볼 수 있습니다. 토지가·수지 같은 민감한 숫자라 다른 직원에게는 메뉴도 보이지 않습니다.</p>
-          {me.isAdmin ? (
+          {me.isAdmin ? (<>
+            <div className="mb-2 flex items-center gap-2">
+              <Input value={find} onChange={(e) => setFind(e.target.value)} placeholder="이름·부서로 찾기" className="!h-9" />
+              <span className="shrink-0 text-[12.5px] font-semibold text-ink-2">지정 {ids.filter((id) => people.some((m) => m.id === id)).length}명</span>
+            </div>
             <div className="max-h-[260px] overflow-y-auto rounded-lg border border-line scrollbar-thin">
-              {people.map((m) => (
+              {people.filter((m) => !find.trim() || `${m.name} ${m.title} ${dept(m.departmentId)}`.includes(find.trim())).sort((a, b) => Number(s.memberIds.includes(b.id)) - Number(s.memberIds.includes(a.id))).map((m) => (
                 <label key={m.id} className="flex cursor-pointer items-center gap-2.5 border-b border-line px-3 py-2 text-sm last:border-b-0 hover:bg-sunken">
                   <input type="checkbox" checked={ids.includes(m.id)} onChange={(e) => setIds((cur) => (e.target.checked ? [...cur, m.id] : cur.filter((x) => x !== m.id)))} />
                   <span className="font-semibold">{m.name}</span>
@@ -623,7 +597,8 @@ function SettingsModal({ s, onClose, onSaved }: { s: FeasibilitySettings; onClos
                 </label>
               ))}
             </div>
-          ) : (
+            <p className="mt-1.5 text-[12px] text-ink-3">퇴사·비활성으로 바뀐 직원은 자동으로 못 보게 됩니다. 담당자가 바뀌면 여기서 체크만 바꾸면 됩니다.</p>
+          </>) : (
             <p className="text-sm">{ids.map((id) => snap?.members.find((m) => m.id === id)?.name).filter(Boolean).join(', ') || '지정한 사람 없음'} <span className="text-[12px] text-ink-3">(관리자가 바꿀 수 있습니다)</span></p>
           )}
         </div>

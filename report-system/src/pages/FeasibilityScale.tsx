@@ -1,0 +1,351 @@
+import { AlertTriangle, ArrowRightLeft, Check as CheckIcon, Info, MapPin, Search } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Badge, Button, Card, cx, Field, Segmented, Select, Spinner, Toggle } from '../components/ui';
+import { api } from '../lib/client';
+import { DEMO_PARCELS } from '../lib/demoFeasibility';
+import { fid, toPy, type FeasibilityData } from '../lib/feasibility';
+import {
+  FIRST_FLOOR_LABEL, REGION_LABEL, SOURCE_LABEL, USE_LABEL, ZONES, computeScale, defaultScale, northGapAt, zoneLimit, zoneOf,
+  type BuildingUse, type FirstFloor, type LandInfo, type Region, type ScaleInput, type ScaleResult, type Source,
+} from '../lib/siteScale';
+import { useStore } from '../state/store';
+import { Kpi, NumInput, smallInput, won } from './feasibilityUi';
+
+/**
+ * 규모 검토 (2단계): 주소 → 토지 정보 → 지을 수 있는 규모(개략) → 수지표에 반영
+ *  · 모든 값에 출처를 붙이고, 모르는 값은 '확인 필요'로 남긴다
+ */
+
+const m2 = (v: number) => `${v.toLocaleString('ko-KR', { maximumFractionDigits: 1 })}㎡`;
+const py = (v: number) => `${toPy(v).toLocaleString('ko-KR', { maximumFractionDigits: 1 })}평`;
+const SRC_TONE: Record<Source, 'neutral' | 'brand' | 'ok' | 'warn' | 'note'> = {
+  public: 'brand', ordinance: 'ok', law: 'ok', assume: 'note', input: 'neutral', calc: 'neutral', check: 'warn',
+};
+const Src = ({ s }: { s: Source }) => <Badge tone={SRC_TONE[s]} className="shrink-0 !text-[11px]">{SOURCE_LABEL[s]}</Badge>;
+
+export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setData(f: (d: FeasibilityData) => void): void; onApplied(): void }) {
+  const { toast } = useStore();
+  const land = d.site?.land ?? null;
+  const s = d.site?.scale ?? defaultScale({ address: d.address, zoning: d.zoning, landM2: d.landM2 });
+  const r = useMemo(() => computeScale(s), [s]);
+  const [q, setQ] = useState(land?.address.replace(/ \(예시\)$/, '') ?? d.address);
+  const [busy, setBusy] = useState(false);
+
+  const setS = (patch: Partial<ScaleInput>) => setData((x) => { x.site = { land: x.site?.land ?? null, scale: { ...(x.site?.scale ?? s), ...patch } }; });
+
+  const lookup = async (query: string) => {
+    if (!query.trim()) return;
+    setBusy(true);
+    try {
+      const found = await api.feasibility.lookupLand(query);
+      const demo = DEMO_PARCELS.find((p) => p.land.address === found.address);
+      setData((x) => {
+        const prev = x.site?.scale;
+        x.site = {
+          land: found,
+          scale: {
+            ...defaultScale(found),
+            // 이미 고친 설계 조건은 그대로 두고, 땅에서 나온 값만 바꾼다
+            ...(prev ? { use: prev.use, firstFloor: prev.firstFloor, firstHeight: prev.firstHeight, floorHeight: prev.floorHeight, unitM2: prev.unitM2, efficiency: prev.efficiency, basements: prev.basements, basementRatio: prev.basementRatio, parkingPerUnit: prev.parkingPerUnit, retailPerCar: prev.retailPerCar } : {}),
+            ...(demo ? { widthEW: demo.dims[0], depthNS: demo.dims[1] } : {}),
+          },
+        };
+      });
+      setQ(found.address.replace(/ \(예시\)$/, ''));
+      toast('토지 정보를 찾았습니다.');
+    } catch (e) { toast(e instanceof Error ? e.message : '찾지 못했습니다.', 'error'); }
+    finally { setBusy(false); }
+  };
+
+  const apply = () => {
+    const hasRows = d.rows.some((x) => x.count > 0);
+    const replaceRows = !hasRows || confirm(`매출 표의 타입·세대수도 규모 검토 결과(${r.units}세대)로 바꿀까요?\n[취소]를 누르면 개요(면적·층수·주차)만 바꿉니다.`);
+    setData((x) => {
+      const r1 = (v: number) => Math.round(v * 10) / 10;
+      if (land) x.address = land.address;
+      x.zoning = s.zoning; x.landM2 = s.landM2; x.donationM2 = s.lossM2;
+      x.coverage = r1(r.appliedCov); x.far = r1(r.appliedFar); x.buildingM2 = r1(r.buildingM2);
+      x.aboveM2 = r1(r.aboveM2); x.belowM2 = r1(r.belowM2);
+      x.scale = `지하${s.basements} / 지상${r.floorsAbove}`; x.parking = r.parkingNeed;
+      if (replaceRows) {
+        const first = x.rows[0];
+        x.rows = [{ id: fid('rv'), kind: USE_LABEL[s.use], type: `${s.unitM2}㎡`, exclusiveM2: s.unitM2, supplyM2: r1(s.unitM2 / ((s.efficiency || 100) / 100)), count: r.units, priceMode: first?.priceMode ?? (x.mode === 'sale' ? 'pyeong' : 'unit'), price: first?.price ?? 0 }];
+        if (r.retailM2 > 0) x.rows.push({ id: fid('rv'), kind: '근린생활시설', type: '1층', exclusiveM2: r1(r.retailM2 * 0.8), supplyM2: r1(r.retailM2), count: 1, priceMode: 'pyeong', price: 0 });
+      }
+    });
+    toast(replaceRows ? '개요와 매출 표에 반영했습니다. 단가를 확인해 주세요.' : '개요(면적·층수·주차)에 반영했습니다.');
+    onApplied();
+  };
+
+  const limit = zoneLimit(s.zoning, s.region);
+  const zone = zoneOf(s.zoning);
+
+  return (
+    <div className="grid gap-4">
+      {/* 주소로 찾기 */}
+      <Card className="p-4 sm:p-5">
+        <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); void lookup(q); }}>
+          <div className="relative flex-1">
+            <MapPin size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="지번 또는 도로명 주소 (예: ○○구 ○○동 123-4)" className={cx(smallInput, '!h-11 pl-9 text-[15px]')} />
+          </div>
+          <Button tone="primary" type="submit" disabled={busy} className="!h-11">{busy ? <Spinner className="border-white/40 border-t-white" /> : <Search size={16} />}토지 정보 찾기</Button>
+        </form>
+        {api.mode === 'demo' && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-3">
+            <span>예시:</span>
+            {DEMO_PARCELS.map((p) => <button key={p.label} type="button" onClick={() => { setQ(p.label); void lookup(p.label); }} className="rounded-full border border-line px-2.5 py-1 hover:border-line-strong hover:text-ink">{p.label}</button>)}
+          </div>
+        )}
+        <p className="mt-2 text-[12px] text-ink-3">용도지역·대지면적·공시지가·토지이용계획을 공공데이터(브이월드)에서 가져옵니다. 주소 없이 아래 조건만 직접 넣어도 됩니다.</p>
+      </Card>
+
+      {land && <LandCard land={land} />}
+
+      <div className="grid gap-4 lg:grid-cols-[380px_1fr] [&>*]:min-w-0">
+        {/* 조건 */}
+        <Card className="p-4 sm:p-5">
+          <h3 className="mb-3 text-[15px] font-bold">검토 조건</h3>
+          <div className="grid gap-3">
+            <Group label="지역 기준">
+              <Segmented<Region> value={s.region} onChange={(v) => setS({ region: v })} options={(['seoul', 'gyeonggi', 'other'] as Region[]).map((id) => ({ id, label: REGION_LABEL[id] }))} />
+            </Group>
+            <Field label="용도지역">
+              <Select value={zone?.name ?? ''} onChange={(e) => setS({ zoning: e.target.value, sunlight: !!zoneOf(e.target.value)?.residential })} className="!h-9">
+                <option value="">선택</option>
+                {ZONES.map((z) => <option key={z.name} value={z.name}>{z.name}</option>)}
+              </Select>
+            </Field>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="대지면적"><NumInput value={s.landM2} onChange={(v) => setS({ landM2: v })} suffix="㎡" /></Field>
+              <Field label="도로 후퇴·기부채납"><NumInput value={s.lossM2} onChange={(v) => setS({ lossM2: v })} suffix="㎡" /></Field>
+              <Field label={`건폐율${limit ? ` (기준 ${limit.cov}%)` : ''}`} hint="비우면 기준값"><NumInput value={s.coverage} placeholder={limit ? String(limit.cov) : ''} onChange={(v) => setS({ coverage: v })} onEmpty={() => setS({ coverage: null })} suffix="%" /></Field>
+              <Field label={`용적률${limit ? ` (기준 ${limit.far}%)` : ''}`} hint="지구단위계획 완화 등"><NumInput value={s.far} placeholder={limit ? String(limit.far) : ''} onChange={(v) => setS({ far: v })} onEmpty={() => setS({ far: null })} suffix="%" /></Field>
+            </div>
+            <div className="border-t border-line pt-3" />
+            <Field label="건물 용도">
+              <Select value={s.use} onChange={(e) => setS({ use: e.target.value as BuildingUse })} className="!h-9">
+                {(Object.keys(USE_LABEL) as BuildingUse[]).map((k) => <option key={k} value={k}>{USE_LABEL[k]}</option>)}
+              </Select>
+            </Field>
+            <Group label="1층">
+              <Segmented<FirstFloor> value={s.firstFloor} onChange={(v) => setS({ firstFloor: v })} options={(Object.keys(FIRST_FLOOR_LABEL) as FirstFloor[]).map((id) => ({ id, label: FIRST_FLOOR_LABEL[id] }))} />
+            </Group>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="1층 층고"><NumInput value={s.firstHeight} onChange={(v) => setS({ firstHeight: v })} suffix="m" /></Field>
+              <Field label="기준층 층고"><NumInput value={s.floorHeight} onChange={(v) => setS({ floorHeight: v })} suffix="m" /></Field>
+              <Field label="세대 평균 전용"><NumInput value={s.unitM2} onChange={(v) => setS({ unitM2: v })} suffix="㎡" /></Field>
+              <Field label="전용률"><NumInput value={s.efficiency} onChange={(v) => setS({ efficiency: v })} suffix="%" /></Field>
+              <Field label="지하 층수"><NumInput value={s.basements} onChange={(v) => setS({ basements: Math.min(6, Math.round(v)) })} suffix="층" /></Field>
+              <Field label="지하 한 층 (대지 대비)"><NumInput value={s.basementRatio} onChange={(v) => setS({ basementRatio: v })} suffix="%" /></Field>
+              <Field label="세대당 주차"><NumInput value={s.parkingPerUnit} onChange={(v) => setS({ parkingPerUnit: v })} suffix="대" /></Field>
+              <Field label="근생 주차 (㎡당 1대)"><NumInput value={s.retailPerCar} onChange={(v) => setS({ retailPerCar: v })} suffix="㎡" /></Field>
+            </div>
+            <div className="border-t border-line pt-3" />
+            <Toggle checked={s.sunlight} onChange={(v) => setS({ sunlight: v })} label="정북 일조 사선 반영 (주거지역)" disabled={!zone?.residential} />
+            {s.sunlight && zone?.residential && (
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="대지 동서 폭"><NumInput value={s.widthEW} onChange={(v) => setS({ widthEW: v })} suffix="m" /></Field>
+                <Field label="대지 남북 깊이"><NumInput value={s.depthNS} onChange={(v) => setS({ depthNS: v })} suffix="m" /></Field>
+                <Field label="남쪽(도로) 띄움"><NumInput value={s.southGap} onChange={(v) => setS({ southGap: v })} suffix="m" /></Field>
+                <Field label="동서 띄움 합계"><NumInput value={s.sideGap} onChange={(v) => setS({ sideGap: v })} suffix="m" /></Field>
+              </div>
+            )}
+            <p className="text-[12px] leading-relaxed text-ink-3">대지는 북쪽이 이웃 땅에 붙은 직사각형으로 보고 계산합니다. 모양이 다르면 건축사 검토가 필요합니다.</p>
+          </div>
+        </Card>
+
+        {/* 결과 */}
+        <div className="grid content-start gap-4 [&>*]:min-w-0">
+          <Card className="p-4 sm:p-5">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Kpi label="규모" v={`지상 ${r.floorsAbove}층`} sub={s.basements ? `지하 ${s.basements}층 · 높이 ${r.height.toFixed(1)}m` : `높이 ${r.height.toFixed(1)}m`} />
+              <Kpi label="연면적" v={m2(r.totalM2)} sub={py(r.totalM2)} />
+              <Kpi label="세대수" v={`${r.units}세대`} sub={r.retailM2 ? `근생 ${m2(r.retailM2)}` : USE_LABEL[s.use]} />
+              <Kpi label="주차 (필요/개략 배치)" v={`${r.parkingNeed} / ${r.parkingSupply}대`} sub={r.parkingSupply >= r.parkingNeed ? '배치 가능' : '자리 부족 — 지하 추가 검토'} tone={r.parkingSupply >= r.parkingNeed ? 'ok' : 'danger'} />
+            </div>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[12.5px] text-ink-3">용적률 {r.appliedFar.toFixed(1)}% · 건폐율 {r.appliedCov.toFixed(1)}% · {r.stop}</p>
+              <Button tone="primary" onClick={apply} disabled={!s.landM2 || !r.floorsAbove}><ArrowRightLeft size={15} />수지표에 반영</Button>
+            </div>
+          </Card>
+
+          <Card className="p-4 sm:p-5">
+            <h3 className="mb-3 text-[15px] font-bold">설계 개요 <span className="text-[12px] font-normal text-ink-3">(개략)</span></h3>
+            <dl className="grid gap-x-6 text-sm sm:grid-cols-2">
+              <Row k="대지위치" v={land?.address || d.address || '-'} src={land ? (land.source === 'public' ? 'public' : 'input') : 'input'} />
+              <Row k="용도지역" v={s.zoning || '확인 필요'} src={land?.zoning && land.zoning === s.zoning ? 'public' : s.zoning ? 'input' : 'check'} />
+              <Row k="대지면적" v={`${m2(s.landM2)} (${py(s.landM2)})`} src={land && land.landM2 === s.landM2 ? 'public' : 'input'} />
+              {s.lossM2 > 0 && <Row k="사업 대지" v={`${m2(r.netLandM2)} (도로 후퇴 등 ${m2(s.lossM2)} 제외)`} src="calc" />}
+              <Row k="건폐율" v={limit || s.coverage != null ? `한도 ${s.coverage ?? limit?.cov}% · 적용 ${r.appliedCov.toFixed(1)}%` : '확인 필요'} src={s.coverage != null ? 'input' : limit?.source ?? 'check'} />
+              <Row k="용적률" v={limit || s.far != null ? `한도 ${s.far ?? limit?.far}% · 적용 ${r.appliedFar.toFixed(1)}%` : '확인 필요'} src={s.far != null ? 'input' : limit?.source ?? 'check'} />
+              <Row k="건축면적" v={`${m2(r.buildingM2)} (${py(r.buildingM2)})`} src="calc" />
+              <Row k="용적률 산정 면적" v={`${m2(r.farGfaM2)} (${py(r.farGfaM2)})`} src="calc" />
+              <Row k="지상 연면적" v={`${m2(r.aboveM2)} (${py(r.aboveM2)})`} src="calc" />
+              <Row k="지하 연면적" v={`${m2(r.belowM2)} (${py(r.belowM2)})`} src={s.basements ? 'assume' : 'calc'} />
+              <Row k="층수" v={`지하 ${s.basements}층 / 지상 ${r.floorsAbove}층`} src="calc" />
+              <Row k="최고높이" v={`${r.height.toFixed(1)}m`} src="assume" />
+              <Row k="세대수" v={`${r.units}세대 (평균 전용 ${s.unitM2}㎡)`} src="assume" />
+              <Row k="주차대수" v={`필요 ${r.parkingNeed}대`} src="assume" />
+            </dl>
+          </Card>
+
+          <Card className="p-0">
+            <h3 className="px-4 pt-4 text-[15px] font-bold sm:px-5">층별 면적</h3>
+            <div className="overflow-x-auto px-4 pb-4 pt-2 scrollbar-thin sm:px-5">
+              <table className="w-full min-w-[460px] text-sm">
+                <thead><tr className="border-b border-line text-left text-[12px] text-ink-3">
+                  <th className="py-1.5 font-semibold">층</th><th className="font-semibold">용도</th><th className="text-right font-semibold">면적(평)</th><th className="text-right font-semibold">면적(㎡)</th><th className="text-right font-semibold">세대</th><th className="text-right font-semibold">정북 띄움</th>
+                </tr></thead>
+                <tbody>
+                  {[...r.floors].reverse().map((f) => (
+                    <tr key={f.label} className="border-b border-line last:border-0">
+                      <td className="py-1.5 font-semibold">{f.label}</td>
+                      <td>{f.use}{!f.counted && f.level > 0 && <span className="ml-1 text-[11.5px] text-ink-3">(용적률 제외)</span>}</td>
+                      <td className="text-right tabular-nums">{toPy(f.areaM2).toFixed(1)}</td>
+                      <td className="text-right tabular-nums">{f.areaM2.toFixed(1)}</td>
+                      <td className="text-right tabular-nums">{f.units || '—'}</td>
+                      <td className="text-right tabular-nums text-ink-3">{f.northGap != null ? `${f.northGap.toFixed(1)}m` : '—'}</td>
+                    </tr>
+                  ))}
+                  <tr className="bg-sunken font-semibold"><td className="py-1.5 pl-1">합계</td><td /><td className="text-right tabular-nums">{toPy(r.totalM2).toFixed(1)}</td><td className="text-right tabular-nums">{r.totalM2.toFixed(1)}</td><td className="text-right tabular-nums">{r.units}</td><td /></tr>
+                </tbody>
+              </table>
+            </div>
+          </Card>
+
+          {r.usedSunlight && <Drawings s={s} r={r} />}
+
+          <Card className="p-4 sm:p-5">
+            <h3 className="mb-1 text-[15px] font-bold">법규 검토</h3>
+            <p className="mb-3 text-[12.5px] text-ink-3">값마다 출처를 붙였습니다. <b>가정</b>·<b>확인 필요</b>는 설계 단계에서 다시 봐야 하는 값입니다.</p>
+            <ul className="grid gap-2">
+              {r.checks.map((c) => (
+                <li key={c.item} className="flex items-start gap-2.5 rounded-lg bg-sunken px-3 py-2">
+                  <span className={cx('mt-0.5', c.status === 'ok' ? 'text-ok' : c.status === 'warn' ? 'text-warn' : 'text-ink-3')}>{c.status === 'ok' ? <CheckIcon size={15} /> : c.status === 'warn' ? <AlertTriangle size={15} /> : <Info size={15} />}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5"><b className="text-sm">{c.item}</b><span className="text-sm">{c.value}</span></div>
+                    <div className="text-[12px] text-ink-3">{c.rule}</div>
+                  </div>
+                  <Src s={c.source} />
+                </li>
+              ))}
+              {(land?.plans ?? []).length > 0 && (
+                <li className="flex items-start gap-2.5 rounded-lg bg-warn-soft/60 px-3 py-2">
+                  <span className="mt-0.5 text-warn"><AlertTriangle size={15} /></span>
+                  <div className="min-w-0 flex-1 text-sm"><b>토지이용계획</b> {land!.plans.join(' · ')}<div className="text-[12px] text-ink-3">지구단위계획·정비구역 등은 결정 내용에 따라 용적률·높이·용도가 달라집니다.</div></div>
+                  <Src s="check" />
+                </li>
+              )}
+            </ul>
+          </Card>
+          <p className="text-[12px] text-ink-3">※ 토지 매입·기획 단계의 사전 검토용 개략 계산입니다. 인허가와 실시설계는 건축사사무소 검토가 필요합니다.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const Group = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div role="group" aria-label={label}>
+    <span className="mb-1.5 block text-[13px] font-semibold text-ink-2">{label}</span>
+    {children}
+  </div>
+);
+
+function Row({ k, v, src }: { k: string; v: ReactNode; src: Source }) {
+  return (
+    <div className="flex items-center gap-2 border-b border-line py-1.5">
+      <dt className="w-[96px] shrink-0 text-[12.5px] text-ink-3">{k}</dt>
+      <dd className="min-w-0 flex-1 font-semibold">{v}</dd>
+      <Src s={src} />
+    </div>
+  );
+}
+
+function LandCard({ land }: { land: LandInfo }) {
+  const total = land.officialPrice != null ? (land.officialPrice * land.landM2) / 1000 : null; // 천원
+  return (
+    <Card className="p-4 sm:p-5">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h3 className="text-[15px] font-bold">토지 정보</h3>
+        <Badge tone={land.source === 'public' ? 'brand' : 'note'}>{land.source === 'public' ? `공공데이터 · ${new Date(land.fetchedAt).toLocaleDateString('ko-KR')} 조회` : '체험판 예시 (가상의 값)'}</Badge>
+      </div>
+      <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+        <Info2 k="주소" v={land.address} wide />
+        <Info2 k="지목" v={land.jimok || '확인 필요'} />
+        <Info2 k="용도지역" v={land.zoning || '확인 필요'} />
+        <Info2 k="대지면적" v={`${m2(land.landM2)} · ${py(land.landM2)}`} />
+        <Info2 k={`개별공시지가${land.priceYear ? ` (${land.priceYear})` : ''}`} v={land.officialPrice != null ? `${land.officialPrice.toLocaleString('ko-KR')}원/㎡` : '확인 필요'} />
+        <Info2 k="공시지가 × 면적" v={total != null ? `${won(total)}천원 (${(total / 100_000).toFixed(1)}억)` : '-'} />
+        <Info2 k="도로 · 형상" v={[land.roadSide, land.shape].filter(Boolean).join(' · ') || '확인 필요'} />
+      </div>
+      <p className="mt-2 text-[12px] text-ink-3">공시지가는 세금 기준 가격이라 실제 매입가(시세)와 다릅니다. 토지비는 [지출] 탭에 매입 예정가로 넣어 주세요.</p>
+    </Card>
+  );
+}
+
+const Info2 = ({ k, v, wide }: { k: string; v: string; wide?: boolean }) => (
+  <div className={cx('min-w-0 rounded-lg bg-sunken px-2.5 py-1.5', wide && 'col-span-2')}>
+    <div className="text-[11.5px] text-ink-3">{k}</div>
+    <div className="break-keep font-semibold">{v}</div>
+  </div>
+);
+
+/* ───────────── 단면도 · 배치도 (개략) ───────────── */
+
+function Drawings({ s, r }: { s: ScaleInput; r: ScaleResult }) {
+  const D = s.depthNS, W = s.widthEW;
+  const above = r.floors.filter((f) => f.level > 0);
+  const H = Math.max(r.height + 4, 14);
+  // 단면: 가로 = 남(왼)→북(오른) 깊이, 세로 = 높이
+  const sw = 360, sh = 260, pad = 28;
+  const sx = (sw - pad * 2) / D, sy = (sh - pad * 2) / H, k = Math.min(sx, sy);
+  const X = (m: number) => pad + m * k;
+  const Y = (h: number) => sh - pad - h * k;
+  let bottom = 0;
+  const w0 = Math.max(1, W - s.sideGap);
+  const blocks = above.map((f) => {
+    // 필로티 층은 바닥 면적이 아니라 건물 윤곽(건축면적)으로 그린다
+    const area = f.level === 1 && !f.counted ? r.buildingM2 : f.areaM2;
+    const depth = Math.min(D - s.southGap - (f.northGap ?? 0), area / w0);
+    const b = { x: s.southGap, w: Math.max(0, depth), y0: bottom, y1: f.top, f };
+    bottom = f.top;
+    return b;
+  });
+  const env: string[] = [`${X(D - 1.5)},${Y(0)}`, `${X(D - 1.5)},${Y(10)}`, `${X(D - 5)},${Y(10)}`, `${X(D - H / 2)},${Y(H)}`];
+  // 배치: 가장 넓은 층 바닥
+  const typical = blocks.reduce((a, b) => (b.w > a.w ? b : a), blocks[0] ?? { x: 0, w: 0 } as never);
+  const pw = 220, ph = 260, pk = Math.min((pw - 40) / W, (ph - 50) / D);
+  const PX = (m: number) => 20 + m * pk, PY = (m: number) => 30 + m * pk; // 위가 북
+  return (
+    <Card className="p-4 sm:p-5">
+      <h3 className="mb-1 text-[15px] font-bold">단면 · 배치 (개략)</h3>
+      <p className="mb-3 text-[12.5px] text-ink-3">점선은 정북 일조 사선 (높이 10m까지 1.5m, 그 위는 높이의 1/2 띄움). 층마다 북쪽이 물러납니다.</p>
+      <div className="grid gap-4 sm:grid-cols-[1fr_220px]">
+        <svg viewBox={`0 0 ${sw} ${sh}`} className="w-full rounded-lg border border-line bg-surface" role="img" aria-label="단면도">
+          <line x1={X(0)} y1={Y(0)} x2={X(D)} y2={Y(0)} stroke="currentColor" className="text-ink-3" />
+          <line x1={X(D)} y1={Y(0)} x2={X(D)} y2={Y(H)} stroke="currentColor" strokeDasharray="2 3" className="text-ink-3" />
+          <polyline points={env.join(' ')} fill="none" stroke="currentColor" strokeDasharray="5 4" className="text-danger" />
+          {blocks.map((b) => (
+            <g key={b.f.label}>
+              <rect x={X(b.x)} y={Y(b.y1)} width={b.w * k} height={(b.y1 - b.y0) * k} className={b.f.counted ? 'fill-brand/20 stroke-brand' : 'fill-none stroke-ink-3'} strokeDasharray={b.f.counted ? undefined : '3 2'} strokeWidth={1} />
+              <text x={X(b.x) + 4} y={Y(b.y1) + Math.min(12, (b.y1 - b.y0) * k - 2)} className="fill-ink-2 text-[9px]">{b.f.label}</text>
+            </g>
+          ))}
+          <text x={X(0)} y={sh - 8} className="fill-ink-3 text-[9px]">남 (도로)</text>
+          <text x={X(D) - 4} y={sh - 8} textAnchor="end" className="fill-ink-3 text-[9px]">북 (이웃 땅)</text>
+          <text x={X(D - 5) - 4} y={Y(10) - 4} textAnchor="end" className="fill-danger text-[9px]">10m</text>
+        </svg>
+        <svg viewBox={`0 0 ${pw} ${ph}`} className="w-full rounded-lg border border-line bg-surface" role="img" aria-label="배치도">
+          <rect x={PX(0)} y={PY(0)} width={W * pk} height={D * pk} fill="none" stroke="currentColor" strokeDasharray="4 3" className="text-ink-3" />
+          {typical && <rect x={PX(s.sideGap / 2)} y={PY(D - typical.x - typical.w)} width={(W - s.sideGap) * pk} height={typical.w * pk} className="fill-brand/20 stroke-brand" />}
+          <text x={PX(W / 2)} y={PY(D) + 14} textAnchor="middle" className="fill-ink-3 text-[9px]">도로 (남)</text>
+          <text x={PX(W / 2)} y={18} textAnchor="middle" className="fill-ink-2 text-[10px] font-semibold">N ↑</text>
+          <text x={PX(W) - 2} y={PY(0) + 10} textAnchor="end" className="fill-ink-3 text-[9px]">{W}×{D}m</text>
+        </svg>
+      </div>
+      <p className="mt-2 text-[12px] text-ink-3">정북 띄움: 높이 {above.length ? above[above.length - 1].top.toFixed(1) : 0}m에서 {northGapAt(above.length ? above[above.length - 1].top : 0).toFixed(1)}m</p>
+    </Card>
+  );
+}

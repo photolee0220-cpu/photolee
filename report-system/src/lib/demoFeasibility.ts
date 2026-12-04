@@ -1,6 +1,7 @@
 import { ApiError } from './api';
 import { blankData, calc, canFeasibility, fid, type FeasibilityApi, type FeasibilityProject, type FeasibilitySettings } from './feasibility';
 import type { Member } from './types';
+import { defaultScale, type LandInfo } from './siteScale';
 
 /** 체험판 사업성 검토 (이 브라우저에만 저장). 견본 사업은 가상의 숫자다 */
 export const DEMO_FEAS_KEY = (key: string) => `${key}-feasibility`;
@@ -38,8 +39,32 @@ export function createDemoFeasibility(ctx: { me(): Member; key: string; today: s
       return delay(next);
     },
     async remove(id) { guard(); const s = read(); s.projects = s.projects.filter((x) => x.id !== id); write(s); await delay(null); },
+    async lookupLand(query) {
+      guard();
+      const q = query.replace(/\s/g, '');
+      const hit = DEMO_PARCELS.find((p) => p.keys.some((k) => q.includes(k)));
+      if (!hit) throw new ApiError('체험판에서는 예시 주소만 찾을 수 있습니다. 아래 예시를 눌러 보세요. (실제 사이트에서는 모든 지번·도로명 주소를 찾습니다)');
+      await new Promise((r) => setTimeout(r, 500));
+      return { ...hit.land, fetchedAt: new Date().toISOString() };
+    },
   };
 }
+
+/** 체험판 예시 필지 (가상의 값) */
+export const DEMO_PARCELS: { keys: string[]; label: string; land: LandInfo; dims: [number, number] }[] = [
+  {
+    keys: ['○○동100-1', '100-1'], label: '서울 ○○구 ○○동 100-1', dims: [25, 40],
+    land: { address: '서울 ○○구 ○○동 100-1 (예시)', pnu: null, jimok: '대', zoning: '제3종일반주거지역', landM2: 1000, officialPrice: 5_200_000, priceYear: '2026', roadSide: '중로한면', shape: '세로장방', plans: ['가로구역별 최고높이 제한지역 아님 (예시)'], source: 'demo', fetchedAt: '' },
+  },
+  {
+    keys: ['△△동581', '581'], label: '서울 ○○구 △△동 581', dims: [19.4, 30],
+    land: { address: '서울 ○○구 △△동 581 (예시)', pnu: null, jimok: '대', zoning: '제2종일반주거지역', landM2: 581, officialPrice: 4_100_000, priceYear: '2026', roadSide: '소로한면', shape: '세로장방', plans: ['○○ 지구단위계획구역 (예시) — 결정 내용 확인 필요'], source: 'demo', fetchedAt: '' },
+  },
+  {
+    keys: ['○○시○○동20', '동20'], label: '경기 ○○시 ○○동 20', dims: [20, 30],
+    land: { address: '경기 ○○시 ○○동 20 (예시)', pnu: null, jimok: '대', zoning: '일반상업지역', landM2: 600, officialPrice: 3_000_000, priceYear: '2026', roadSide: '광대소각', shape: '사다리형', plans: [], source: 'demo', fetchedAt: '' },
+  },
+];
 
 /** 견본: 가상의 사업지 두 곳 (실제 사업과 관계없는 숫자) */
 function samples(today: string): FeasibilityProject[] {
@@ -50,6 +75,7 @@ function samples(today: string): FeasibilityProject[] {
     { id: fid('rv'), kind: '오피스텔', type: '27A', exclusiveM2: 27, supplyM2: 45, count: 50, priceMode: 'unit', price: 0 },
     { id: fid('rv'), kind: '도시형생활주택', type: '27B', exclusiveM2: 27, supplyM2: 43, count: 20, priceMode: 'unit', price: 0 },
   ];
+  a.site = { land: { ...DEMO_PARCELS[0].land, fetchedAt: at }, scale: { ...defaultScale(DEMO_PARCELS[0].land), widthEW: 25, depthNS: 40 } };
   a.groups[0].items[0].value = 15_000_000; // 부지매입비
   a.groups[0].items[1].apply = 30; // 취득세 70% 감면
   a.groups[0].items[3].value = 300_000;
