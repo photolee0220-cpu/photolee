@@ -31,6 +31,13 @@ export interface LandInfo {
   plans: string[];
   source: 'public' | 'demo';
   fetchedAt: string;
+  /** 실거래가 조회용: 시군구 코드(PNU 앞 5자리)·법정동 이름·주소 앞부분 */
+  lawdCd?: string | null;
+  dong?: string | null;
+  addrPrefix?: string | null;
+  /** 위치 (지도) */
+  lat?: number | null;
+  lng?: number | null;
 }
 
 /* ───────────── 용도지역별 건폐율·용적률 ───────────── */

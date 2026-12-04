@@ -1,5 +1,5 @@
 import { AlertTriangle, ArrowRightLeft, Check as CheckIcon, Info, MapPin, Search } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Badge, Button, Card, cx, Field, Segmented, Select, Spinner, Toggle } from '../components/ui';
 import { api } from '../lib/client';
 import { DEMO_PARCELS } from '../lib/demoFeasibility';
@@ -10,6 +10,7 @@ import {
 } from '../lib/siteScale';
 import { useStore } from '../state/store';
 import { Kpi, NumInput, smallInput, won } from './feasibilityUi';
+import type { BuildingInfo } from '../lib/market';
 
 /**
  * 규모 검토 (2단계): 주소 → 토지 정보 → 지을 수 있는 규모(개략) → 수지표에 반영
@@ -101,6 +102,7 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
       </Card>
 
       {land && <LandCard land={land} />}
+      {land?.pnu && <ExistingBuildings pnu={land.pnu} d={d} setData={setData} />}
 
       <div className="grid gap-4 lg:grid-cols-[380px_1fr] [&>*]:min-w-0">
         {/* 조건 */}
@@ -260,6 +262,61 @@ function Row({ k, v, src }: { k: string; v: ReactNode; src: Source }) {
       <dd className="min-w-0 flex-1 font-semibold">{v}</dd>
       <Src s={src} />
     </div>
+  );
+}
+
+/** 지금 서 있는 건물 (건축물대장 표제부) → 철거비 면적 */
+function ExistingBuildings({ pnu, d, setData }: { pnu: string; d: FeasibilityData; setData(f: (d: FeasibilityData) => void): void }) {
+  const { toast } = useStore();
+  const [list, setList] = useState<BuildingInfo[] | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let alive = true;
+    setList(null); setErr('');
+    api.feasibility.buildings(pnu).then((b) => { if (alive) setList(b); }).catch((e) => { if (alive) { setErr(e instanceof Error ? e.message : '건축물대장을 가져오지 못했습니다.'); setList([]); } });
+    return () => { alive = false; };
+  }, [pnu]);
+  const total = (list ?? []).reduce((a, b) => a + b.totalM2, 0);
+  const demolish = d.groups.flatMap((g) => g.items).find((i) => /철거/.test(i.name));
+  const apply = () => {
+    const pyeong = Math.round(toPy(total) * 10) / 10;
+    setData((x) => {
+      const it = x.groups.flatMap((g) => g.items).find((i) => /철거/.test(i.name));
+      if (it) { it.basis = 'qty'; it.qty = pyeong; it.note = `건축물대장 연면적 ${total.toFixed(1)}㎡ (${pyeong}평) × 평당 단가`; }
+      else {
+        const g = x.groups.find((y) => y.isConstruction) ?? x.groups[0];
+        g?.items.push({ id: fid('ci'), name: '철거비', basis: 'qty', value: 600, qty: pyeong, note: `건축물대장 연면적 ${total.toFixed(1)}㎡ (${pyeong}평) × 평당 단가` });
+      }
+    });
+    toast(`철거비 면적을 ${pyeong}평으로 넣었습니다. 지출 탭에서 평당 단가를 확인해 주세요.`);
+  };
+  return (
+    <Card className="p-4 sm:p-5">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <h3 className="text-[15px] font-bold">지금 서 있는 건물</h3>
+        <Badge tone="brand">건축물대장</Badge>
+        <div className="flex-1" />
+        {!!list?.length && <Button size="sm" onClick={apply}>철거비에 반영 ({toPy(total).toFixed(1)}평){demolish?.qty ? ` · 지금 ${demolish.qty}평` : ''}</Button>}
+      </div>
+      {list == null ? <Spinner /> : err ? <p className="text-[13px] text-danger">{err}</p> : !list.length ? <p className="text-[13px] text-ink-3">등록된 건물이 없습니다 (나대지이거나 무허가 건물일 수 있음 — 현장 확인 필요).</p> : (
+        <div className="overflow-x-auto scrollbar-thin">
+          <table className="w-full min-w-[520px] text-[13px]">
+            <thead><tr className="border-b border-line text-left text-[12px] text-ink-3"><th className="py-1.5 font-semibold">용도</th><th className="font-semibold">구조</th><th className="text-right font-semibold">연면적</th><th className="text-right font-semibold">층수</th><th className="text-right font-semibold">사용승인</th></tr></thead>
+            <tbody>
+              {list.map((b, i) => (
+                <tr key={i} className="border-b border-line last:border-0">
+                  <td className="py-1.5 font-semibold">{b.mainUse || '-'}{b.name && <span className="ml-1 font-normal text-ink-3">{b.name}</span>}</td>
+                  <td>{b.structure || '-'}</td>
+                  <td className="text-right tabular-nums">{m2(b.totalM2)} <span className="text-ink-3">({py(b.totalM2)})</span></td>
+                  <td className="text-right tabular-nums">지하{b.floorsBelow} / 지상{b.floorsAbove}</td>
+                  <td className="text-right tabular-nums">{b.approvedOn ? `${b.approvedOn.slice(0, 4)}년 (${new Date().getFullYear() - Number(b.approvedOn.slice(0, 4))}년 됨)` : '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
   );
 }
 

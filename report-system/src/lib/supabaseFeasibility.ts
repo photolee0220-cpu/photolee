@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { ApiError } from './api';
 import type { FeasibilityApi, FeasibilityProject, FeasibilitySettings } from './feasibility';
 import type { LandInfo } from './siteScale';
+import type { BuildingInfo, MarketStat, TradeKind, TradesResult } from './market';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -13,6 +14,16 @@ const toProject = (r: Row): FeasibilityProject => ({
 
 /** 사업 자료는 서버가 '볼 수 있는 사람'(대표님·관리자·지정한 사람)만 읽고 쓰게 막는다 */
 export function createSupabaseFeasibility(sb: SupabaseClient): FeasibilityApi {
+  const fn = async (body: Record<string, unknown>, fallback: string): Promise<Row> => {
+    const { data, error } = await sb.functions.invoke('weekly-summary', { body });
+    if (error) {
+      let msg = fallback;
+      try { const b = await (error as { context?: Response }).context?.json(); if (b?.error) msg = b.error; } catch { /* 기본 문구 */ }
+      throw new ApiError(msg);
+    }
+    if (data?.error) throw new ApiError(data.error);
+    return data as Row;
+  };
   const check = <T,>(res: { data: T; error: { message: string } | null }): T => {
     if (res.error) throw new ApiError(/permission|policy|row-level/i.test(res.error.message) ? '사업성 검토는 지정된 사람만 쓸 수 있습니다.' : res.error.message);
     return res.data;
@@ -45,14 +56,30 @@ export function createSupabaseFeasibility(sb: SupabaseClient): FeasibilityApi {
     async remove(id) { check(await sb.from('feasibility_projects').delete().eq('id', id)); },
     // 토지 정보: 서버가 공공데이터(브이월드)에 물어본다 (키는 서버 비밀값)
     async lookupLand(query) {
-      const { data, error } = await sb.functions.invoke('weekly-summary', { body: { mode: 'land', query } });
-      if (error) {
-        let msg = '토지 정보를 찾지 못했습니다.';
-        try { const b = await (error as { context?: Response }).context?.json(); if (b?.error) msg = b.error; } catch { /* 기본 문구 */ }
-        throw new ApiError(msg);
-      }
-      if (data?.error) throw new ApiError(data.error);
-      return data.land as LandInfo;
+      return (await fn({ mode: 'land', query }, '토지 정보를 찾지 못했습니다.')).land as LandInfo;
+    },
+    // 주변 실거래: 서버가 국토부 실거래가(공공데이터포털)를 모아 같은 동만 돌려준다 (한 번 받은 달은 서버에 보관)
+    async trades(q) {
+      return (await fn({ mode: 'trades', ...q }, '실거래가를 가져오지 못했습니다.')) as TradesResult;
+    },
+    // 시장 동향: 서버가 매일 조금씩 모아 둔 분기별 통계를 읽는다
+    async market(kind: TradeKind) {
+      const [st, info] = await Promise.all([
+        sb.from('market_stats').select('region_code, kind, quarter, median, count').eq('kind', kind),
+        sb.from('app_settings').select('value').eq('key', 'market_status').maybeSingle(),
+      ]);
+      const rows = check(st) as Row[];
+      const v = ((info.data as Row | null)?.value ?? {}) as Row;
+      return {
+        stats: rows.map((r): MarketStat => ({ regionCode: r.region_code, kind: r.kind, quarter: r.quarter, median: r.median == null ? null : Number(r.median), count: Number(r.count ?? 0) })),
+        updatedAt: (v.updatedAt as string) ?? null, progress: v.total ? { done: Number(v.done ?? 0), total: Number(v.total) } : null, source: 'public',
+      };
+    },
+    async buildings(pnu) {
+      return ((await fn({ mode: 'buildings', pnu }, '건축물대장을 가져오지 못했습니다.')).buildings ?? []) as BuildingInfo[];
+    },
+    async mapKey() {
+      try { return ((await fn({ mode: 'map-key' }, '')).key as string) || null; } catch { return null; }
     },
   };
 }

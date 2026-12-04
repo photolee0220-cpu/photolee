@@ -3,6 +3,7 @@
 // mode: 'ask' 이면 대표님 질문에 보고 원문(화면에서 골라 보낸 것)만 근거로 답한다 (저장하지 않음)
 // mode: 'safety' 이면 현장 보고에서 찾은 위험 작업으로 대표님 안전 당부 초안을 쓴다 (대표)
 // mode: 'land' 이면 사업성 검토용 토지 정보(브이월드 공공데이터)를 찾는다 (AI 없음, 지정한 사람만)
+// mode: 'trades'·'buildings'·'map-key'·'market-step' 은 사업성 검토 3단계 (국토부 실거래가·건축물대장, AI 없음)
 // mode: 'ocr' 이면 글자가 없는 현장 자료(스캔 PDF·사진)를 읽어 글자를 저장한다 (올린 사람·대표·관리자)
 // 배포: supabase functions deploy weekly-summary
 // 비밀값: supabase secrets set ANTHROPIC_API_KEY=...
@@ -1030,7 +1031,7 @@ async function land(body: Record<string, unknown>, authHeader: string): Promise<
     let item: Record<string, any> | null = null;
     for (const category of ['parcel', 'road']) {
       const u = new URL('https://api.vworld.kr/req/search');
-      Object.entries({ service: 'search', request: 'search', version: '2.0', size: '1', page: '1', query, type: 'address', category, format: 'json', errorformat: 'json', key, domain }).forEach(([k, v]) => u.searchParams.set(k, v));
+      Object.entries({ service: 'search', request: 'search', version: '2.0', crs: 'EPSG:4326', size: '1', page: '1', query, type: 'address', category, format: 'json', errorformat: 'json', key, domain }).forEach(([k, v]) => u.searchParams.set(k, v));
       const r = await get(u.toString());
       const first = r?.response?.result?.items?.[0];
       if (first) { item = first; break; }
@@ -1054,8 +1055,14 @@ async function land(body: Record<string, unknown>, authHeader: string): Promise<
     const plans = [...new Set(((uses?.landUses?.field ?? []) as Record<string, any>[]).map((f) => String(f.prposAreaDstrcCodeNm ?? '').trim()).filter(Boolean))];
 
     const zoning = String(latest.prposArea1Nm ?? plans.find((p) => /지역$/.test(p)) ?? '');
+    const parcelAddr = String(item.address?.parcel ?? address);
+    const dongM = parcelAddr.match(/(\S+(?:동|가|리|읍|면))(?:\d+가)?\s+(?:산\s*)?\d/);
+    const dong = dongM ? dongM[1] : '';
+    const lng = Number(item.point?.x), lat = Number(item.point?.y);
     return json({ land: {
       address, pnu, jimok: String(latest.lndcgrCodeNm ?? ''), zoning,
+      lawdCd: pnu.slice(0, 5), dong, addrPrefix: dong ? parcelAddr.slice(0, parcelAddr.indexOf(dong) + dong.length) : null,
+      lat: Number.isFinite(lat) ? lat : null, lng: Number.isFinite(lng) ? lng : null,
       landM2: Number(latest.lndpclAr ?? 0) || 0,
       officialPrice: latest.pblntfPclnd != null ? Number(latest.pblntfPclnd) : null,
       priceYear: latest.stdrYear != null ? String(latest.stdrYear) : null,
@@ -1065,6 +1072,214 @@ async function land(body: Record<string, unknown>, authHeader: string): Promise<
   } catch (e) {
     return json({ error: `토지 정보를 가져오지 못했습니다. 잠시 뒤 다시 해 주세요. (${e instanceof Error ? e.message : '알 수 없는 오류'})` }, 502);
   }
+}
+
+/* ───────────── 사업성 검토 3단계: 국토부 실거래가 · 건축물대장 (공공데이터포털) ───────────── */
+// 키: DATA_GO_KR_KEY (공공데이터포털 일반 인증키, Decoding 키). 실거래가 원자료는 만원 단위
+// 한 번 받은 '시군구 × 종류 × 달' 자료는 market_trades에 보관한다 (지난 달은 다시 안 받고, 최근 석 달은 7일마다 새로)
+
+type TradeKind = 'land' | 'officetel' | 'rowhouse' | 'commercial';
+const RTMS: Record<TradeKind, string> = {
+  land: 'RTMSDataSvcLandTrade/getRTMSDataSvcLandTrade',
+  officetel: 'RTMSDataSvcOffiTrade/getRTMSDataSvcOffiTrade',
+  rowhouse: 'RTMSDataSvcRHTrade/getRTMSDataSvcRHTrade',
+  commercial: 'RTMSDataSvcNrgTrade/getRTMSDataSvcNrgTrade',
+};
+const KINDS = Object.keys(RTMS) as TradeKind[];
+/** 시장 동향에서 모으는 지역 (화면의 REGIONS와 같은 목록) */
+const MARKET_REGIONS = ['11110', '11140', '11170', '11200', '11215', '11230', '11260', '11290', '11305', '11320', '11350', '11380', '11410', '11440', '11470', '11500', '11530', '11545', '11560', '11590', '11620', '11650', '11680', '11710', '11740',
+  '41111', '41113', '41115', '41117', '41131', '41133', '41135', '41150', '41171', '41173', '41210', '41220', '41271', '41273', '41281', '41285', '41287', '41290', '41310', '41360', '41370', '41390', '41410', '41430', '41450', '41461', '41463', '41465', '41480', '41500', '41570', '41610'];
+
+const dataKey = () => { const k = Deno.env.get('DATA_GO_KR_KEY') ?? ''; try { return k.includes('%') ? decodeURIComponent(k) : k; } catch { return k; } };
+const kstYm = (offset = 0) => { const d = new Date(Date.now() + 9 * 3600_000); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - offset); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
+const xmlItems = (xml: string) => [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => Object.fromEntries([...m[1].matchAll(/<(\w+)>([^<]*)<\/\1>/g)].map((x) => [x[1], x[2].trim()])) as Record<string, string>);
+const num = (v: unknown) => { const n = Number(String(v ?? '').replace(/,/g, '').trim()); return Number.isFinite(n) ? n : 0; };
+
+/** 한 달 치 원자료 → 정리한 거래 목록 (해제된 거래는 뺀다) */
+async function rtmsMonth(kind: TradeKind, lawdCd: string, ym: string): Promise<Record<string, unknown>[]> {
+  const out: Record<string, unknown>[] = [];
+  for (let page = 1; page <= 10; page++) {
+    const u = new URL(`https://apis.data.go.kr/1613000/${RTMS[kind]}`);
+    Object.entries({ serviceKey: dataKey(), LAWD_CD: lawdCd, DEAL_YMD: ym.replace('-', ''), pageNo: String(page), numOfRows: '1000' }).forEach(([k, v]) => u.searchParams.set(k, v));
+    const res = await fetch(u.toString(), { signal: AbortSignal.timeout(15_000) });
+    const text = await res.text();
+    const code = text.match(/<resultCode>([^<]*)<\/resultCode>/)?.[1] ?? '';
+    if (!res.ok || (code && !/^0+$/.test(code))) {
+      const msg = text.match(/<resultMsg>([^<]*)<\/resultMsg>/)?.[1] ?? text.match(/<returnAuthMsg>([^<]*)<\/returnAuthMsg>/)?.[1] ?? `HTTP ${res.status}`;
+      throw new Error(`실거래가 조회 오류: ${msg}`);
+    }
+    const items = xmlItems(text);
+    for (const it of items) {
+      if ((it.cdealType ?? '').trim() === 'O') continue; // 해제된 거래
+      const area = kind === 'land' ? num(it.dealArea) : kind === 'commercial' ? num(it.buildingAr) : num(it.excluUseAr);
+      out.push({
+        ym, day: num(it.dealDay) || null, dong: (it.umdNm ?? '').trim(), jibun: (it.jibun ?? '').trim(),
+        name: (it.offiNm ?? it.mhouseNm ?? '').trim(), areaM2: area, priceManwon: num(it.dealAmount),
+        floor: it.floor ? num(it.floor) : null, buildYear: it.buildYear ? num(it.buildYear) : null,
+        use: kind === 'land' ? [it.jimok, it.landUse].filter(Boolean).join(' · ') : kind === 'commercial' ? (it.buildingUse ?? '') : '',
+      });
+    }
+    const total = num(text.match(/<totalCount>([^<]*)<\/totalCount>/)?.[1]);
+    if (page * 1000 >= total) break;
+  }
+  return out;
+}
+
+/** 보관 자료가 있으면 그것을, 없거나 오래됐으면 새로 받아 보관 */
+async function rtmsCached(service: Db, kind: TradeKind, lawdCd: string, ym: string, force = false): Promise<Record<string, unknown>[]> {
+  const { data } = await service.from('market_trades').select('rows, fetched_at').eq('lawd_cd', lawdCd).eq('kind', kind).eq('ym', ym).maybeSingle();
+  const recent = ym >= kstYm(2);
+  const stale = !data || force || (recent && Date.now() - new Date(data.fetched_at).getTime() > 7 * 86400_000);
+  if (!stale) return (data!.rows ?? []) as Record<string, unknown>[];
+  const rows = await rtmsMonth(kind, lawdCd, ym);
+  await service.from('market_trades').upsert({ lawd_cd: lawdCd, kind, ym, rows, fetched_at: new Date().toISOString() });
+  return rows;
+}
+
+async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const t = items[i++]; await fn(t); } }));
+}
+
+async function feasCaller(authHeader: string): Promise<Response | null> {
+  const caller = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: authHeader } } });
+  const { data: auth } = await caller.auth.getUser();
+  if (!auth.user) return json({ error: '로그인이 필요합니다.' }, 401);
+  const { data: allowed } = await caller.rpc('can_feasibility');
+  if (allowed !== true) return json({ error: '사업성 검토는 지정된 사람만 쓸 수 있습니다.' }, 403);
+  return null;
+}
+
+/** 사업지 주변 실거래 (같은 법정동) */
+async function trades(service: Db, body: Record<string, unknown>, authHeader: string): Promise<Response> {
+  const denied = await feasCaller(authHeader);
+  if (denied) return denied;
+  if (!dataKey()) return json({ error: '실거래가 조회 키(공공데이터포털)가 아직 설정되지 않았습니다. 관리자에게 알려 주세요.' }, 503);
+  const lawdCd = String(body.lawdCd ?? '');
+  const dong = String(body.dong ?? '').trim();
+  if (!/^\d{5}$/.test(lawdCd) || !dong) return json({ error: '규모 검토에서 주소로 토지 정보를 먼저 찾아 주세요.' }, 400);
+  const kinds = (Array.isArray(body.kinds) ? body.kinds : KINDS).filter((k): k is TradeKind => KINDS.includes(k as TradeKind));
+  const months = Math.min(36, Math.max(3, Number(body.months) || 24));
+  const yms = Array.from({ length: months }, (_, i) => kstYm(months - 1 - i));
+  const jobs = kinds.flatMap((kind) => yms.map((ym) => ({ kind, ym })));
+  const got: Record<string, unknown>[] = [];
+  let failed = 0;
+  let lastErr = '';
+  const started = Date.now();
+  await pool(jobs, 6, async ({ kind, ym }) => {
+    if (Date.now() - started > 90_000) { failed++; return; }
+    try { (await rtmsCached(service, kind, lawdCd, ym)).forEach((r) => { if (String(r.dong) === dong) got.push({ ...r, kind }); }); }
+    catch (e) { failed++; lastErr = e instanceof Error ? e.message : ''; }
+  });
+  if (failed === jobs.length) return json({ error: lastErr || '실거래가를 가져오지 못했습니다.' }, 502);
+
+  // 위치: 지번이 다 나온 거래만 (토지는 일부 가려져 나와 뺀다), 한 번 찾은 위치는 보관
+  const vkey = Deno.env.get('VWORLD_API_KEY');
+  const domain = Deno.env.get('VWORLD_DOMAIN') ?? 'photolee0220-cpu.github.io';
+  const prefix = String(body.addrPrefix ?? '').trim();
+  const coords = new Map<string, { lat: number; lng: number } | null>();
+  const addrs = [...new Set(got.filter((t) => t.kind !== 'land' && /^\d+(-\d+)?$/.test(String(t.jibun))).map((t) => `${prefix} ${t.jibun}`))].slice(0, 60);
+  if (vkey && prefix && addrs.length) {
+    const { data: cached } = await service.from('geocode_cache').select('addr, lat, lng').in('addr', addrs);
+    (cached ?? []).forEach((c) => coords.set(c.addr, c.lat == null ? null : { lat: c.lat, lng: c.lng }));
+    const todo = addrs.filter((a) => !coords.has(a)).slice(0, 40);
+    await pool(todo, 6, async (addr) => {
+      try {
+        const u = new URL('https://api.vworld.kr/req/address');
+        Object.entries({ service: 'address', request: 'getcoord', version: '2.0', crs: 'epsg:4326', address: addr, refine: 'true', simple: 'true', format: 'json', type: 'parcel', key: vkey, domain }).forEach(([k, v]) => u.searchParams.set(k, v));
+        const r = await (await fetch(u.toString(), { signal: AbortSignal.timeout(8000) })).json();
+        const pt = r?.response?.result?.point;
+        const c = pt ? { lat: Number(pt.y), lng: Number(pt.x) } : null;
+        coords.set(addr, c);
+        await service.from('geocode_cache').upsert({ addr, lat: c?.lat ?? null, lng: c?.lng ?? null });
+      } catch { /* 위치 없이 */ }
+    });
+  }
+  const list = got.map((t, i): Record<string, unknown> => ({ id: `t${i}`, ...t, lat: coords.get(`${prefix} ${t.jibun}`)?.lat ?? null, lng: coords.get(`${prefix} ${t.jibun}`)?.lng ?? null }))
+    .sort((a, b) => String(b.ym).localeCompare(String(a.ym)) || Number(b.day ?? 0) - Number(a.day ?? 0));
+  return json({
+    trades: list, from: yms[0], to: yms[yms.length - 1], site: null, source: 'public', fetchedAt: new Date().toISOString(),
+    note: failed ? `${failed}개 달 자료를 아직 못 받았습니다. 잠시 뒤 [다시 불러오기]를 눌러 주세요.` : '토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다.',
+  });
+}
+
+/** 건축물대장 표제부: 지금 서 있는 건물 */
+async function buildings(body: Record<string, unknown>, authHeader: string): Promise<Response> {
+  const denied = await feasCaller(authHeader);
+  if (denied) return denied;
+  if (!dataKey()) return json({ error: '건축물대장 조회 키(공공데이터포털)가 아직 설정되지 않았습니다.' }, 503);
+  const pnu = String(body.pnu ?? '');
+  if (!/^\d{19}$/.test(pnu)) return json({ error: '필지 번호가 없습니다. 주소로 토지 정보를 먼저 찾아 주세요.' }, 400);
+  const u = new URL('https://apis.data.go.kr/1613000/BldRgstHubService/getBrTitleInfo');
+  Object.entries({ serviceKey: dataKey(), sigunguCd: pnu.slice(0, 5), bjdongCd: pnu.slice(5, 10), platGbCd: pnu[10] === '2' ? '1' : '0', bun: pnu.slice(11, 15), ji: pnu.slice(15, 19), numOfRows: '100', pageNo: '1', _type: 'json' })
+    .forEach(([k, v]) => u.searchParams.set(k, v));
+  try {
+    const res = await fetch(u.toString(), { signal: AbortSignal.timeout(15_000) });
+    const text = await res.text();
+    let items: Record<string, unknown>[] = [];
+    try {
+      const j = JSON.parse(text);
+      const it = j?.response?.body?.items?.item;
+      items = Array.isArray(it) ? it : it ? [it] : [];
+    } catch { items = xmlItems(text); }
+    return json({ buildings: items.map((b) => ({
+      name: String(b.bldNm ?? '').trim(), mainUse: String(b.mainPurpsCdNm ?? '').trim(), structure: String(b.strctCdNm ?? '').trim(),
+      totalM2: num(b.totArea), archM2: num(b.archArea), floorsAbove: num(b.grndFlrCnt), floorsBelow: num(b.ugrndFlrCnt),
+      approvedOn: /^\d{8}$/.test(String(b.useAprDay ?? '').trim()) ? String(b.useAprDay).trim().replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') : null,
+    })) });
+  } catch (e) {
+    return json({ error: `건축물대장을 가져오지 못했습니다. (${e instanceof Error ? e.message : ''})` }, 502);
+  }
+}
+
+/** 배경지도 키 (브이월드 2D 지도는 화면에서 키를 쓴다. 볼 수 있는 사람에게만) */
+async function mapKey(authHeader: string): Promise<Response> {
+  const denied = await feasCaller(authHeader);
+  if (denied) return denied;
+  return json({ key: Deno.env.get('VWORLD_API_KEY') ?? null });
+}
+
+/** 예약 작업: 시장 동향 자료를 한 번에 조금씩 모으고(하루 호출 한도 안에서) 분기별 통계를 다시 계산한다 */
+async function marketStep(service: Db, body: Record<string, unknown>): Promise<Response> {
+  const { data: sec } = await service.from('app_secrets').select('value').eq('key', 'cron_secret').maybeSingle();
+  if (!sec?.value || body.secret !== sec.value) return json({ error: 'forbidden' }, 403);
+  if (!dataKey()) return json({ skipped: 'no key' });
+  const yms = Array.from({ length: 24 }, (_, i) => kstYm(24 - i)); // 지난달까지 24개월
+  const { data: have } = await service.from('market_trades').select('lawd_cd, kind, ym, fetched_at').in('lawd_cd', MARKET_REGIONS).gte('ym', yms[0]);
+  const seen = new Map((have ?? []).map((h) => [`${h.lawd_cd}|${h.kind}|${h.ym}`, new Date(h.fetched_at).getTime()]));
+  const todo: { lawdCd: string; kind: TradeKind; ym: string }[] = [];
+  for (const ym of [...yms].reverse()) for (const kind of KINDS) for (const lawdCd of MARKET_REGIONS) {
+    const t = seen.get(`${lawdCd}|${kind}|${ym}`);
+    if (t == null || (ym >= kstYm(2) && Date.now() - t > 7 * 86400_000)) todo.push({ lawdCd, kind, ym });
+  }
+  const total = MARKET_REGIONS.length * KINDS.length * yms.length;
+  const batch = todo.slice(0, Number(body.limit) || 160);
+  const touched = new Set<string>();
+  let failed = 0;
+  await pool(batch, 6, async (j) => {
+    try { await rtmsCached(service, j.kind, j.lawdCd, j.ym, true); touched.add(`${j.lawdCd}|${j.kind}`); } catch { failed++; }
+  });
+  // 통계: 바뀐 지역·종류만 다시 계산 (분기별 평당가 중위값·거래 수)
+  for (const key of touched) {
+    const [lawdCd, kind] = key.split('|');
+    const { data: rows } = await service.from('market_trades').select('ym, rows').eq('lawd_cd', lawdCd).eq('kind', kind).gte('ym', yms[0]);
+    const byQ = new Map<string, number[]>();
+    for (const r of rows ?? []) {
+      const q = `${String(r.ym).slice(0, 4)}Q${Math.floor((Number(String(r.ym).slice(5, 7)) - 1) / 3) + 1}`;
+      const arr = byQ.get(q) ?? [];
+      for (const t of (r.rows ?? []) as Record<string, number>[]) if (t.areaM2 > 0 && t.priceManwon > 0) arr.push(t.priceManwon / (t.areaM2 / 3.305785));
+      byQ.set(q, arr);
+    }
+    const up = [...byQ.entries()].map(([quarter, xs]) => {
+      const s = xs.sort((a, b) => a - b);
+      const mid = s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null;
+      return { region_code: lawdCd, kind, quarter, median: mid == null ? null : Math.round(mid), count: s.length, updated_at: new Date().toISOString() };
+    });
+    if (up.length) await service.from('market_stats').upsert(up);
+  }
+  const done = total - Math.max(0, todo.length - (batch.length - failed));
+  await service.from('app_settings').upsert({ key: 'market_status', value: { updatedAt: new Date().toISOString(), done, total }, updated_at: new Date().toISOString() });
+  return json({ fetched: batch.length - failed, failed, remaining: todo.length - (batch.length - failed) });
 }
 
 Deno.serve(async (req) => {
@@ -1082,6 +1297,11 @@ Deno.serve(async (req) => {
   if (body.mode === 'assistant') return assistant(service, body, req.headers.get('Authorization') ?? '');
   // 사업성 검토 토지 정보: 볼 수 있는 사람만 (AI 없음)
   if (body.mode === 'land') return land(body, req.headers.get('Authorization') ?? '');
+  // 사업성 검토 3단계: 실거래가·건축물대장·배경지도 키(지정한 사람), 시장 동향 모으기(예약 작업)
+  if (body.mode === 'trades') return trades(service, body, req.headers.get('Authorization') ?? '');
+  if (body.mode === 'buildings') return buildings(body, req.headers.get('Authorization') ?? '');
+  if (body.mode === 'map-key') return mapKey(req.headers.get('Authorization') ?? '');
+  if (body.mode === 'market-step') return marketStep(service, body);
   const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
     global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
   });

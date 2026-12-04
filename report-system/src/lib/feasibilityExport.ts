@@ -1,5 +1,6 @@
 import { triggerDownload } from './fileTypes';
 import { computeScale, SOURCE_LABEL, USE_LABEL } from './siteScale';
+import { gapText, kindLabel, marketGaps } from './market';
 import { COST_BASIS, PROJECT_STATUS, REVENUE_MODE, calc, maxLandFor, rowRevenue, sensitivity, toPy, type FeasibilityProject, type FeasibilitySettings } from './feasibility';
 
 /** 사업성 검토 내보내기: 엑셀 수지표 · 인쇄용 1장 요약 (금액 단위 천원) */
@@ -106,6 +107,18 @@ export async function exportFeasibilityExcel(p: FeasibilityProject, s: Feasibili
     (d.site.land?.plans ?? []).forEach((pl) => w2.addRow(['토지이용계획', pl, '', '', SOURCE_LABEL.check, '결정 내용 확인 필요']));
   }
 
+  if (d.market) {
+    const w3 = wb.addWorksheet('주변시세');
+    w3.columns = [{ width: 30 }, { width: 16 }, { width: 16 }, { width: 10 }, { width: 12 }, { width: 40 }];
+    w3.addRow([`주변 실거래 시세 — ${d.market.dong} · 최근 ${d.market.months}개월 · ${d.market.source === 'demo' ? '체험판 가상 숫자' : '국토부 실거래가'} (${new Date(d.market.at).toLocaleDateString('ko-KR')} 조회)`]).font = { name: '맑은 고딕', size: 12, bold: true };
+    w3.addRow([]);
+    w3.addRow(['종류', '중위 평당(만원)', '중간50% 범위', '거래 수']).font = { name: '맑은 고딕', size: 10, bold: true };
+    d.market.kinds.forEach((k) => w3.addRow([kindLabel(k.kind), k.median == null ? '' : Math.round(k.median), k.p25 == null ? '' : `${Math.round(k.p25)}~${Math.round(k.p75 ?? 0)}`, k.count]));
+    w3.addRow([]);
+    w3.addRow(['우리 값 vs 주변 시세', '우리 값(만원/평)', '주변 중위', '차이', '거래 수', '참고']).font = { name: '맑은 고딕', size: 10, bold: true };
+    marketGaps(d, d.market).forEach((g) => w3.addRow([g.label, g.ours == null ? '' : Math.round(g.ours), g.market == null ? '' : Math.round(g.market), gapText(g.gap), g.count, g.note]));
+  }
+
   const buf = await wb.xlsx.writeBuffer();
   const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   triggerDownload(url, `사업수지_${p.name.replace(/[\\/:*?"<>|]/g, '_')}.xlsx`);
@@ -140,6 +153,7 @@ export function feasibilitySummaryHtml(p: FeasibilityProject, s: FeasibilitySett
     <tr><th>건폐율/용적률</th><td>${d.coverage}% / ${d.far}%</td><th>규모</th><td>${esc(d.scale)}</td></tr>
     <tr><th>세대수</th><td>${r.units}세대</td><th>사업기간</th><td>${d.months}개월</td></tr></table>
     ${d.site ? (() => { const sc = computeScale(d.site.scale); return `<h2>규모 검토 (개략)</h2><p>${esc(d.site.scale.zoning)} · 지하 ${d.site.scale.basements}층 / 지상 ${sc.floorsAbove}층 · 연면적 ${Math.round(sc.totalM2).toLocaleString()}㎡ · ${esc(USE_LABEL[d.site.scale.use])} ${sc.units}세대 · 용적률 ${sc.appliedFar.toFixed(1)}% · 주차 필요 ${sc.parkingNeed}대${d.site.land?.officialPrice ? ` · 공시지가 ${d.site.land.officialPrice.toLocaleString()}원/㎡` : ''}</p>${(d.site.land?.plans ?? []).length ? `<p class="mut">토지이용계획: ${esc(d.site.land!.plans.join(' · '))} (확인 필요)</p>` : ''}`; })() : ''}
+    ${d.market ? `<h2>주변 시세 비교 (${esc(d.market.dong)} · 최근 ${d.market.months}개월 실거래)</h2><table><tr><th>항목</th><th class="num">우리 값(만원/평)</th><th class="num">주변 중위</th><th class="num">차이</th></tr>${marketGaps(d, d.market).filter((g) => g.ours != null).map((g) => `<tr><td>${esc(g.label)}</td><td class="num">${Math.round(g.ours!).toLocaleString()}</td><td class="num">${g.market == null ? '-' : Math.round(g.market).toLocaleString()} <span class="mut">(${g.count}건)</span></td><td class="num" style="font-weight:700;color:${g.gap == null ? '#6b7380' : g.gap <= 0 ? '#1f8a5b' : g.gap <= 0.1 ? '#b45309' : '#c81e1e'}">${gapText(g.gap)}</td></tr>`).join('')}</table>${d.market.source === 'demo' ? '<p class="mut">체험판 가상 숫자</p>' : ''}` : ''}
     <h2>지출 구성</h2>
     <table><tr><th>구분</th><th class="num">금액</th><th class="num">비율</th></tr>
     ${r.groups.map((g) => `<tr><td>${esc(g.name)}</td><td class="num">${won(g.total)}</td><td class="num">${r.cost ? ((g.total / r.cost) * 100).toFixed(1) : '0'}%</td></tr>`).join('')}

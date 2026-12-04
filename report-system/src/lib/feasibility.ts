@@ -1,5 +1,6 @@
 import type { Member } from './types';
 import type { LandInfo, ScaleInput } from './siteScale';
+import type { BuildingInfo, MarketResult, MarketSnapshot, TradeKind, TradesQuery, TradesResult } from './market';
 
 /**
  * 사업성 검토 (시행): 매출 · 지출 · 손익 개략
@@ -91,6 +92,8 @@ export interface FeasibilityData {
   groups: CostGroup[];
   /** 2단계: 주소로 찾은 토지 정보와 규모 검토 입력 (없으면 아직 안 함) */
   site?: { land: LandInfo | null; scale: ScaleInput } | null;
+  /** 3단계: 주변 실거래 시세 요약 (괴리율·보고서용) */
+  market?: MarketSnapshot | null;
 }
 
 export type ProjectStatus = 'review' | 'go' | 'hold' | 'drop';
@@ -133,6 +136,14 @@ export interface FeasibilityApi {
   remove(id: string): Promise<void>;
   /** 주소(지번·도로명)로 토지 정보 찾기: 용도지역·면적·공시지가·토지이용계획 */
   lookupLand(query: string): Promise<LandInfo>;
+  /** 사업지 주변 실거래 (국토부, 같은 법정동) */
+  trades(q: TradesQuery): Promise<TradesResult>;
+  /** 지역별 시장 동향 (분기별 중위 평당가) */
+  market(kind: TradeKind): Promise<MarketResult>;
+  /** 지금 서 있는 건물 (건축물대장 표제부) */
+  buildings(pnu: string): Promise<BuildingInfo[]>;
+  /** 배경지도 키 (브이월드, 없으면 배경 없이) */
+  mapKey(): Promise<string | null>;
 }
 
 export const canFeasibility = (me: Member | null | undefined, s: FeasibilitySettings | null) => !!me && (me.isCeo || me.isAdmin || !!s?.memberIds.includes(me.id));

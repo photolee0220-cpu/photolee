@@ -13,6 +13,8 @@ import { settingsChanged, useAppSettings } from '../lib/settings';
 import { useStore } from '../state/store';
 import { dateLabel, eok, Kpi, NumInput, pct, smallInput, STEPS, stepLabel, TONE_TEXT, won } from './feasibilityUi';
 import { ScaleTab } from './FeasibilityScale';
+import { MarketTab } from './FeasibilityMarket';
+import { TrendsView } from './FeasibilityTrends';
 
 /**
  * 사업성 검토 (시행부서): 사업지별 매출 · 지출 · 손익 개략
@@ -21,7 +23,7 @@ import { ScaleTab } from './FeasibilityScale';
  */
 
 
-type Tab = 'scale' | 'overview' | 'revenue' | 'cost' | 'result' | 'history';
+type Tab = 'scale' | 'market' | 'overview' | 'revenue' | 'cost' | 'result' | 'history';
 
 export function FeasibilityPage() {
   const { me, toast } = useStore();
@@ -30,6 +32,7 @@ export function FeasibilityPage() {
   const [open, setOpen] = useState<FeasibilityProject | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [denied, setDenied] = useState(false);
+  const [view, setView] = useState<'list' | 'trends'>('list');
 
   const load = useCallback(async () => {
     try {
@@ -66,7 +69,10 @@ export function FeasibilityPage() {
         {api.mode === 'demo' && <Badge tone="note">체험판: 가상의 숫자</Badge>}
       </PageHeader>
 
-      {list.length === 0
+      <div className="mb-4">
+        <Segmented<'list' | 'trends'> value={view} onChange={setView} options={[{ id: 'list', label: `사업 목록 ${list.length}` }, { id: 'trends', label: '시장 동향' }]} />
+      </div>
+      {view === 'trends' ? <TrendsView /> : list.length === 0
         ? <Empty title="아직 검토한 사업이 없습니다" icon={<Calculator size={28} />}>[새 사업 검토]로 시작하세요. 지출 항목은 신축매입약정 수지표(서식10) 틀로 채워져 있습니다.</Empty>
         : (
           <div className="grid gap-3">
@@ -143,6 +149,8 @@ function Editor({ initial, settings, onClose, onSaved, onDeleted }: {
     setDirty(true);
   };
   const setMeta = (patch: Partial<FeasibilityProject>) => { setP((cur) => ({ ...cur, ...patch })); setDirty(true); };
+  // 시세 요약처럼 화면이 스스로 채우는 값: '저장 안 함' 표시를 켜지 않는다 (다음 저장 때 같이 저장)
+  const setQuiet = useCallback((f: (d: FeasibilityData) => void) => setP((cur) => { const d = structuredClone(cur.data); f(d); return { ...cur, data: d }; }), []);
 
   const save = async (withVersion?: string) => {
     if (!p.name.trim()) { toast('사업명을 입력해 주세요.', 'error'); setTab('overview'); return; }
@@ -197,12 +205,13 @@ function Editor({ initial, settings, onClose, onSaved, onDeleted }: {
 
       <div className="mb-4 overflow-x-auto scrollbar-thin">
         <Segmented<Tab> value={tab} onChange={setTab} options={[
-          { id: 'scale', label: '규모 검토' }, { id: 'overview', label: '개요' }, { id: 'revenue', label: '매출' }, { id: 'cost', label: '지출' },
+          { id: 'scale', label: '규모 검토' }, { id: 'market', label: '주변 시세' }, { id: 'overview', label: '개요' }, { id: 'revenue', label: '매출' }, { id: 'cost', label: '지출' },
           { id: 'result', label: '결과·판단' }, { id: 'history', label: `기록 ${p.versions.length}` },
         ]} />
       </div>
 
       {tab === 'scale' && <ScaleTab d={p.data} setData={setData} onApplied={() => setTab('revenue')} />}
+      {tab === 'market' && <MarketTab d={p.data} setQuiet={setQuiet} />}
       {tab === 'overview' && <OverviewTab p={p} r={r} setData={setData} setMeta={setMeta} />}
       {tab === 'revenue' && <RevenueTab d={p.data} r={r} setData={setData} />}
       {tab === 'cost' && <CostTab d={p.data} r={r} setData={setData} settings={settings} />}

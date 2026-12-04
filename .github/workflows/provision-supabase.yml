@@ -18,6 +18,7 @@ jobs:
       SETUP_KEY: ${{ secrets.SETUP_KEY }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       VWORLD_API_KEY: ${{ secrets.VWORLD_API_KEY }}
+      DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
       API: https://api.supabase.com/v1
       PROJECT_NAME: sadakdari-report
       ORG_NAME: 사닥다리종합건설
@@ -152,6 +153,12 @@ jobs:
             supabase secrets set VWORLD_API_KEY="$VWORLD_API_KEY" --project-ref "$PROJECT_REF" >/dev/null && note secrets:vworld set
           else
             note secrets:vworld "not provided (주소로 토지 정보 찾기는 키를 넣은 뒤 사용)"
+          fi
+          # 사업성 검토 실거래가·건축물대장 (공공데이터포털 일반 인증키)
+          if [ -n "$DATA_GO_KR_KEY" ]; then
+            supabase secrets set DATA_GO_KR_KEY="$DATA_GO_KR_KEY" --project-ref "$PROJECT_REF" >/dev/null && note secrets:datagokr set
+          else
+            note secrets:datagokr "not provided (실거래가·건축물대장은 키를 넣은 뒤 사용)"
           fi
 
       - name: Public key
