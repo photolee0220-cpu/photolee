@@ -1234,7 +1234,8 @@ async function trades(service: Db, body: Record<string, unknown>, authHeader: st
         const pt = r?.response?.result?.point;
         const c = pt ? { lat: Number(pt.y), lng: Number(pt.x) } : null;
         coords.set(addr, c);
-        await service.from('geocode_cache').upsert({ addr, lat: c?.lat ?? null, lng: c?.lng ?? null });
+        // 진짜 결과(찾음·없음)만 보관한다 (키·접속 오류는 보관하지 않고 다음에 다시)
+        if (c || r?.response?.status === 'NOT_FOUND') await service.from('geocode_cache').upsert({ addr, lat: c?.lat ?? null, lng: c?.lng ?? null });
       } catch { /* 위치 없이 */ }
     });
   }
