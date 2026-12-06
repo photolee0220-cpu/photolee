@@ -30,7 +30,7 @@ export const hasKakao = () => !!kakaoJsKey;
 
 type MapKind = 'road' | 'sky';
 
-export function KakaoMap({ site, trades, height = 380, onFail }: { site: { lat: number; lng: number }; trades: Trade[]; height?: number; onFail?(msg: string): void }) {
+export function KakaoMap({ site, trades, outline, height = 380, onFail }: { site: { lat: number; lng: number }; trades: Trade[]; outline?: [number, number][] | null; height?: number; onFail?(msg: string): void }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<any>(null);
   const layers = useRef<{ circles: any[]; overlays: any[] }>({ circles: [], overlays: [] });
@@ -73,6 +73,12 @@ export function KakaoMap({ site, trades, height = 380, onFail }: { site: { lat: 
         ov.setMap(m);
         layers.current.overlays.push(ov, info);
       }
+      if (outline && outline.length > 2) {
+        const pg = new kakao.maps.Polygon({ path: outline.map(([la, ln]) => new kakao.maps.LatLng(la, ln)), strokeWeight: 2.5, strokeColor: '#191919', strokeOpacity: 0.9, fillColor: '#191919', fillOpacity: 0.12 });
+        pg.setMap(m);
+        layers.current.circles.push(pg);
+        outline.forEach(([la, ln]) => bounds.extend(new kakao.maps.LatLng(la, ln)));
+      }
       const pin = document.createElement('div');
       pin.innerHTML = '<div style="background:#191919;color:#fff;font:700 12px Pretendard,sans-serif;padding:4px 8px;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,.35);white-space:nowrap">사업지</div><div style="width:0;height:0;margin:0 auto;border:6px solid transparent;border-top-color:#191919"></div>';
       const siteOv = new kakao.maps.CustomOverlay({ position: center, content: pin, yAnchor: 1, zIndex: 10 });
@@ -83,11 +89,11 @@ export function KakaoMap({ site, trades, height = 380, onFail }: { site: { lat: 
         c.setMap(m);
         layers.current.circles.push(c);
       }
-      if (points.length) m.setBounds(bounds, 40, 40, 40, 40); else m.setCenter(center);
+      if (points.length || (outline && outline.length > 2)) m.setBounds(bounds, 40, 40, 40, 40); else m.setCenter(center);
     }).catch((e) => { const msg = e instanceof Error ? e.message : '카카오맵을 불러오지 못했습니다.'; setErr(msg); onFail?.(msg); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [site.lat, site.lng, trades, radius]);
+  }, [site.lat, site.lng, trades, radius, outline]);
 
   // 지도 종류 · 지적편집도
   useEffect(() => {
@@ -109,7 +115,7 @@ export function KakaoMap({ site, trades, height = 380, onFail }: { site: { lat: 
       </div>
       <div ref={box} className="w-full overflow-hidden rounded-lg border border-line bg-sunken" style={{ height }} />
       <div className="mt-2 flex flex-wrap items-center gap-3 text-[12px] text-ink-3">
-        <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-5 rounded-[3px] bg-[#191919]" />사업지</span>
+        <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-5 rounded-[3px] bg-[#191919]" />사업지{outline && outline.length > 2 ? ' (경계: 연속지적도, 참고용)' : ''}</span>
         {TRADE_KINDS.filter((k) => k.id !== 'land').map((k) => <span key={k.id} className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-full ring-2 ring-white" style={{ background: KIND_COLOR[k.id] }} />{k.label}</span>)}
         <span>· 점을 누르면 거래 정보 · 토지 거래는 지번이 가려져 지도에 없음</span>
       </div>

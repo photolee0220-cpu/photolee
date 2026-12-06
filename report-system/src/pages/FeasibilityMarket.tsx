@@ -115,7 +115,7 @@ export function MarketTab({ d, setQuiet }: { d: FeasibilityData; setQuiet(f: (d:
 
         <Card className="p-4 sm:p-5">
           <h3 className="mb-2 text-[15px] font-bold">지도</h3>
-          <SiteMap site={land!.lat != null && land!.lng != null ? { lat: land!.lat, lng: land!.lng } : res.site} trades={res.trades} mapKey={mapKey} />
+          <SiteMap site={land!.lat != null && land!.lng != null ? { lat: land!.lat, lng: land!.lng } : res.site} trades={res.trades} mapKey={mapKey} outline={land!.outline} />
         </Card>
 
         <Card className="p-0">

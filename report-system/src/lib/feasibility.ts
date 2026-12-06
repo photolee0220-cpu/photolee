@@ -57,8 +57,9 @@ export const COST_BASIS: { id: CostBasis; label: string; hint: string; auto?: bo
 ];
 
 /** 값이 어디서 왔는지 (화면에 작은 표시) */
-export type ValueSource = 'default' | 'input' | 'scale' | 'market' | 'est';
-export const VALUE_SOURCE_LABEL: Record<ValueSource, string> = { default: '기본값', input: '직접 입력', scale: '규모 검토', market: '주변 시세', est: '추정' };
+/** 값의 출처: 공공데이터(사실) · 법·조례 계산 · 회사 기준값 · 직접 입력 · 입력 필요 (est는 예전 자료의 추정값) */
+export type ValueSource = 'default' | 'input' | 'scale' | 'market' | 'public' | 'need' | 'est';
+export const VALUE_SOURCE_LABEL: Record<ValueSource, string> = { default: '회사 기준값', input: '직접 입력', scale: '법·조례 계산', market: '실거래 시세', public: '공공데이터', need: '입력 필요', est: '추정 (예전)' };
 
 export interface CostItem {
   id: string;
@@ -449,3 +450,13 @@ export function sensitivity(d: FeasibilityData, steps = [-0.1, -0.05, 0, 0.05, 0
 
 /** 비교안 목록 (기본안 포함) */
 export const scenariosOf = (d: FeasibilityData) => [{ id: 'base', name: d.altName || 'A안', data: d }, ...(d.alts ?? [])];
+
+/** 결과를 크게 좌우하는데 아직 사람이 넣지 않은 값 (토지 매입가 · 매출) */
+export function missingInputs(d: FeasibilityData): ('land' | 'revenue')[] {
+  const out: ('land' | 'revenue')[] = [];
+  const landItem = d.groups.flatMap((g) => g.items).find((i) => i.isLand);
+  if (landItem && landItem.on !== false && !(Number(landItem.value) > 0)) out.push('land');
+  const gross = d.revenueOverride != null && d.revenueOverride > 0 ? d.revenueOverride : d.rows.reduce((a, r) => a + rowRevenue(r), 0);
+  if (!(gross > 0)) out.push('revenue');
+  return out;
+}

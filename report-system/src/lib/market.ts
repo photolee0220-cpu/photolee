@@ -173,3 +173,37 @@ export function marketGaps(d: FeasibilityData, snap: MarketSnapshot | null): Gap
   }
   return rows;
 }
+
+/* ───────────── 입력 필요 칸의 참고값 (사실만: 공시지가 · 주변 실거래 중위) ───────────── */
+
+export interface RefValues {
+  /** 공시지가 × 대지면적 (천원) */
+  landOfficial: number | null;
+  /** 주변 토지 거래 평당 중위 × 대지 평 (천원) */
+  landMarket: { value: number; median: number; count: number } | null;
+  /** 매출 줄별: 주변 실거래 전용평당 중위를 공급평당(천원)으로 바꾼 값 */
+  rows: { id: string; perSupplyPy: number; median: number; count: number; kindLabel: string }[];
+  /** LH: 주변 연립·다세대(없으면 오피스텔) 전용평당 중위 × 전용 평 합계 (천원) */
+  lhTotal: { value: number; median: number; count: number; kindLabel: string } | null;
+}
+export function referenceValues(d: FeasibilityData): RefValues {
+  const land = d.site?.land ?? null;
+  const snap = d.market ?? null;
+  const k = (x: TradeKind) => snap?.kinds.find((y) => y.kind === x && y.median != null && y.count > 0) ?? null;
+  const landPy = toPy(d.landM2);
+  const lk = k('land');
+  const rows = d.rows.flatMap((r) => {
+    const kind = kindForRow(r.kind);
+    const m = kind ? k(kind) : null;
+    if (!m || !r.exclusiveM2 || !r.supplyM2) return [];
+    return [{ id: r.id, perSupplyPy: Math.round(m.median! * 10 * (r.exclusiveM2 / r.supplyM2)), median: Math.round(m.median!), count: m.count, kindLabel: kindLabel(kind!) }];
+  });
+  const lhKind = k('rowhouse') ? 'rowhouse' : k('officetel') ? 'officetel' : null;
+  const exclPy = d.rows.reduce((a, r) => a + toPy(r.exclusiveM2) * (Number(r.count) || 0), 0);
+  return {
+    landOfficial: land?.officialPrice && d.landM2 > 0 ? Math.round(land.officialPrice * d.landM2 / 1000) : null,
+    landMarket: lk && landPy > 0 ? { value: Math.round(lk.median! * 10 * landPy), median: Math.round(lk.median!), count: lk.count } : null,
+    rows,
+    lhTotal: lhKind && exclPy > 0 ? { value: Math.round(k(lhKind)!.median! * 10 * exclPy), median: Math.round(k(lhKind)!.median!), count: k(lhKind)!.count, kindLabel: kindLabel(lhKind) } : null,
+  };
+}

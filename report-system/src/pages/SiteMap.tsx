@@ -13,13 +13,13 @@ import { hasKakao, KakaoMap } from './KakaoMap';
 export { KIND_COLOR };
 
 /** 카카오맵 키가 있으면 카카오맵, 없거나 실패하면 브이월드 지도 */
-export function SiteMap(props: { site: { lat: number; lng: number } | null; trades: Trade[]; mapKey: string | null }) {
+export function SiteMap(props: { site: { lat: number; lng: number } | null; trades: Trade[]; mapKey: string | null; outline?: [number, number][] | null }) {
   const [kakaoFailed, setKakaoFailed] = useState(false);
-  if (props.site && hasKakao() && !kakaoFailed) return <KakaoMap site={props.site} trades={props.trades} onFail={() => setKakaoFailed(true)} />;
+  if (props.site && hasKakao() && !kakaoFailed) return <KakaoMap site={props.site} trades={props.trades} outline={props.outline} onFail={() => setKakaoFailed(true)} />;
   return <VworldMap {...props} />;
 }
 
-function VworldMap({ site, trades, mapKey }: { site: { lat: number; lng: number } | null; trades: Trade[]; mapKey: string | null }) {
+function VworldMap({ site, trades, mapKey, outline }: { site: { lat: number; lng: number } | null; trades: Trade[]; mapKey: string | null; outline?: [number, number][] | null }) {
   const box = useRef<HTMLDivElement>(null);
   const [cadastral, setCadastral] = useState(true);
   const [err, setErr] = useState('');
@@ -49,16 +49,18 @@ function VworldMap({ site, trades, mapKey }: { site: { lat: number; lng: number 
             .bindTooltip(`${kindLabel(t.kind)} · ${t.ym} · ${t.name || t.jibun}<br>${t.areaM2}㎡ · ${t.priceManwon.toLocaleString('ko-KR')}만원 · 평당 ${Math.round(pyManwon(t)).toLocaleString('ko-KR')}만원`)
             .addTo(map);
         }
+        if (outline && outline.length > 2) L.polygon(outline, { color: '#191919', weight: 2.5, fillOpacity: 0.12 }).addTo(map);
         L.marker([site.lat, site.lng], {
           icon: L.divIcon({ className: '', html: '<div style="width:18px;height:18px;border-radius:4px;background:#191919;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }),
           zIndexOffset: 1000,
         }).bindTooltip('사업지', { permanent: true, direction: 'top', offset: [0, -10] }).addTo(map);
-        if (points.length) map.fitBounds(L.latLngBounds([[site.lat, site.lng], ...points.map((t) => [t.lat!, t.lng!] as [number, number])]).pad(0.15), { maxZoom: 17 });
+        const pts: [number, number][] = [[site.lat, site.lng], ...points.map((t) => [t.lat!, t.lng!] as [number, number]), ...(outline ?? [])];
+        if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.15), { maxZoom: 18 });
       } catch (e) { setErr(e instanceof Error ? e.message : '지도를 열지 못했습니다.'); }
     })();
     return () => { alive = false; map?.remove(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [site?.lat, site?.lng, trades, mapKey, cadastral]);
+  }, [site?.lat, site?.lng, trades, mapKey, cadastral, outline]);
 
   if (!site) return <p className="text-[13px] text-ink-3">사업지 위치가 없어 지도를 그릴 수 없습니다.</p>;
   return (

@@ -1,6 +1,7 @@
 import { ApiError } from './api';
 import { calc, canFeasibility, fid, type CostItem, type FeasibilityApi, type FeasibilityData, type FeasibilityProject, type FeasibilitySettings } from './feasibility';
 import { fillData, productScale } from './feasibilityAuto';
+import { referenceValues } from './market';
 import type { Member } from './types';
 import type { LandInfo } from './siteScale';
 import { DEMO_BUILDINGS, DEMO_CENTER, demoMarket, demoNews, demoTrades } from './demoMarket';
@@ -58,18 +59,27 @@ export function createDemoFeasibility(ctx: { me(): Member; key: string; today: s
 }
 
 /** 체험판 예시 필지 (가상의 값) */
+/** 체험판 땅 경계: 중심에서 동서 w m · 남북 d m 직사각형 */
+const rect = (c: { lat: number; lng: number }, w: number, d: number): [number, number][] => {
+  const dl = d / 2 / 110_540, dg = w / 2 / (111_320 * Math.cos(c.lat * Math.PI / 180));
+  return [[c.lat - dl, c.lng - dg], [c.lat - dl, c.lng + dg], [c.lat + dl, c.lng + dg], [c.lat + dl, c.lng - dg], [c.lat - dl, c.lng - dg]];
+};
 export const DEMO_PARCELS: { keys: string[]; label: string; land: LandInfo; dims: [number, number] }[] = [
   {
     keys: ['○○동100-1', '100-1'], label: '서울 ○○구 ○○동 100-1', dims: [25, 40],
-    land: { address: '서울 ○○구 ○○동 100-1 (예시)', pnu: 'demo:100-1', lawdCd: '11000', dong: '○○동', addrPrefix: '서울 ○○구 ○○동', ...DEMO_CENTER['11000'], jimok: '대', zoning: '제3종일반주거지역', landM2: 1000, officialPrice: 5_200_000, priceYear: '2026', roadSide: '중로한면', shape: '세로장방', plans: ['가로구역별 최고높이 제한지역 아님 (예시)'], source: 'demo', fetchedAt: '' },
+    land: { address: '서울 ○○구 ○○동 100-1 (예시)', pnu: 'demo:100-1', lawdCd: '11000', dong: '○○동', addrPrefix: '서울 ○○구 ○○동', ...DEMO_CENTER['11000'], dims: { widthEW: 25, depthNS: 40, areaM2: 1000 }, outline: rect(DEMO_CENTER['11000'], 25, 40), jimok: '대', zoning: '제3종일반주거지역', landM2: 1000, officialPrice: 5_200_000, priceYear: '2026', roadSide: '중로한면', shape: '세로장방', plans: ['가로구역별 최고높이 제한지역 아님 (예시)'], source: 'demo', fetchedAt: '' },
   },
   {
     keys: ['△△동581', '581'], label: '서울 ○○구 △△동 581', dims: [19.4, 30],
-    land: { address: '서울 ○○구 △△동 581 (예시)', pnu: 'demo:581', lawdCd: '11001', dong: '△△동', addrPrefix: '서울 ○○구 △△동', ...DEMO_CENTER['11001'], jimok: '대', zoning: '제2종일반주거지역', landM2: 581, officialPrice: 4_100_000, priceYear: '2026', roadSide: '소로한면', shape: '세로장방', plans: ['○○ 지구단위계획구역 (예시) — 결정 내용 확인 필요'], source: 'demo', fetchedAt: '' },
+    land: { address: '서울 ○○구 △△동 581 (예시)', pnu: 'demo:581', lawdCd: '11001', dong: '△△동', addrPrefix: '서울 ○○구 △△동', ...DEMO_CENTER['11001'], dims: { widthEW: 19.4, depthNS: 30, areaM2: 581 }, outline: rect(DEMO_CENTER['11001'], 19.4, 30), jimok: '대', zoning: '제2종일반주거지역', landM2: 581, officialPrice: 4_100_000, priceYear: '2026', roadSide: '소로한면', shape: '세로장방', plans: ['○○ 지구단위계획구역 (예시) — 결정 내용 확인 필요'], source: 'demo', fetchedAt: '' },
   },
   {
     keys: ['○○시○○동20', '동20'], label: '경기 ○○시 ○○동 20', dims: [20, 30],
-    land: { address: '경기 ○○시 ○○동 20 (예시)', pnu: 'demo:20', lawdCd: '41000', dong: '○○동', addrPrefix: '경기 ○○시 ○○동', ...DEMO_CENTER['41000'], jimok: '대', zoning: '일반상업지역', landM2: 600, officialPrice: 3_000_000, priceYear: '2026', roadSide: '광대소각', shape: '사다리형', plans: [], source: 'demo', fetchedAt: '' },
+    land: { address: '경기 ○○시 ○○동 20 (예시)', pnu: 'demo:20', lawdCd: '41000', dong: '○○동', addrPrefix: '경기 ○○시 ○○동', ...DEMO_CENTER['41000'], dims: { widthEW: 20, depthNS: 30, areaM2: 600 }, outline: rect(DEMO_CENTER['41000'], 20, 30), jimok: '대', zoning: '일반상업지역', landM2: 600, officialPrice: 3_000_000, priceYear: '2026', roadSide: '광대소각', shape: '사다리형', plans: [], source: 'demo', fetchedAt: '' },
+  },
+  {
+    keys: ['○○동55', '동55'], label: '경기 ○○시 ○○동 55 (나대지·전)', dims: [24, 33],
+    land: { address: '경기 ○○시 ○○동 55 (예시)', pnu: 'demo:55', lawdCd: '41001', dong: '○○동', addrPrefix: '경기 ○○시 ○○동', ...DEMO_CENTER['41001'], dims: { widthEW: 24, depthNS: 33, areaM2: 800 }, outline: rect(DEMO_CENTER['41001'], 24, 33), jimok: '전', zoning: '제2종일반주거지역', landM2: 800, officialPrice: 1_200_000, priceYear: '2026', roadSide: '세로한면(가)', shape: '세로장방', plans: ['성장관리권역 (예시)'], source: 'demo', fetchedAt: '' },
   },
 ];
 
@@ -85,6 +95,7 @@ function samples(today: string): FeasibilityProject[] {
   const a = fillData({ product: 'lh', settings: null, land: parcel(0), scale: s0, buildings: DEMO_BUILDINGS['100-1'], trades: trades(0) });
   setKey(a, 'land_price', { value: 9_000_000, src: 'input' }); a.landSrc = 'input';
   setKey(a, 'acq_tax', { apply: 30, note: '취득세 70% 감면 적용 (예시)' });
+  a.revenueOverride = 20_000_000; a.overrideSrc = 'input'; // 담당자가 넣은 예상 감정가 (예시)
   const altB = structuredClone(a); delete altB.alts;
   setKey(altB, 'land_price', { value: 8_400_000, src: 'input' });
   a.alts = [{ id: fid('alt'), name: 'B안 (토지 6억 인하)', data: altB }];
@@ -93,6 +104,8 @@ function samples(today: string): FeasibilityProject[] {
   const s2 = { ...productScale(parcel(2), 'officetel'), far: 800, basements: 2 }; // 경기 시 조례 용적률 가정
   const b = fillData({ product: 'officetel', settings: null, land: parcel(2), scale: s2, buildings: DEMO_BUILDINGS['20'], trades: trades(2) });
   setKey(b, 'land_price', { value: 9_000_000, src: 'input' }); b.landSrc = 'input';
+  // 분양가: 주변 실거래 참고값을 [이 값 넣기]로 넣은 상태 (예시)
+  referenceValues(b).rows.forEach((rr) => { const t = b.rows.find((x) => x.id === rr.id); if (t) { t.price = rr.perSupplyPy; t.src = 'market'; } });
 
   const mk = (name: string, d: FeasibilityData, status: FeasibilityProject['status'], memo: string): FeasibilityProject => {
     const r = calc(d);

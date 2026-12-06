@@ -386,7 +386,16 @@ function LandCard({ land }: { land: LandInfo }) {
         <Info2 k="공시지가 × 면적" v={total != null ? `${won(total)}천원 (${(total / 100_000).toFixed(1)}억)` : '-'} />
         <Info2 k="도로 · 형상" v={[land.roadSide, land.shape].filter(Boolean).join(' · ') || '확인 필요'} />
       </div>
-      <p className="mt-2 text-[12px] text-ink-3">공시지가는 세금 기준 가격이라 실제 매입가(시세)와 다릅니다. 토지비는 [지출] 탭에 매입 예정가로 넣어 주세요.</p>
+      <p className="mt-2 text-[12px] text-ink-3">공시지가는 세금 기준 가격이라 실제 매입가(시세)와 다릅니다.</p>
+      {land.pnu && /^\d{19}$/.test(land.pnu) && (
+        <a href={`https://www.eum.go.kr/web/ar/lu/luLandDet.jsp?pnu=${land.pnu}&mode=search&isNoScr=script`} target="_blank" rel="noopener noreferrer"
+          className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] font-semibold text-brand hover:bg-brand-soft">
+          토지이음에서 토지이용계획확인원 보기 ↗
+        </a>
+      )}
+      {land.plans.some((p) => /지구단위|정비|재개발|재건축|특별계획/.test(p)) && (
+        <p className="mt-2 rounded-lg bg-warn-soft px-3 py-2 text-[12.5px] text-warn"><b>지구단위계획·정비구역 안의 땅입니다.</b> 실제 건폐율·용적률·높이는 그 계획에서 정한 값을 따릅니다 (공공 API로는 받을 수 없음). 토지이음에서 결정 내용을 확인하고 [검토 조건]의 건폐율·용적률 칸에 넣어 주세요.</p>
+      )}
     </Card>
   );
 }

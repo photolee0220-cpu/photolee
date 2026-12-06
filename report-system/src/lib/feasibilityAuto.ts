@@ -46,37 +46,32 @@ export function fillData(o: {
 
   // 시세 요약
   const kinds = o.trades ? TRADE_KINDS.map((k) => summarize(o.trades!.trades, k.id)) : [];
-  const med = (k: string) => kinds.find((x) => x.kind === k)?.median ?? null;
   if (o.trades) d.market = { at: o.trades.fetchedAt, months: 24, dong: o.land?.dong ?? '', kinds, source: o.trades.source } satisfies MarketSnapshot;
 
-  // 매출 표: 규모 검토의 세대수·면적 → 단가는 주변 시세 (전용평당 만원 → 공급평당 천원)
+  // 매출 표: 규모 검토의 세대수·면적만 채운다. 분양가·감정가는 사람이 넣는다 (주변 실거래는 참고값으로 화면에 보여 줌)
   const supply = s.efficiency > 0 ? r1(s.unitM2 / (s.efficiency / 100)) : s.unitM2;
   const rows: RevenueRow[] = [];
-  const resKind = o.product === 'officetel' ? 'officetel' : 'rowhouse';
   const resLabel = o.product === 'officetel' ? '오피스텔' : o.product === 'lh' ? '도시형생활주택 (LH 매입)' : '도시형생활주택';
-  if (sc.units > 0) {
-    const m = med(resKind);
-    const perSupplyPy = m != null ? Math.round(m * 10 * (s.unitM2 / supply)) : 0;
-    rows.push({ id: fid('rv'), kind: resLabel, type: `${s.unitM2}㎡`, exclusiveM2: s.unitM2, supplyM2: supply, count: sc.units, priceMode: 'pyeong', price: o.product === 'lh' ? 0 : perSupplyPy, src: m != null && o.product !== 'lh' ? 'market' : 'default' });
-  }
-  if (sc.retailM2 > 0) {
-    const m = med('commercial');
-    rows.push({ id: fid('rv'), kind: '근린생활시설', type: '상가', exclusiveM2: r1(sc.retailM2 * 0.8), supplyM2: r1(sc.retailM2), count: 1, priceMode: 'pyeong', price: m != null ? Math.round(m * 10) : 0, src: m != null ? 'market' : 'default' });
-  }
+  if (sc.units > 0) rows.push({ id: fid('rv'), kind: resLabel, type: `${s.unitM2}㎡`, exclusiveM2: s.unitM2, supplyM2: supply, count: sc.units, priceMode: o.product === 'lh' ? 'unit' : 'pyeong', price: 0, src: o.product === 'lh' ? 'scale' : 'need' });
+  if (sc.retailM2 > 0) rows.push({ id: fid('rv'), kind: '근린생활시설', type: '상가', exclusiveM2: r1(sc.retailM2 * 0.8), supplyM2: r1(sc.retailM2), count: 1, priceMode: 'pyeong', price: 0, src: 'need' });
   if (rows.length) d.rows = rows;
-  // LH: 매출 = 예상 감정가. 주변 연립·다세대 시세의 90%로 추정 (감정평가는 보통 시세보다 낮게 나온다고 보고)
-  if (o.product === 'lh') {
-    const m = med('rowhouse') ?? med('officetel');
-    const exclPy = rows.reduce((a, r) => a + toPy(r.exclusiveM2) * r.count, 0);
-    if (m != null && exclPy > 0) { d.revenueOverride = Math.round(m * 10 * exclPy * 0.9); d.overrideSrc = 'est'; }
-  }
+  if (o.product === 'lh') d.overrideSrc = 'need';
 
-  // 지출: 토지비 (주변 토지 시세 → 없으면 공시지가 × 1.3), 철거 면적 (건축물대장)
+  // 지출: 토지 매입가는 사람이 넣는다 (공시지가·주변 토지 거래는 참고값으로 화면에 보여 줌)
   const landItem = d.groups.flatMap((g) => g.items).find((i) => i.isLand);
-  const landMed = med('land');
-  if (landItem) {
-    if (landMed != null && s.landM2 > 0) { landItem.value = Math.round(landMed * 10 * toPy(s.landM2)); landItem.src = 'market'; d.landSrc = 'market'; }
-    else if (o.land?.officialPrice && s.landM2 > 0) { landItem.value = Math.round(o.land.officialPrice * s.landM2 / 1000 * 1.3); landItem.src = 'est'; d.landSrc = 'est'; landItem.note = '공시지가 × 1.3으로 추정한 값입니다. 실제 매입 예정가로 고쳐 주세요'; }
+  if (landItem) { landItem.value = 0; landItem.src = 'need'; d.landSrc = 'need'; }
+  // 지목이 대지가 아니면 전용 부담금 (법정 공식이 있는 것만 계산)
+  const jimok = o.land?.jimok ?? '';
+  const landGroup = d.groups.find((g) => g.items.some((i) => i.isLand));
+  if (landGroup && /^(전|답|과수원)$/.test(jimok) && o.land?.officialPrice && s.landM2 > 0) {
+    const perM2 = Math.min(o.land.officialPrice * 0.3, 50_000);
+    landGroup.items.push({ id: fid('ci'), key: 'farmland', name: '농지보전부담금', basis: 'amount', value: Math.round(perM2 * s.landM2 / 1000), src: 'scale', on: true,
+      note: `농지법: 개별공시지가 ${o.land.officialPrice.toLocaleString()}원 × 30% (㎡당 5만원 상한) = ㎡당 ${Math.round(perM2).toLocaleString()}원 × ${s.landM2}㎡. 감면 대상인지 확인` });
+  } else if (landGroup && jimok === '임야') {
+    landGroup.items.push({ id: fid('ci'), key: 'forest', name: '대체산림자원조성비', basis: 'amount', value: 0, src: 'need', on: true,
+      note: '산지관리법: (산림청 고시 ㎡당 단가 + 개별공시지가의 1%) × 전용 면적. 올해 고시 단가를 확인해 넣어 주세요' });
+  } else if (landGroup && jimok && !/^대$/.test(jimok)) {
+    landGroup.items.push({ id: fid('ci'), key: 'conversion', name: `${jimok} → 대지 전환 비용`, basis: 'amount', value: 0, src: 'need', on: true, note: `지목이 '${jimok}'입니다. 개발행위·전용 부담금이 있는지 확인해 넣어 주세요` });
   }
   const total = o.buildings.reduce((a, b) => a + b.totalM2, 0);
   const demolish = d.groups.flatMap((g) => g.items).find((i) => i.key === 'demolish');

@@ -3,11 +3,11 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { Badge, Button, Card, cx, Field, Select, Toggle } from '../components/ui';
 import { api } from '../lib/client';
 import {
-  DEFAULT_FINANCE, PRODUCTS, PROJECT_STATUS, VALUE_SOURCE_LABEL, calc, fid, maxLandFor, productOf, scenariosOf, toPy,
+  DEFAULT_FINANCE, PRODUCTS, PROJECT_STATUS, VALUE_SOURCE_LABEL, calc, fid, maxLandFor, missingInputs, productOf, scenariosOf, toPy,
   type FeasibilityData, type FeasibilityProject, type FeasibilitySettings, type ProductType, type ProjectStatus, type Result,
 } from '../lib/feasibility';
 import { exportFeasibilityExcel, feasibilitySummaryHtml, judge } from '../lib/feasibilityExport';
-import { gapText, gapTone, marketGaps } from '../lib/market';
+import { gapText, gapTone, marketGaps, referenceValues } from '../lib/market';
 import { useStore } from '../state/store';
 import { CostTab, HistoryTab, PrintModal, ResultTab, RevenueTab, SnapshotModal, SrcTag } from './Feasibility';
 import { MarketTab } from './FeasibilityMarket';
@@ -182,8 +182,14 @@ function ResultPanel({ d, r, settings, onSheet }: { d: FeasibilityData; r: Resul
   const j = judge(r.margin, settings);
   const ml = useMemo(() => maxLandFor(d, settings.good / 100), [d, settings.good]);
   const landGap = marketGaps(d, d.market ?? null).find((g) => g.key === 'land');
+  const miss = missingInputs(d);
   return (
     <Card className="p-4 lg:sticky lg:top-16">
+      {miss.length > 0 && (
+        <button type="button" onClick={() => onSheet('proforma')} className="mb-3 w-full rounded-lg bg-warn-soft px-3 py-2 text-left text-[12.5px] font-semibold text-warn">
+          입력 필요: {miss.map((m) => (m === 'land' ? '토지 매입가' : productOf(d) === 'lh' ? 'LH 예상 감정가' : '분양가')).join(' · ')} — 아래 결과는 아직 의미가 없습니다
+        </button>
+      )}
       <div className="flex items-baseline justify-between">
         <span className="text-[12.5px] font-semibold text-ink-3">수익률 (매출 대비)</span>
         <span className={cx('rounded-full px-2 py-0.5 text-[11.5px] font-bold', j.tone === 'ok' ? 'bg-ok-soft text-ok' : j.tone === 'warn' ? 'bg-warn-soft text-warn' : j.tone === 'danger' ? 'bg-danger-soft text-danger' : 'bg-sunken text-ink-3')}>{j.label}</span>
@@ -191,6 +197,12 @@ function ResultPanel({ d, r, settings, onSheet }: { d: FeasibilityData; r: Resul
       <div className={cx('mt-1 text-[34px] font-extrabold leading-none tracking-[-0.03em] tabular-nums', TONE_TEXT[j.tone])}>{pct(r.margin)}</div>
       <div className="mt-1 text-[12px] text-ink-3">기준: {settings.good}% 이상 양호 · {settings.low}% 미만 부족</div>
 
+      {miss.length > 0 ? (
+        <dl className="mt-4 grid gap-1.5 text-[13.5px]">
+          <Line k="지금까지 지출" v={r.cost} />
+          <div className="flex justify-between text-ink-3"><dt>사업이익 · 수익률</dt><dd>입력 후 계산</dd></div>
+        </dl>
+      ) : (<>
       <dl className="mt-4 grid gap-1.5 text-[13.5px]">
         <Line k="매출" v={r.revenue} sub={r.vat > 0 ? `부가세 ${eok(r.vat)} 제외` : undefined} />
         <Line k="지출" v={r.cost} />
@@ -220,6 +232,7 @@ function ResultPanel({ d, r, settings, onSheet }: { d: FeasibilityData; r: Resul
           </button>
         )}
       </div>
+      </>)}
     </Card>
   );
 }
@@ -257,6 +270,7 @@ function ProformaSheet({ d, r, setData, onSheet }: { d: FeasibilityData; r: Resu
   const setFin = (k: keyof typeof fin, v: number) => setData((x) => { x.finance = { ...(x.finance ?? { ...DEFAULT_FINANCE }), [k]: v }; });
   return (
     <div>
+      <NeedCard d={d} setData={setData} />
       <Section no="0" title="사업 개요" open={false} right={<span className="text-[12.5px] text-ink-3">{d.zoning || '용도지역 —'} · 대지 {toPy(d.landM2).toFixed(0)}평 · 연면적 {r.gfaPy.toFixed(0)}평 · {r.units}세대</span>}>
         <Card className="p-4">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -279,7 +293,7 @@ function ProformaSheet({ d, r, setData, onSheet }: { d: FeasibilityData; r: Resu
 
       <Section no="Ⅰ" title="수입" right={<span className="text-[13px] font-bold tabular-nums">{eok(r.revenue)}</span>}>
         <RevenueTab d={d} r={r} setData={setData} />
-        {d.overrideSrc && d.revenueOverride != null && <p className="mt-2 text-[12px] text-ink-3">매출 합계 <SrcTag src={d.overrideSrc} /> — {d.overrideSrc === 'est' ? '주변 연립·다세대 시세의 90%로 추정한 예상 감정가입니다. LH 감정 결과나 예상가로 고쳐 주세요.' : VALUE_SOURCE_LABEL[d.overrideSrc]}</p>}
+        {d.overrideSrc && d.overrideSrc !== 'need' && d.revenueOverride != null && <p className="mt-2 text-[12px] text-ink-3">매출 합계 출처: <SrcTag src={d.overrideSrc} /> {d.overrideSrc === 'est' ? '예전에 추정한 값입니다. 실제 값으로 바꿔 주세요.' : VALUE_SOURCE_LABEL[d.overrideSrc]}</p>}
         <Card className="mt-3 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Toggle checked={d.vatOn ?? (d.product ? d.product !== 'lh' : false)} onChange={(v) => setData((x) => { x.vatOn = v; })} label={<>부가세 계산 <span className="text-ink-3">오피스텔·상가·85㎡ 초과 주택의 건물분 10%를 매출에서 뺌</span></>} />
@@ -373,7 +387,7 @@ function SummarySheet({ d, r, settings, scen, opts }: { d: FeasibilityData; r: R
       {land?.lat != null && land.lng != null && (
         <Card className="p-4">
           <h3 className="mb-2 text-[15px] font-bold">위치</h3>
-          <SiteMap site={{ lat: land.lat, lng: land.lng }} trades={[]} mapKey={mapKey} />
+          <SiteMap site={{ lat: land.lat, lng: land.lng }} trades={[]} mapKey={mapKey} outline={land.outline} />
         </Card>
       )}
       <ResultTab d={d} r={r} settings={settings} />
@@ -429,5 +443,67 @@ function CompareSheet({ scen, settings, opts, active, onPick, onAdd }: { scen: R
       </table>
       <p className="px-4 py-2.5 text-[12px] text-ink-3">안 이름을 누르면 그 안의 사업수지표로 갑니다. 판정 기준 {settings.good}% / {settings.low}%.</p>
     </Card>
+  );
+}
+
+/* ───────────── 입력 필요 (결과를 좌우하는 값은 사람이 넣는다) ───────────── */
+
+function NeedCard({ d, setData }: { d: FeasibilityData; setData(f: (d: FeasibilityData) => void): void }) {
+  const miss = missingInputs(d);
+  const ref = referenceValues(d);
+  const product = productOf(d);
+  const landItem = d.groups.flatMap((g) => g.items).find((i) => i.isLand);
+  const setLand = (v: number) => setData((x) => { const it = x.groups.flatMap((g) => g.items).find((i) => i.isLand); if (it) { it.value = v; it.src = 'input'; } x.landSrc = 'input'; });
+  const done = miss.length === 0;
+  return (
+    <Card className={cx('mb-5 p-4', done ? 'border-ok/40' : 'border-warn/50 bg-warn-soft/30')}>
+      <p className="text-[14px] font-bold">{done ? '핵심 값 2개 입력 완료' : `입력 필요 ${miss.length}개 — 결과를 좌우하는 값은 직접 넣어 주세요`}</p>
+      <p className="mt-0.5 text-[12px] text-ink-3">아래 참고값은 공시지가·국토부 실거래가 같은 <b>사실 자료</b>입니다. 신축 분양가·실제 매입가와는 다를 수 있습니다.</p>
+      <div className="mt-3 grid gap-3 lg:grid-cols-2">
+        <div className="rounded-lg bg-surface p-3">
+          <div className="flex items-center gap-2"><b className="text-[13.5px]">① 토지 매입가</b>{landItem?.src === 'need' || !(Number(landItem?.value) > 0) ? <SrcTag src="need" /> : <SrcTag src={landItem?.src ?? 'input'} />}</div>
+          <div className="mt-2 max-w-[260px]"><NumInput value={landItem?.value ?? 0} suffix="천원" onChange={setLand} /></div>
+          <ul className="mt-2 grid gap-1 text-[12.5px] text-ink-2">
+            {ref.landOfficial != null && <RefLine label="공시지가 × 대지면적" v={ref.landOfficial} onUse={() => setLand(ref.landOfficial!)} />}
+            {ref.landMarket && <RefLine label={`주변 토지 거래 중위 평당 ${ref.landMarket.median.toLocaleString()}만원 × 대지 ${toPy(d.landM2).toFixed(1)}평 (${ref.landMarket.count}건)`} v={ref.landMarket.value} onUse={() => setLand(ref.landMarket!.value)} />}
+            {ref.landOfficial == null && !ref.landMarket && <li className="text-ink-3">참고할 공시지가·거래가 없습니다.</li>}
+          </ul>
+        </div>
+        <div className="rounded-lg bg-surface p-3">
+          <div className="flex items-center gap-2"><b className="text-[13.5px]">② {product === 'lh' ? 'LH 예상 감정가 (매출 합계)' : '분양가'}</b>{miss.includes('revenue') ? <SrcTag src="need" /> : <SrcTag src="input" />}</div>
+          {product === 'lh' ? (<>
+            <div className="mt-2 max-w-[260px]"><NumInput value={d.revenueOverride ?? 0} suffix="천원" onChange={(v) => setData((x) => { x.revenueOverride = v; x.overrideSrc = 'input'; })} /></div>
+            <ul className="mt-2 grid gap-1 text-[12.5px] text-ink-2">
+              {ref.lhTotal ? <RefLine label={`주변 ${ref.lhTotal.kindLabel} 거래 전용평당 중위 ${ref.lhTotal.median.toLocaleString()}만원 × 전용 합계 (${ref.lhTotal.count}건, 대부분 기존 건물)`} v={ref.lhTotal.value} onUse={() => setData((x) => { x.revenueOverride = ref.lhTotal!.value; x.overrideSrc = 'market'; })} /> : <li className="text-ink-3">참고할 주변 거래가 없습니다.</li>}
+              <li className="text-ink-3">LH 감정평가(2개 법인 평균)는 시세와 다르게 나올 수 있습니다. 감정 결과나 담당 판단 값을 넣어 주세요.</li>
+            </ul>
+          </>) : (
+            <ul className="mt-2 grid gap-2 text-[12.5px]">
+              {d.rows.map((r) => {
+                const rr = ref.rows.find((x) => x.id === r.id);
+                return (
+                  <li key={r.id}>
+                    <div className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate font-semibold">{r.kind || '타입'} {r.type} · {r.count}{r.kind.includes('근린') ? '개' : '세대'}</span>
+                      <div className="w-[170px]"><NumInput value={r.price} suffix={r.priceMode === 'unit' ? '천원/호' : '천원/공급평'} onChange={(v) => setData((x) => { const t = x.rows.find((y) => y.id === r.id); if (t) { t.price = v; t.src = 'input'; } })} /></div>
+                    </div>
+                    {rr && <div className="mt-1 text-ink-2"><RefLine label={`주변 ${rr.kindLabel} 거래 전용평당 중위 ${rr.median.toLocaleString()}만원 → 공급평당 (${rr.count}건)`} v={rr.perSupplyPy} onUse={() => setData((x) => { const t = x.rows.find((y) => y.id === r.id); if (t) { t.price = rr.perSupplyPy; t.priceMode = 'pyeong'; t.src = 'market'; } })} /></div>}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function RefLine({ label, v, onUse }: { label: string; v: number; onUse(): void }) {
+  return (
+    <li className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+      <span className="min-w-0 flex-1">{label}</span>
+      <b className="tabular-nums">{eok(v)}</b>
+      <button type="button" onClick={onUse} className="rounded-md border border-line px-1.5 py-0.5 text-[11.5px] font-semibold text-brand hover:bg-brand-soft">이 값 넣기</button>
+    </li>
   );
 }

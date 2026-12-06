@@ -1128,7 +1128,31 @@ async function land(body: Record<string, unknown>, authHeader: string): Promise<
     const dongM = parcelAddr.match(/(\S+(?:동|가|리|읍|면))(?:\d+가)?\s+(?:산\s*)?\d/);
     const dong = dongM ? dongM[1] : '';
     const lng = Number(item.point?.x), lat = Number(item.point?.y);
+    // 4) 땅 모양 (연속지적도): 남북 깊이·동서 폭 (일조 사선 계산용)과 경계선 (지도용). 참고용 도면이라 측량값은 아님
+    let outline: [number, number][] | null = null;
+    let dims: { widthEW: number; depthNS: number; areaM2: number } | null = null;
+    try {
+      const g = new URL('https://api.vworld.kr/req/data');
+      Object.entries({ service: 'data', request: 'GetFeature', data: 'LP_PA_CBND_BUBUN', key, domain, format: 'json', crs: 'EPSG:4326', size: '1', page: '1', geometry: 'true', attribute: 'false', attrFilter: `pnu:=:${pnu}` }).forEach(([k, v]) => g.searchParams.set(k, v));
+      const gj = await get(g.toString());
+      const geom = gj?.response?.result?.featureCollection?.features?.[0]?.geometry;
+      const ring: number[][] | undefined = geom?.type === 'MultiPolygon' ? geom.coordinates?.[0]?.[0] : geom?.type === 'Polygon' ? geom.coordinates?.[0] : undefined;
+      if (ring && ring.length >= 4) {
+        const lat0 = ring.reduce((a, p) => a + p[1], 0) / ring.length;
+        const lng0 = ring.reduce((a, p) => a + p[0], 0) / ring.length;
+        const xy = ring.map(([x, y]) => [(x - lng0) * 111_320 * Math.cos(lat0 * Math.PI / 180), (y - lat0) * 110_540]);
+        let area = 0;
+        for (let i = 0; i < xy.length - 1; i++) area += xy[i][0] * xy[i + 1][1] - xy[i + 1][0] * xy[i][1];
+        area = Math.abs(area) / 2;
+        const ys = xy.map((p) => p[1]);
+        const depth = Math.max(...ys) - Math.min(...ys);
+        if (depth > 1 && area > 1) dims = { depthNS: Math.round(depth * 10) / 10, widthEW: Math.round((area / depth) * 10) / 10, areaM2: Math.round(area) };
+        const step = Math.max(1, Math.ceil(ring.length / 200));
+        outline = ring.filter((_, i) => i % step === 0).map(([x, y]) => [Math.round(y * 1e7) / 1e7, Math.round(x * 1e7) / 1e7]);
+      }
+    } catch { /* 모양 없이 */ }
     return json({ land: {
+      outline, dims,
       address, pnu, jimok: String(latest.lndcgrCodeNm ?? ''), zoning,
       lawdCd: pnu.slice(0, 5), dong, addrPrefix: dong ? parcelAddr.slice(0, parcelAddr.indexOf(dong) + dong.length) : null,
       lat: Number.isFinite(lat) ? lat : null, lng: Number.isFinite(lng) ? lng : null,

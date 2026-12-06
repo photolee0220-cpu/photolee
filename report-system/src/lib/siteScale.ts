@@ -38,6 +38,10 @@ export interface LandInfo {
   /** 위치 (지도) */
   lat?: number | null;
   lng?: number | null;
+  /** 연속지적도 경계 [위도, 경도] (참고용 도면) */
+  outline?: [number, number][] | null;
+  /** 경계에서 계산한 남북 깊이 · 동서 폭(면적 ÷ 깊이) */
+  dims?: { widthEW: number; depthNS: number; areaM2: number } | null;
 }
 
 /* ───────────── 용도지역별 건폐율·용적률 ───────────── */
@@ -125,7 +129,7 @@ export function defaultScale(land?: Partial<LandInfo>): ScaleInput {
     region: regionOf(land?.address ?? ''), zoning, landM2: land?.landM2 ?? 0, lossM2: 0, coverage: null, far: null,
     use: 'dosi', firstFloor: 'piloti', firstHeight: 4.0, floorHeight: 3.0, unitM2: 27, efficiency: 65,
     basements: 0, basementRatio: 70, parkingPerUnit: 0.6, retailPerCar: 134,
-    sunlight: !!z?.residential, depthNS: 0, widthEW: 0, southGap: 1, sideGap: 1,
+    sunlight: !!z?.residential, depthNS: land?.dims?.depthNS ?? 0, widthEW: land?.dims?.widthEW ?? 0, southGap: 1, sideGap: 1,
   };
 }
 

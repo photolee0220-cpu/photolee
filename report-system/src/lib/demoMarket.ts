@@ -17,6 +17,7 @@ export const DEMO_CENTER: Record<string, { lat: number; lng: number }> = {
   '11000': { lat: 37.5400, lng: 127.0500 },
   '11001': { lat: 37.5700, lng: 126.9300 },
   '41000': { lat: 37.3900, lng: 126.9500 },
+  '41001': { lat: 37.2700, lng: 127.0300 },
 };
 
 export function demoTrades(q: TradesQuery, today: string): TradesResult {
@@ -76,6 +77,7 @@ export const DEMO_BUILDINGS: Record<string, BuildingInfo[]> = {
   ],
   '581': [{ name: '', mainUse: '다가구주택', structure: '철근콘크리트구조', totalM2: 412.3, archM2: 198.6, floorsAbove: 3, floorsBelow: 1, approvedOn: '1993-08-14' }],
   '20': [],
+  '55': [],
 };
 
 /** 체험판 뉴스·법령 (가상의 제목, 링크 없음) */

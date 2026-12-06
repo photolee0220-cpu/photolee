@@ -33,7 +33,7 @@ export function StartCard({ settings, onCreated }: { settings: FeasibilitySettin
     setBusy(true); setWhy(null); setCands([]); setSteps({});
     try {
       const p = await analyzeSite({ query, exact, product, settings, me: me.id, onStep: (k, st, note) => setSteps((cur) => ({ ...cur, [k]: { st, note } })) });
-      toast('사업수지표를 만들었습니다. 값마다 출처가 표시되어 있으니 실제 값으로 고쳐 주세요.');
+      toast('사업수지 초안을 만들었습니다. 맨 위 [입력 필요] 2개를 넣으면 결과가 나옵니다.');
       onCreated(p);
     } catch (e) {
       const c = (e as { candidates?: string[] }).candidates;
@@ -55,9 +55,9 @@ export function StartCard({ settings, onCreated }: { settings: FeasibilitySettin
     <Card className="mb-6 overflow-hidden p-0">
       <div className="px-5 pb-6 pt-7 sm:px-10 sm:pt-9">
         <h2 className="text-center text-[24px] font-extrabold leading-tight tracking-[-0.03em] sm:text-[30px]">
-          주소만 넣으면, <span className="text-brand">사업수지</span>가 나옵니다.
+          주소만 넣으면, <span className="text-brand">사업수지 초안</span>이 나옵니다.
         </h2>
-        <p className="mt-2 text-center text-[13.5px] text-ink-3">토지 정보 · 지을 수 있는 규모 · 주변 실거래 시세를 모아 사업수지표를 채웁니다.</p>
+        <p className="mt-2 text-center text-[13.5px] text-ink-3">공공데이터(토지·건물·실거래)와 법규로 계산할 수 있는 칸을 채웁니다. 토지 매입가와 분양가·감정가는 참고값을 보고 직접 넣습니다.</p>
 
         <div className="mx-auto mt-6 max-w-[760px]">
           <p className="mb-2 text-[12.5px] font-semibold text-ink-3">사업 유형</p>

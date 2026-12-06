@@ -327,7 +327,7 @@ export function CostRow({ it, amount, formula, r, onChange, onRemove }: { it: Co
 
 /** 값의 출처 작은 표시 */
 export function SrcTag({ src }: { src: ValueSource }) {
-  const tone = src === 'market' ? 'bg-brand-soft text-brand-ink' : src === 'est' ? 'bg-warn-soft text-warn' : src === 'scale' ? 'bg-ok-soft text-ok' : 'bg-sunken text-ink-3';
+  const tone = src === 'market' || src === 'public' ? 'bg-brand-soft text-brand-ink' : src === 'need' || src === 'est' ? 'bg-warn-soft text-warn' : src === 'scale' ? 'bg-ok-soft text-ok' : 'bg-sunken text-ink-3';
   return <span className={cx('mt-0.5 inline-block rounded px-1.5 text-[10.5px] font-semibold leading-[16px]', tone)}>{VALUE_SOURCE_LABEL[src]}</span>;
 }
 
