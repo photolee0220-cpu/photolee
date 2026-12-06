@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-04T08:18:45Z",
+  "at": "2026-12-06T14:12:23Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -19,12 +19,12 @@
     {
       "check": "인원 목록",
       "ok": true,
-      "detail": "44명"
+      "detail": "45명"
     },
     {
       "check": "보고 칸",
       "ok": true,
-      "detail": "295칸"
+      "detail": "336칸"
     },
     {
       "check": "현장",
@@ -179,7 +179,7 @@
     {
       "check": "백업 만들기",
       "ok": true,
-      "detail": "최신 백업 636793바이트"
+      "detail": "최신 백업 677215바이트"
     },
     {
       "check": "알림 서버: 서명 키",
@@ -674,7 +674,7 @@
     {
       "check": "사업성: 토지 정보(브이월드)",
       "ok": true,
-      "detail": "용도지역 일반상업지역 · 면적 12709.4㎡ · 공시지가 있음 · 계획 16건 · 시군구 11140 · 동 있음 · 위치 있음"
+      "detail": "용도지역 일반상업지역 · 면적 12709.4㎡ · 공시지가 있음 · 계획 16건 · 시군구 11140 · 동 있음 · 위치 있음 · 경계 39점 · 깊이 93.6m 폭 135.4m 면적 12672㎡"
     },
     {
       "check": "사업성: 시·구 없는 주소 → 후보 제시",
@@ -688,8 +688,8 @@
     },
     {
       "check": "사업성: 건축물대장",
-      "ok": true,
-      "detail": "2동 · 연면적 채워짐 2 · 용도 업무시설"
+      "ok": false,
+      "detail": "{\"error\":\"건축물대장 조회 오류: HTTP 503\"}"
     },
     {
       "check": "사업성: 실거래가(공공데이터포털)",
@@ -704,12 +704,27 @@
     {
       "check": "사업성: 시장 동향 모으기",
       "ok": true,
-      "detail": "{\"fetched\":6,\"failed\":1,\"skipped\":1,\"remaining\":5198,\"blocked\":[\"rowhouse\"],\"error\":\"rowhouse: 실거래가 조회 오류: 등록되지 않은 서비스키\"}"
+      "detail": "{\"fetched\":6,\"failed\":1,\"skipped\":1,\"remaining\":4469,\"blocked\":[\"rowhouse\"],\"error\":\"rowhouse: 실거래가 조회 오류: 등록되지 않은 서비스키\"}"
     },
     {
       "check": "사업성: 시장 동향 통계(admin 읽기)",
       "ok": true,
-      "detail": "168칸"
+      "detail": "513칸"
+    },
+    {
+      "check": "사업성: 뉴스·법령 모으기",
+      "ok": true,
+      "detail": "{\"queries\":17,\"found\":105,\"added\":105,\"failed\":0}"
+    },
+    {
+      "check": "사업성: 뉴스·법령 표(admin 읽기)",
+      "ok": true,
+      "detail": "\"뉴스 75 · 법령 17 · 공고 13\""
+    },
+    {
+      "check": "사업성: 카카오맵 키(사이트 설정)",
+      "ok": true,
+      "detail": "있음"
     },
     {
       "check": "market_stats: 로그인 안 한 사람 차단",
@@ -723,6 +738,11 @@
     },
     {
       "check": "feasibility_projects: 로그인 안 한 사람 차단",
+      "ok": true,
+      "detail": "0건"
+    },
+    {
+      "check": "feasibility_news: 로그인 안 한 사람 차단",
       "ok": true,
       "detail": "0건"
     },
@@ -744,7 +764,7 @@
     {
       "check": "업무 분석: 지난주 컨설팅 분석(Opus 배치)",
       "ok": true,
-      "detail": "2026-11-30 주 · 부서 13곳 중 168곳 저장 · {\"opus\":0,\"tasks\":0,\"ideas\":0,\"withAsIs\":0,\"evidence\":0}"
+      "detail": "2026-11-30 주 · 부서 13곳 중 \"뉴스 75 · 법령 17 · 공고 13\"곳 저장 · {\"opus\":0,\"tasks\":0,\"ideas\":0,\"withAsIs\":0,\"evidence\":0}"
     }
   ]
 }
