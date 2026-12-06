@@ -94,7 +94,7 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
     onApplied();
   };
 
-  const limit = zoneLimit(s.zoning, s.region);
+  const limit = zoneLimit(s.zoning, s.region, s.lawdCd);
   const zone = zoneOf(s.zoning);
 
   return (
@@ -141,7 +141,7 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
           <h3 className="mb-3 text-[15px] font-bold">검토 조건</h3>
           <div className="grid gap-3">
             <Group label="지역 기준">
-              <Segmented<Region> value={s.region} onChange={(v) => setS({ region: v })} options={(['seoul', 'gyeonggi', 'other'] as Region[]).map((id) => ({ id, label: REGION_LABEL[id] }))} />
+              <Segmented<Region> value={s.region} onChange={(v) => setS({ region: v })} options={(['seoul', 'gyeonggi', 'incheon', 'other'] as Region[]).map((id) => ({ id, label: REGION_LABEL[id] }))} />
             </Group>
             <Field label="용도지역">
               <Select value={zone?.name ?? ''} onChange={(e) => setS({ zoning: e.target.value, sunlight: !!zoneOf(e.target.value)?.residential })} className="!h-9">

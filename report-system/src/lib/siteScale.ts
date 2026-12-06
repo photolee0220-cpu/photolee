@@ -1,12 +1,13 @@
+import { ordinanceLimit } from './ordinance';
 /**
  * 사업성 검토 2단계: 주소 → 토지 정보 → 개략 규모 검토 (짓다·플렉시티 같은 '사전 규모 검토'의 간단판)
  *  · 계산은 정해진 공식만 (AI 없음). 모든 값에 '어디서 나온 값인지'(출처)를 붙인다
  *  · 모르는 값은 채우지 않고 '확인 필요'로 남긴다. 건축사 검토를 대신하지 않는다
  */
 
-export type Region = 'seoul' | 'gyeonggi' | 'other';
-export const REGION_LABEL: Record<Region, string> = { seoul: '서울', gyeonggi: '경기', other: '기타' };
-export const regionOf = (address: string): Region => (/^\s*서울/.test(address) ? 'seoul' : /^\s*경기/.test(address) ? 'gyeonggi' : 'other');
+export type Region = 'seoul' | 'gyeonggi' | 'incheon' | 'other';
+export const REGION_LABEL: Record<Region, string> = { seoul: '서울', gyeonggi: '경기', incheon: '인천', other: '기타' };
+export const regionOf = (address: string): Region => (/^\s*서울/.test(address) ? 'seoul' : /^\s*경기/.test(address) ? 'gyeonggi' : /^\s*인천/.test(address) ? 'incheon' : 'other');
 
 /** 값의 출처 */
 export type Source = 'public' | 'ordinance' | 'law' | 'assume' | 'input' | 'calc' | 'check';
@@ -61,19 +62,25 @@ export const ZONES: Zone[] = [
   { name: '유통상업지역', lawCov: 80, lawFar: 1100, seoulCov: 60, seoulFar: 600, residential: false },
   { name: '준공업지역', lawCov: 70, lawFar: 400, seoulCov: 60, seoulFar: 400, residential: false },
   { name: '일반공업지역', lawCov: 70, lawFar: 350, seoulCov: 60, seoulFar: 200, residential: false },
+  { name: '전용공업지역', lawCov: 70, lawFar: 300, seoulCov: 60, seoulFar: 200, residential: false },
   { name: '자연녹지지역', lawCov: 20, lawFar: 100, seoulCov: 20, seoulFar: 50, residential: false },
   { name: '생산녹지지역', lawCov: 20, lawFar: 100, seoulCov: 20, seoulFar: 50, residential: false },
   { name: '보전녹지지역', lawCov: 20, lawFar: 80, seoulCov: 20, seoulFar: 50, residential: false },
+  { name: '계획관리지역', lawCov: 40, lawFar: 100, seoulCov: 40, seoulFar: 100, residential: false },
+  { name: '생산관리지역', lawCov: 20, lawFar: 80, seoulCov: 20, seoulFar: 80, residential: false },
+  { name: '보전관리지역', lawCov: 20, lawFar: 80, seoulCov: 20, seoulFar: 80, residential: false },
 ];
 const norm = (s: string) => s.replace(/\s/g, '');
 export const zoneOf = (zoning: string) => ZONES.find((z) => norm(zoning).includes(norm(z.name))) ?? null;
 
-/** 지역 기준 한도와 근거 */
-export function zoneLimit(zoning: string, region: Region): { cov: number; far: number; source: Source; rule: string } | null {
+/** 지역 기준 한도와 근거: 시·군 조례(시군구 코드로 찾음) → 없으면 법정 상한 + 확인 필요 */
+export function zoneLimit(zoning: string, region: Region, lawdCd?: string | null): { cov: number; far: number; source: Source; rule: string; note?: string } | null {
   const z = zoneOf(zoning);
   if (!z) return null;
-  if (region === 'seoul') return { cov: z.seoulCov, far: z.seoulFar, source: 'ordinance', rule: '서울특별시 도시계획 조례 §54(건폐율)·§55(용적률)' };
-  return { cov: z.lawCov, far: z.lawFar, source: 'check', rule: `국토계획법 시행령 §84·§85 법정 상한 — ${region === 'gyeonggi' ? '시·군 도시계획 조례로 낮을 수 있음 (확인 필요)' : '지자체 조례 확인 필요'}` };
+  const ord = ordinanceLimit(lawdCd, z.name);
+  if (ord) return { cov: ord.cov, far: ord.far, source: 'ordinance', rule: ord.rule, note: ord.note };
+  if (region === 'seoul') return { cov: z.seoulCov, far: z.seoulFar, source: 'ordinance', rule: '서울특별시 도시계획 조례 제44조(건폐율)·제48조(용적률)' };
+  return { cov: z.lawCov, far: z.lawFar, source: 'check', rule: '국토계획법 시행령 제84조·제85조 법정 상한 — 이 지역 조례 값을 찾지 못함 (확인 필요)' };
 }
 
 /* ───────────── 규모 검토 입력 ───────────── */
@@ -85,6 +92,8 @@ export const FIRST_FLOOR_LABEL: Record<FirstFloor, string> = { piloti: '필로�
 
 export interface ScaleInput {
   region: Region;
+  /** 시군구 코드 (조례 찾기) */
+  lawdCd?: string | null;
   zoning: string;
   landM2: number;
   /** 도로 후퇴·기부채납으로 빠지는 면적 */
@@ -126,7 +135,7 @@ export function defaultScale(land?: Partial<LandInfo>): ScaleInput {
   const zoning = zoningOfLand(land);
   const z = zoneOf(zoning);
   return {
-    region: regionOf(land?.address ?? ''), zoning, landM2: land?.landM2 ?? 0, lossM2: 0, coverage: null, far: null,
+    region: regionOf(land?.address ?? ''), lawdCd: land?.lawdCd ?? null, zoning, landM2: land?.landM2 ?? 0, lossM2: 0, coverage: null, far: null,
     use: 'dosi', firstFloor: 'piloti', firstHeight: 4.0, floorHeight: 3.0, unitM2: 27, efficiency: 65,
     basements: 0, basementRatio: 70, parkingPerUnit: 0.6, retailPerCar: 134,
     sunlight: !!z?.residential, depthNS: land?.dims?.depthNS ?? 0, widthEW: land?.dims?.widthEW ?? 0, southGap: 1, sideGap: 1,
@@ -182,7 +191,7 @@ export const northGapAt = (h: number) => (h <= 10 ? 1.5 : h / 2);
 
 export function computeScale(s: ScaleInput): ScaleResult {
   const n = (v: unknown) => (Number.isFinite(Number(v)) ? Math.max(0, Number(v)) : 0);
-  const limit = zoneLimit(s.zoning, s.region);
+  const limit = zoneLimit(s.zoning, s.region, s.lawdCd);
   const cov = s.coverage ?? limit?.cov ?? 0;
   const far = s.far ?? limit?.far ?? 0;
   const net = Math.max(0, n(s.landM2) - n(s.lossM2));
@@ -245,6 +254,7 @@ export function computeScale(s: ScaleInput): ScaleResult {
   checks.push(limit
     ? { item: '용적률', value: `한도 ${limit.far}% · 적용 ${appliedFar.toFixed(1)}%`, rule: limit.rule, source: s.far != null ? 'input' : limit.source, status: appliedFar <= far + 0.01 ? 'ok' : 'warn' }
     : { item: '용적률', value: s.far != null ? `${s.far}% (직접 입력)` : '용도지역을 알 수 없음', rule: '용도지역 확인 필요', source: s.far != null ? 'input' : 'check', status: 'warn' });
+  if (limit?.note && s.coverage == null && s.far == null) checks.push({ item: '조례 단서', value: limit.note, rule: '해당하면 [검토 조건]의 건폐율·용적률 칸에 그 값을 넣으세요', source: 'ordinance', status: 'note' });
   if (appliedFar < far - 1) checks.push({ item: '용적률 미달', value: `${(far - appliedFar).toFixed(1)}%p 덜 씀`, rule: stop, source: 'calc', status: 'note' });
   if (z?.residential) {
     checks.push(usedSunlight
