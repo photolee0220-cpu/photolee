@@ -1,7 +1,7 @@
 import {
   ListOrdered, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, Bell, Building2, CheckCircle2, DatabaseBackup, Download, HardDrive, KeyRound, Layers, ListPlus, MessagesSquare, Pencil, Plus, ShieldCheck, Sparkles, Trash2, UserPlus, Users,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Logo } from '../../components/AppShell';
 import { dueInfo } from '../../components/SiteCard';
 import { Avatar, Badge, Button, Card, cx, Empty, Field, IconButton, Input, Modal, Segmented, Select, Spinner, StageChip, Toggle } from '../../components/ui';
@@ -453,6 +453,8 @@ function MembersAdmin() {
   const [addAdmin, setAddAdmin] = useState('');
   const [q, setQ] = useState('');
   const [pushOn, setPushOn] = useState<Set<string>>(() => new Set());
+  const [order, setOrderRaw] = useState<'dept' | 'name'>(() => { try { return localStorage.getItem('sadakdari-member-order') === 'name' ? 'name' : 'dept'; } catch { return 'dept'; } });
+  const setOrder = (v: 'dept' | 'name') => { setOrderRaw(v); try { localStorage.setItem('sadakdari-member-order', v); } catch { /* 저장 못 해도 괜찮다 */ } };
   const appSettings = useAppSettings();
   const noticeVersion = appSettings?.noticeVersion ?? 1;
   const ackEnabled = !!appSettings?.ackEnabled;
@@ -460,9 +462,18 @@ function MembersAdmin() {
   if (!snap) return <Spinner />;
   const depts = new Map(snap.departments.map((d) => [d.id, d]));
   const admins = snap.members.filter((m) => m.isAdmin && m.active);
+  const deptRank = new Map([...snap.departments].sort((a, b) => a.sort - b.sort).map((d, i) => [d.id, i]));
+  const rankOf = (m: Member) => (m.departmentId && deptRank.has(m.departmentId) ? deptRank.get(m.departmentId)! : -1);
+  const byName = (a: Member, b: Member) => a.name.localeCompare(b.name, 'ko');
+  const own = (m: Member) => (m.sort && m.sort > 0 ? m.sort : 1e6);
   const list = snap.members
     .filter((m) => !q || m.name.includes(q) || m.username.includes(q) || (depts.get(m.departmentId ?? '')?.name ?? '').includes(q))
-    .sort((a, b) => Number(b.active) - Number(a.active) || memberOrder(snap.departments)(a, b));
+    // 부서별: 부서 순서 → [부서 관리 → 사람 순서]에서 정한 순서 → 이름 / 이름순: 이름만
+    .sort((a, b) => Number(b.active) - Number(a.active) || (order === 'dept' ? rankOf(a) - rankOf(b) || own(a) - own(b) : 0) || byName(a, b));
+  // 부서별 보기: 부서가 바뀌는 줄 위에 '부서 이름 · 몇 명' 구분 줄 (사용 중지된 사람은 맨 아래 '사용 중지'로)
+  const groupOf = (m: Member) => (!m.active ? '사용 중지' : depts.get(m.departmentId ?? '')?.name ?? '부서 없음');
+  const groupCount = new Map<string, number>();
+  list.forEach((m) => groupCount.set(groupOf(m), (groupCount.get(groupOf(m)) ?? 0) + 1));
 
   return (
     <div className="space-y-8">
@@ -501,6 +512,7 @@ function MembersAdmin() {
             <p className="text-[13px] text-ink-3">아이디와 임시 비밀번호를 만들어 전달하면, 처음 로그인할 때 본인이 비밀번호를 바꿉니다.</p>
           </div>
           <div className="flex gap-2">
+            <Segmented<'dept' | 'name'> value={order} onChange={setOrder} options={[{ id: 'dept', label: '부서별' }, { id: 'name', label: '이름순' }]} />
             <Input id="member-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="이름·부서 검색" className="!w-40" />
             <Button tone="primary" onClick={() => setEditing('new')}><UserPlus size={16} />인원 추가</Button>
           </div>
@@ -518,8 +530,11 @@ function MembersAdmin() {
               </tr>
             </thead>
             <tbody>
-              {list.map((m) => (
-                <tr key={m.id} className={cx('border-b border-line last:border-0', !m.active && 'opacity-50')}>
+              {list.map((m, i) => (<Fragment key={m.id}>
+                {(order === 'dept' || !m.active) && (i === 0 || groupOf(list[i - 1]) !== groupOf(m)) && (
+                  <tr className="border-b border-line bg-sunken/60"><td colSpan={6} className="px-4 py-1.5 text-[12.5px] font-bold text-ink-2">{groupOf(m)} <span className="font-normal text-ink-3">· {groupCount.get(groupOf(m))}명</span></td></tr>
+                )}
+                <tr className={cx('border-b border-line last:border-0', !m.active && 'opacity-50')}>
                   <td className="px-4 py-2.5"><span className="flex items-center gap-2"><Avatar id={m.id} name={m.name} size={26} /><b>{m.name}</b> <span className="text-ink-3">{m.title}</span></span></td>
                   <td className="px-3 py-2.5 font-mono text-[12.5px] text-ink-2">{m.username}</td>
                   <td className="px-3 py-2.5">{depts.get(m.departmentId ?? '')?.name ?? <span className="text-ink-3">—</span>}
@@ -537,7 +552,7 @@ function MembersAdmin() {
                     </div>
                   </td>
                 </tr>
-              ))}
+              </Fragment>))}
             </tbody>
           </table>
         </div>
