@@ -764,7 +764,13 @@ function DeptsAdmin() {
               {d.internalReport && (
                 <Select aria-label={`${d.name} 부서장`} value={d.headId ?? ''} onChange={(e) => run(() => api.admin.saveDepartment({ ...d, headId: e.target.value || null }), '부서장을 지정했습니다')} className="!h-9 !w-auto min-w-[150px] text-[13px]">
                   <option value="">부서장 선택</option>
-                  {snap.members.filter((m) => m.active && m.departmentId === d.id).map((m) => <option key={m.id} value={m.id}>{m.name} {m.title}</option>)}
+                  {/* 이 부서 사람이 먼저, 다른 부서 사람도 부서장으로 고를 수 있다 (예: 다른 법인 직원을 우리 이사가 관리) */}
+                  <optgroup label={`${d.name} 소속`}>
+                    {snap.members.filter((m) => m.active && m.departmentId === d.id).sort((a, b) => a.name.localeCompare(b.name, 'ko')).map((m) => <option key={m.id} value={m.id}>{m.name} {m.title}</option>)}
+                  </optgroup>
+                  <optgroup label="다른 부서">
+                    {snap.members.filter((m) => m.active && m.departmentId !== d.id && !m.isCeo).sort((a, b) => a.name.localeCompare(b.name, 'ko')).map((m) => <option key={m.id} value={m.id}>{m.name} {m.title} · {snap.departments.find((x) => x.id === m.departmentId)?.name ?? '부서 없음'}</option>)}
+                  </optgroup>
                 </Select>
               )}
               <Toggle checked={d.active} onChange={(v) => run(() => api.admin.saveDepartment({ ...d, active: v }))} label="사용" />
