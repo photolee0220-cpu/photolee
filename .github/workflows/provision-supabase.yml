@@ -19,6 +19,7 @@ jobs:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       VWORLD_API_KEY: ${{ secrets.VWORLD_API_KEY }}
       DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+      KAKAO_JS_KEY: ${{ secrets.KAKAO_JS_KEY }}
       API: https://api.supabase.com/v1
       PROJECT_NAME: sadakdari-report
       ORG_NAME: 사닥다리종합건설
@@ -197,9 +198,11 @@ jobs:
           window.__SADAK_CONFIG__ = {
             supabaseUrl: 'https://$PROJECT_REF.supabase.co',
             supabaseAnonKey: '$ANON_KEY',
+            kakaoJsKey: '$(echo "$KAKAO_JS_KEY" | tr -cd 'a-fA-F0-9')',
           };
           EOF
           note website "connected to https://$PROJECT_REF.supabase.co"
+          [ -n "$KAKAO_JS_KEY" ] && note kakao "map key set" || note kakao "not provided (카카오맵은 키를 넣은 뒤 사용)"
 
       - name: Publish status
         if: always()

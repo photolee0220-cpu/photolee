@@ -1,8 +1,9 @@
 import { ApiError } from './api';
-import { blankData, calc, canFeasibility, fid, type FeasibilityApi, type FeasibilityProject, type FeasibilitySettings } from './feasibility';
+import { calc, canFeasibility, fid, type CostItem, type FeasibilityApi, type FeasibilityData, type FeasibilityProject, type FeasibilitySettings } from './feasibility';
+import { fillData, productScale } from './feasibilityAuto';
 import type { Member } from './types';
-import { defaultScale, type LandInfo } from './siteScale';
-import { DEMO_BUILDINGS, DEMO_CENTER, demoMarket, demoTrades } from './demoMarket';
+import type { LandInfo } from './siteScale';
+import { DEMO_BUILDINGS, DEMO_CENTER, demoMarket, demoNews, demoTrades } from './demoMarket';
 
 /** 체험판 사업성 검토 (이 브라우저에만 저장). 견본 사업은 가상의 숫자다 */
 export const DEMO_FEAS_KEY = (key: string) => `${key}-feasibility`;
@@ -52,6 +53,7 @@ export function createDemoFeasibility(ctx: { me(): Member; key: string; today: s
     async market(kind) { guard(); return delay(demoMarket(kind, ctx.today)); },
     async buildings(pnu) { guard(); return delay(DEMO_BUILDINGS[pnu.replace(/^demo:/, '')] ?? []); },
     async mapKey() { return null; },
+    async news() { guard(); return delay(demoNews(ctx.today)); },
   };
 }
 
@@ -74,34 +76,25 @@ export const DEMO_PARCELS: { keys: string[]; label: string; land: LandInfo; dims
 /** 견본: 가상의 사업지 두 곳 (실제 사업과 관계없는 숫자) */
 function samples(today: string): FeasibilityProject[] {
   const at = `${today}T09:00:00.000Z`;
-  const a = blankData();
-  Object.assign(a, { address: '서울 ○○구 ○○동 100-1 (예시)', zoning: '제3종일반주거지역', landM2: 1000, coverage: 50, far: 299, buildingM2: 500, aboveM2: 2990, belowM2: 150, scale: '지하1 / 지상8', parking: 22, months: 14, mode: 'lh', revenueOverride: 27_000_000 });
-  a.rows = [
-    { id: fid('rv'), kind: '오피스텔', type: '27A', exclusiveM2: 27, supplyM2: 45, count: 50, priceMode: 'unit', price: 0 },
-    { id: fid('rv'), kind: '도시형생활주택', type: '27B', exclusiveM2: 27, supplyM2: 43, count: 20, priceMode: 'unit', price: 0 },
-  ];
-  a.site = { land: { ...DEMO_PARCELS[0].land, fetchedAt: at }, scale: { ...defaultScale(DEMO_PARCELS[0].land), widthEW: 25, depthNS: 40 } };
-  a.groups[0].items[0].value = 15_000_000; // 부지매입비
-  a.groups[0].items[1].apply = 30; // 취득세 70% 감면
-  a.groups[0].items[3].value = 300_000;
-  a.groups[1].items[2].qty = 250;
-  a.groups[3].items[2].value = 50_000;
-  a.groups[3].items[3].value = 10_000;
-  Object.assign(a.groups[4].items[0], { qty: 9_000_000, months: 16, draw: 60 });
-  a.groups[4].items[1].value = 90_000;
-  a.groups[4].items[2].value = 90_000;
+  const setKey = (d: FeasibilityData, key: string, patch: Partial<CostItem>) => { const it = d.groups.flatMap((g) => g.items).find((i) => i.key === key); if (it) Object.assign(it, patch); };
+  const parcel = (i: number) => ({ ...DEMO_PARCELS[i].land, fetchedAt: at });
+  const trades = (i: number) => demoTrades({ lawdCd: DEMO_PARCELS[i].land.lawdCd!, dong: DEMO_PARCELS[i].land.dong!, addrPrefix: '', kinds: ['land', 'officetel', 'rowhouse', 'commercial'], months: 24 }, today);
 
-  const b = blankData();
-  Object.assign(b, { address: '경기 ○○시 ○○동 20 (예시)', zoning: '일반상업지역', landM2: 600, coverage: 60, far: 600, buildingM2: 360, aboveM2: 3600, belowM2: 900, scale: '지하2 / 지상10', parking: 30, months: 18, mode: 'sale', revenueOverride: null });
-  b.rows = [
-    { id: fid('rv'), kind: '상가', type: '1층', exclusiveM2: 50, supplyM2: 90, count: 6, priceMode: 'pyeong', price: 45_000 },
-    { id: fid('rv'), kind: '오피스텔', type: '24A', exclusiveM2: 24, supplyM2: 48, count: 80, priceMode: 'pyeong', price: 22_000 },
-  ];
-  b.groups[0].items[0].value = 9_000_000;
-  b.groups[1].items[0].value = 7500;
-  Object.assign(b.groups[4].items[0], { qty: 12_000_000, months: 20, draw: 60 });
+  // ① LH 신축매입약정 (○○동 100-1): 주소 → 규모 → 시세로 채운 뒤 토지가는 협상가로
+  const s0 = { ...productScale(parcel(0), 'lh'), widthEW: DEMO_PARCELS[0].dims[0], depthNS: DEMO_PARCELS[0].dims[1] };
+  const a = fillData({ product: 'lh', settings: null, land: parcel(0), scale: s0, buildings: DEMO_BUILDINGS['100-1'], trades: trades(0) });
+  setKey(a, 'land_price', { value: 9_000_000, src: 'input' }); a.landSrc = 'input';
+  setKey(a, 'acq_tax', { apply: 30, note: '취득세 70% 감면 적용 (예시)' });
+  const altB = structuredClone(a); delete altB.alts;
+  setKey(altB, 'land_price', { value: 8_400_000, src: 'input' });
+  a.alts = [{ id: fid('alt'), name: 'B안 (토지 6억 인하)', data: altB }];
 
-  const mk = (name: string, d: typeof a, status: FeasibilityProject['status'], memo: string): FeasibilityProject => {
+  // ② 오피스텔 분양 (경기 ○○동 20)
+  const s2 = { ...productScale(parcel(2), 'officetel'), far: 800, basements: 2 }; // 경기 시 조례 용적률 가정
+  const b = fillData({ product: 'officetel', settings: null, land: parcel(2), scale: s2, buildings: DEMO_BUILDINGS['20'], trades: trades(2) });
+  setKey(b, 'land_price', { value: 9_000_000, src: 'input' }); b.landSrc = 'input';
+
+  const mk = (name: string, d: FeasibilityData, status: FeasibilityProject['status'], memo: string): FeasibilityProject => {
     const r = calc(d);
     return {
       id: fid('fp'), name, status, memo, data: d, createdBy: 'm_c', createdAt: at, updatedAt: at,
@@ -109,7 +102,7 @@ function samples(today: string): FeasibilityProject[] {
     };
   };
   return [
-    mk('예시) ○○동 오피스텔·도생 신축 (LH 매입)', a, 'review', '토지비 협상 여지 확인 필요'),
-    mk('예시) ○○동 근린생활·오피스텔 분양', b, 'hold', ''),
+    mk('예시) ○○동 100-1 LH 신축매입약정', a, 'review', '토지비 협상 여지 확인 필요'),
+    mk('예시) 경기 ○○동 20 오피스텔 분양', b, 'hold', ''),
   ];
 }

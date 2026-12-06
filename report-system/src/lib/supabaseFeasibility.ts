@@ -38,7 +38,12 @@ export function createSupabaseFeasibility(sb: SupabaseClient): FeasibilityApi {
       ]);
       const ids = (a.data as Row | null)?.value?.memberIds;
       const v = ((c.data as Row | null)?.value ?? {}) as Row;
-      return { memberIds: Array.isArray(ids) ? ids : [], good: Number(v.good ?? 7), low: Number(v.low ?? 3), template: Array.isArray(v.template) ? v.template : null };
+      return {
+        memberIds: Array.isArray(ids) ? ids : [], good: Number(v.good ?? 7), low: Number(v.low ?? 3), template: Array.isArray(v.template) ? v.template : null,
+        rates: v.rates ?? undefined, itemsOn: v.itemsOn ?? undefined, finance: v.finance ?? undefined,
+        constructionMarginPct: v.constructionMarginPct == null || v.constructionMarginPct === '' ? null : Number(v.constructionMarginPct),
+        newsKeywords: Array.isArray(v.newsKeywords) ? v.newsKeywords : undefined,
+      };
     },
     async saveSettings(s: FeasibilitySettings) {
       check(await sb.rpc('save_feasibility_settings', { p: s }));
@@ -79,6 +84,17 @@ export function createSupabaseFeasibility(sb: SupabaseClient): FeasibilityApi {
     },
     async buildings(pnu) {
       return ((await fn({ mode: 'buildings', pnu }, '건축물대장을 가져오지 못했습니다.')).buildings ?? []) as BuildingInfo[];
+    },
+    async news() {
+      const [it, st] = await Promise.all([
+        sb.from('feasibility_news').select('id, kind, title, url, source, published_at, keyword').order('published_at', { ascending: false }).limit(300),
+        sb.from('app_settings').select('value').eq('key', 'news_status').maybeSingle(),
+      ]);
+      const rows = check(it) as Row[];
+      return {
+        items: rows.map((r) => ({ id: r.id, kind: r.kind, title: r.title, url: r.url, source: r.source ?? '', publishedAt: r.published_at, keyword: r.keyword ?? '' })),
+        updatedAt: ((st.data as Row | null)?.value?.updatedAt as string) ?? null, source: 'public' as const,
+      };
     },
     async mapKey() {
       try { return ((await fn({ mode: 'map-key' }, '')).key as string) || null; } catch { return null; }

@@ -63,7 +63,7 @@ export function StoreProvider({ me, onSignOut, onSwitch, children }: {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [loading, setLoading] = useState(true);
   // 알림을 눌러 들어왔으면 그 화면부터
-  const [view, setView] = useState<View>(() => (peekOpen()?.view === 'welfare' ? 'welfare' : peekOpen() || startWithChat() ? 'talk' : defaultView(me)));
+  const [view, setView] = useState<View>(() => (peekOpen()?.view === 'welfare' ? 'welfare' : peekOpen()?.view === 'feasibility' ? 'feasibility' : peekOpen() || startWithChat() ? 'talk' : defaultView(me)));
   useEffect(() => onOpen((r) => { setView(r.view); setDrawer(null); }), []);
   const [drawer, setDrawer] = useState<Drawer>(null);
   const [searchOpen, setSearchOpen] = useState(false);

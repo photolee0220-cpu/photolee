@@ -1374,6 +1374,53 @@ async function marketStep(service: Db, body: Record<string, unknown>): Promise<R
   return json({ fetched: batch.length - failed - skipped, failed, skipped, remaining: todo.length - (batch.length - failed - skipped), ...(blocked.size ? { blocked: [...blocked] } : {}), ...(lastErr ? { error: lastErr } : {}) });
 }
 
+/* ───────────── 사업성 검토: 뉴스·법령·공고 모으기 (예약 작업, 평일 아침) ───────────── */
+// 구글 뉴스 RSS(키 없음)로 키워드별 최근 2일 기사, 법령 개정·입법예고, 국토부·LH 공고를 모은다. 같은 링크는 한 번만
+const NEWS_FIXED: { q: string; kind: 'law' | 'notice' }[] = [
+  { q: '입법예고 주택법', kind: 'law' }, { q: '입법예고 건축법', kind: 'law' }, { q: '국토계획법 개정', kind: 'law' },
+  { q: '주차장법 개정', kind: 'law' }, { q: '도시계획 조례 개정 서울', kind: 'law' }, { q: '도시계획 조례 개정 경기', kind: 'law' }, { q: '도시계획 조례 개정 인천', kind: 'law' },
+  { q: 'LH 신축매입약정 공고', kind: 'notice' }, { q: '국토교통부 보도자료 주택', kind: 'notice' },
+];
+const NEWS_DEFAULT = ['신축매입약정', 'LH 매입임대', '부동산 PF', '시행사', '도시형생활주택', '오피스텔 분양', '주택공급', '분양가'];
+async function newsCollect(service: Db, body: Record<string, unknown>): Promise<Response> {
+  const { data: sec } = await service.from('app_secrets').select('value').eq('key', 'cron_secret').maybeSingle();
+  if (!sec?.value || body.secret !== sec.value) return json({ error: 'forbidden' }, 403);
+  const { data: cfg } = await service.from('feasibility_config').select('value').eq('id', 1).maybeSingle();
+  const kws = (Array.isArray(cfg?.value?.newsKeywords) ? cfg!.value.newsKeywords as string[] : NEWS_DEFAULT).slice(0, 20);
+  const queries = [...kws.map((q) => ({ q, kind: 'news' as const })), ...NEWS_FIXED];
+  const unesc = (t: string) => t.replace(/<!\[CDATA\[|\]\]>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+  const rows: Record<string, unknown>[] = [];
+  let failed = 0;
+  await pool(queries, 4, async ({ q, kind }) => {
+    try {
+      const u = `https://news.google.com/rss/search?q=${encodeURIComponent(`${q} when:2d`)}&hl=ko&gl=KR&ceid=KR:ko`;
+      const xml = await (await fetch(u, { signal: AbortSignal.timeout(12_000) })).text();
+      for (const m of [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 15)) {
+        const it = m[1];
+        const title = unesc(it.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '');
+        const link = unesc(it.match(/<link>([\s\S]*?)<\/link>/)?.[1] ?? '');
+        const source = unesc(it.match(/<source[^>]*>([\s\S]*?)<\/source>/)?.[1] ?? '');
+        const pub = it.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1];
+        if (!title || !/^https?:\/\//.test(link)) continue;
+        const d = pub ? new Date(pub) : new Date();
+        rows.push({ kind, title: source && title.endsWith(` - ${source}`) ? title.slice(0, -(source.length + 3)) : title, url: link, source, keyword: q, published_at: (isNaN(d.getTime()) ? new Date() : d).toISOString() });
+      }
+    } catch { failed++; }
+  });
+  // 같은 제목(여러 언론 동시 보도)은 하나만
+  const seen = new Set<string>();
+  const uniq = rows.filter((r) => { const k = String(r.title).replace(/\s+/g, '').slice(0, 40); if (seen.has(k)) return false; seen.add(k); return true; });
+  let added = 0;
+  for (let i = 0; i < uniq.length; i += 100) {
+    const { data } = await service.from('feasibility_news').upsert(uniq.slice(i, i + 100), { onConflict: 'url', ignoreDuplicates: true }).select('id');
+    added += data?.length ?? 0;
+  }
+  await service.from('feasibility_news').delete().lt('published_at', new Date(Date.now() - 60 * 86400_000).toISOString());
+  const { data: prev } = await service.from('app_settings').select('value').eq('key', 'news_status').maybeSingle();
+  await service.from('app_settings').upsert({ key: 'news_status', value: { ...(prev?.value ?? {}), updatedAt: new Date().toISOString() }, updated_at: new Date().toISOString() });
+  return json({ queries: queries.length, found: uniq.length, added, failed });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
 
@@ -1394,6 +1441,7 @@ Deno.serve(async (req) => {
   if (body.mode === 'buildings') return buildings(body, req.headers.get('Authorization') ?? '');
   if (body.mode === 'map-key') return mapKey(req.headers.get('Authorization') ?? '');
   if (body.mode === 'market-step') return marketStep(service, body);
+  if (body.mode === 'news-collect') return newsCollect(service, body);
   const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
     global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
   });

@@ -14,6 +14,8 @@ export const TRADE_KINDS: { id: TradeKind; label: string; area: string }[] = [
   { id: 'rowhouse', label: '연립·다세대', area: '전용면적' },
   { id: 'commercial', label: '상업·업무', area: '건물면적' },
 ];
+/** 지도·범례 색 (종류별 고정 순서, 색 대비가 낮은 칸은 범례·표로 보완) */
+export const KIND_COLOR: Record<TradeKind, string> = { land: '#257de0', officetel: '#f47230', rowhouse: '#00b894', commercial: '#f2a600' };
 export const kindLabel = (k: TradeKind) => TRADE_KINDS.find((x) => x.id === k)?.label ?? k;
 
 export interface Trade {

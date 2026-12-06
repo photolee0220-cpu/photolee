@@ -24,7 +24,7 @@ export async function exportFeasibilityExcel(p: FeasibilityProject, s: Feasibili
   const ws = wb.addWorksheet('수지표', { pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
   ws.columns = [{ width: 16 }, { width: 26 }, { width: 18 }, { width: 46 }, { width: 18 }, { width: 10 }];
   const d = p.data;
-  const r = calc(d);
+  const r = calc(d, { constructionMarginPct: s.constructionMarginPct ?? null });
   const thin = { style: 'thin' as const, color: { argb: 'FFB8BDB6' } };
   const border = { top: thin, left: thin, bottom: thin, right: thin };
   const head = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFE8ECE7' } };
@@ -63,7 +63,8 @@ export async function exportFeasibilityExcel(p: FeasibilityProject, s: Feasibili
   add(['구분', '타입 (전용/공급㎡)', '세대수', '단가 기준', '금액', ''], { bold: true, fill: sub });
   d.rows.forEach((x) => add([x.kind, `${x.type} (${x.exclusiveM2}/${x.supplyM2})`, x.count, x.priceMode === 'unit' ? `호당 ${won(x.price)}` : `분양평당 ${won(x.price)}`, rowRevenue(x), ''], { num: [3, 5] }));
   if (d.revenueOverride != null && d.revenueOverride > 0) add(['매출 직접 입력', '감정가 총액 등', '', `표 합계 ${won(r.rowRevenue)}`, d.revenueOverride, ''], { num: [5] });
-  add(['매출 합계', '', r.units, '', r.revenue, ''], { bold: true, fill: sub, num: [3, 5] });
+  if (r.vat > 0) add(['부가세 (건물분 10%)', `과세 분양가 ${won(r.taxableRevenue)} × 건물분 ${Math.round(r.buildingRatio * 100)}% × 10/110`, '', '', -r.vat, ''], { num: [5] });
+  add(['매출 합계 (부가세 제외)', '', r.units, '', r.revenue, ''], { bold: true, fill: sub, num: [3, 5] });
   ws.addRow([]);
 
   add(['지출', '', '', '', '', ''], { bold: true, fill: head });
@@ -79,7 +80,11 @@ export async function exportFeasibilityExcel(p: FeasibilityProject, s: Feasibili
   add(['손익', '', '', '', '', ''], { bold: true, fill: head });
   add(['매출', '', '', '', r.revenue, ''], { num: [5] });
   add(['지출', '', '', '', r.cost, ''], { num: [5] });
-  add(['사업이익', '', '', judge(r.margin, s).label, r.profit, pct(r.margin)], { bold: true, fill: sub, num: [5] });
+  add(['사업이익 (시행)', '', '', judge(r.margin, s).label, r.profit, pct(r.margin)], { bold: true, fill: sub, num: [5] });
+  add(['매출 대비 / 총사업비 대비 / 자기자본 대비', '', '', `${pct(r.margin)} / ${pct(r.costReturn)} / ${pct(r.roe)}`, null, ''], {});
+  add(['자기자본', `토지비의 ${d.finance?.equityPct ?? 20}%`, '', '', r.equity, ''], { num: [5] });
+  if (r.constructionProfit != null) add([`시공이익 (공사비 ${s.constructionMarginPct}%)`, '', '', '', r.constructionProfit, ''], { num: [5] });
+  if (r.companyProfit != null) add(['회사 전체 이익 (시행 + 시공)', '', '', '', r.companyProfit, ''], { bold: true, fill: sub, num: [5] });
   const ml = maxLandFor(d, s.good / 100);
   if (ml != null) add([`수익률 ${s.good}% 토지가`, '이 값 이하로 사면 목표 수익률', '', `현재 ${won(r.land)}`, ml, ''], { num: [5] });
   ws.addRow([]);
@@ -128,7 +133,7 @@ export async function exportFeasibilityExcel(p: FeasibilityProject, s: Feasibili
 /** 대표님 보고용 1장 요약 */
 export function feasibilitySummaryHtml(p: FeasibilityProject, s: FeasibilitySettings, byName: (id: string) => string): string {
   const d = p.data;
-  const r = calc(d);
+  const r = calc(d, { constructionMarginPct: s.constructionMarginPct ?? null });
   const j = judge(r.margin, s);
   const ml = maxLandFor(d, s.good / 100);
   const grid = sensitivity(d, STEPS);
@@ -148,6 +153,7 @@ export function feasibilitySummaryHtml(p: FeasibilityProject, s: FeasibilitySett
       <div>매출<b>${won(r.revenue)}</b></div><div>지출<b>${won(r.cost)}</b></div><div>사업이익<b>${won(r.profit)}</b></div>
       <div>수익률<b style="color:${color}">${pct(r.margin)}</b><span style="color:${color};font-weight:700">${j.label}</span></div>
     </div>
+    <p class="mut" style="margin-top:6px">총사업비 대비 ${pct(r.costReturn)} · 자기자본 대비 ${pct(r.roe)} (자기자본 ${won(r.equity)})${r.vat > 0 ? ` · 매출은 부가세 ${won(r.vat)} 제외` : ''}${r.companyProfit != null ? ` · <b>회사 전체 이익(시행+시공) ${won(r.companyProfit)}</b>` : ''}</p>
     <h2>사업 개요</h2>
     <table><tr><th>대지</th><td>${d.landM2.toLocaleString()}㎡ (${r.landPy.toFixed(1)}평)</td><th>연면적</th><td>${r.gfaM2.toLocaleString()}㎡ (${r.gfaPy.toFixed(1)}평)</td></tr>
     <tr><th>건폐율/용적률</th><td>${d.coverage}% / ${d.far}%</td><th>규모</th><td>${esc(d.scale)}</td></tr>

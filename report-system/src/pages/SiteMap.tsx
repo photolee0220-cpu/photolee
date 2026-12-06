@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Toggle } from '../components/ui';
-import { kindLabel, pyManwon, TRADE_KINDS, type Trade, type TradeKind } from '../lib/market';
+import { KIND_COLOR, kindLabel, pyManwon, TRADE_KINDS, type Trade } from '../lib/market';
+import { hasKakao, KakaoMap } from './KakaoMap';
 
 /**
  * 사업지 + 주변 실거래 지도 (Leaflet, 필요할 때만 불러온다)
@@ -9,9 +10,16 @@ import { kindLabel, pyManwon, TRADE_KINDS, type Trade, type TradeKind } from '..
  *  · 색: 종류별 고정 순서 (색 대비가 낮은 칸은 범례·거래 표로 보완)
  */
 
-export const KIND_COLOR: Record<TradeKind, string> = { land: '#257de0', officetel: '#f47230', rowhouse: '#00b894', commercial: '#f2a600' };
+export { KIND_COLOR };
 
-export function SiteMap({ site, trades, mapKey }: { site: { lat: number; lng: number } | null; trades: Trade[]; mapKey: string | null }) {
+/** 카카오맵 키가 있으면 카카오맵, 없거나 실패하면 브이월드 지도 */
+export function SiteMap(props: { site: { lat: number; lng: number } | null; trades: Trade[]; mapKey: string | null }) {
+  const [kakaoFailed, setKakaoFailed] = useState(false);
+  if (props.site && hasKakao() && !kakaoFailed) return <KakaoMap site={props.site} trades={props.trades} onFail={() => setKakaoFailed(true)} />;
+  return <VworldMap {...props} />;
+}
+
+function VworldMap({ site, trades, mapKey }: { site: { lat: number; lng: number } | null; trades: Trade[]; mapKey: string | null }) {
   const box = useRef<HTMLDivElement>(null);
   const [cadastral, setCadastral] = useState(true);
   const [err, setErr] = useState('');

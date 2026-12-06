@@ -1,20 +1,21 @@
-import { ArrowLeft, Calculator, Download, History, Plus, Printer, RotateCcw, Save, Settings2, Trash2, X } from 'lucide-react';
+import { Calculator, History, Plus, Printer, RotateCcw, Settings2, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { PageHeader } from '../components/AppShell';
-import { Badge, Button, Card, cx, Empty, Field, IconButton, Input, Modal, Segmented, Select, Spinner, Toggle } from '../components/ui';
+import { Badge, Button, Card, cx, Empty, Field, IconButton, Input, Modal, Segmented, Spinner, Toggle } from '../components/ui';
 import { api } from '../lib/client';
 import { memberOrder } from '../lib/derive';
 import {
-  COST_BASIS, PROJECT_STATUS, REVENUE_MODE, blankData, calc, canFeasibility, fid, maxLandFor, rowRevenue, sensitivity, toPy,
-  type CostBasis, type CostGroup, type CostItem, type FeasibilityData, type FeasibilityProject, type FeasibilitySettings, type ProjectStatus, type Result, type RevenueRow,
+  COST_BASIS, DEFAULT_FINANCE, DEFAULT_NEWS_KEYWORDS, PRODUCTS, PROJECT_STATUS, REVENUE_MODE, STD_GROUPS, VALUE_SOURCE_LABEL, calc, canFeasibility, fid, maxLandFor, productOf, rowRevenue, rowTaxable, sensitivity, stdDefault, stdItemsFor, toPy,
+  type CostBasis, type CostItem, type ProductType, type ValueSource, type FeasibilityData, type FeasibilityProject, type FeasibilitySettings, type Result, type RevenueRow,
 } from '../lib/feasibility';
-import { exportFeasibilityExcel, feasibilitySummaryHtml, judge } from '../lib/feasibilityExport';
+import { judge } from '../lib/feasibilityExport';
 import { settingsChanged, useAppSettings } from '../lib/settings';
 import { useStore } from '../state/store';
 import { dateLabel, eok, Kpi, NumInput, pct, smallInput, STEPS, stepLabel, TONE_TEXT, won } from './feasibilityUi';
-import { ScaleTab } from './FeasibilityScale';
-import { MarketTab } from './FeasibilityMarket';
 import { TrendsView } from './FeasibilityTrends';
+import { ReportView } from './FeasibilityReport';
+import { StartCard } from './FeasibilityStart';
+import { NewsView } from './FeasibilityNews';
 
 /**
  * 사업성 검토 (시행부서): 사업지별 매출 · 지출 · 손익 개략
@@ -23,7 +24,7 @@ import { TrendsView } from './FeasibilityTrends';
  */
 
 
-type Tab = 'scale' | 'market' | 'overview' | 'revenue' | 'cost' | 'result' | 'history';
+type MainView = 'list' | 'trends' | 'news';
 
 export function FeasibilityPage() {
   const { me, toast } = useStore();
@@ -32,7 +33,7 @@ export function FeasibilityPage() {
   const [open, setOpen] = useState<FeasibilityProject | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [denied, setDenied] = useState(false);
-  const [view, setView] = useState<'list' | 'trends'>('list');
+  const [view, setView] = useState<MainView>('list');
 
   const load = useCallback(async () => {
     try {
@@ -49,43 +50,42 @@ export function FeasibilityPage() {
 
   if (open) {
     return (
-      <Editor key={open.id || 'new'} initial={open} settings={s}
+      <ReportView key={open.id} initial={open} settings={s}
         onClose={() => { setOpen(null); void load(); }}
         onSaved={(p) => setList((l) => [p, ...(l ?? []).filter((x) => x.id !== p.id)])}
         onDeleted={() => { setOpen(null); void load(); }} />
     );
   }
 
-  const newProject = () => setOpen({ id: '', name: '', status: 'review', memo: '', data: blankData(s.template), versions: [], createdBy: me.id, createdAt: '', updatedAt: '' });
-
   return (
     <div className="mx-auto max-w-[1100px]">
-      <PageHeader title="사업성 검토"
-        right={<>
-          <Button onClick={() => setSettingsOpen(true)}><Settings2 size={15} />설정</Button>
-          <Button tone="primary" onClick={newProject}><Plus size={15} />새 사업 검토</Button>
-        </>}>
-        <span className="text-[13px] text-ink-3">사업지별 매출 · 지출 · 손익 개략 검토 · 단위 천원</span>
+      <PageHeader title="사업성 검토" right={<Button onClick={() => setSettingsOpen(true)}><Settings2 size={15} />설정</Button>}>
+        <span className="text-[13px] text-ink-3">사업수지 · 규모 · 주변 시세 · 시장 동향 · 뉴스</span>
         {api.mode === 'demo' && <Badge tone="note">체험판: 가상의 숫자</Badge>}
       </PageHeader>
-
-      <div className="mb-4">
-        <Segmented<'list' | 'trends'> value={view} onChange={setView} options={[{ id: 'list', label: `사업 목록 ${list.length}` }, { id: 'trends', label: '시장 동향' }]} />
+      <div className="mb-4 overflow-x-auto scrollbar-thin">
+        <Segmented<MainView> value={view} onChange={setView} options={[{ id: 'list', label: `사업 ${list.length}` }, { id: 'trends', label: '시장 동향' }, { id: 'news', label: '뉴스·법령' }]} />
       </div>
-      {view === 'trends' ? <TrendsView /> : list.length === 0
-        ? <Empty title="아직 검토한 사업이 없습니다" icon={<Calculator size={28} />}>[새 사업 검토]로 시작하세요. 지출 항목은 신축매입약정 수지표(서식10) 틀로 채워져 있습니다.</Empty>
-        : (
-          <div className="grid gap-3">
-            {list.map((p) => <ProjectCard key={p.id} p={p} s={s} onOpen={() => setOpen(p)} />)}
-          </div>
-        )}
+      {view === 'trends' && <TrendsView />}
+      {view === 'news' && <NewsView />}
+      {view === 'list' && (<>
+        <StartCard settings={s} onCreated={(p) => { setList((l) => [p, ...(l ?? [])]); setOpen(p); }} />
+        {list.length === 0
+          ? <Empty title="아직 검토한 사업이 없습니다" icon={<Calculator size={28} />}>위에 주소를 넣고 [분석 시작]을 눌러 보세요.</Empty>
+          : (
+            <>
+              <h2 className="mb-2 text-[15px] font-bold">검토한 사업 <span className="text-ink-3">{list.length}</span></h2>
+              <div className="grid gap-3">{list.map((p) => <ProjectCard key={p.id} p={p} s={s} onOpen={() => setOpen(p)} />)}</div>
+            </>
+          )}
+      </>)}
       {settingsOpen && <SettingsModal s={s} onClose={() => setSettingsOpen(false)} onSaved={(n) => { setS(n); setSettingsOpen(false); }} />}
     </div>
   );
 }
 
 function ProjectCard({ p, s, onOpen }: { p: FeasibilityProject; s: FeasibilitySettings; onOpen(): void }) {
-  const r = useMemo(() => calc(p.data), [p.data]);
+  const r = useMemo(() => calc(p.data, { constructionMarginPct: s.constructionMarginPct ?? null }), [p.data, s.constructionMarginPct]);
   const j = judge(r.margin, s);
   const st = PROJECT_STATUS.find((x) => x.id === p.status);
   return (
@@ -95,7 +95,8 @@ function ProjectCard({ p, s, onOpen }: { p: FeasibilityProject; s: FeasibilitySe
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-[16px] font-bold">{p.name}</h3>
             {st && <Badge tone={st.tone}>{st.label}</Badge>}
-            <Badge>{REVENUE_MODE.find((m) => m.id === p.data.mode)?.label}</Badge>
+            <Badge>{PRODUCTS.find((m) => m.id === productOf(p.data))?.label}</Badge>
+            {(p.data.alts?.length ?? 0) > 0 && <Badge tone="note">비교안 {p.data.alts!.length + 1}개</Badge>}
           </div>
           <p className="mt-1 text-[13px] text-ink-3">{p.data.address || '주소 미입력'} · {p.data.zoning || '용도지역 미입력'} · {r.units}세대 · 연면적 {r.gfaPy.toFixed(0)}평</p>
           {p.memo && <p className="mt-1 text-[13px] text-ink-2">{p.memo}</p>}
@@ -115,7 +116,7 @@ function ProjectCard({ p, s, onOpen }: { p: FeasibilityProject; s: FeasibilitySe
   );
 }
 
-function Mini({ label, v }: { label: string; v: number }) {
+export function Mini({ label, v }: { label: string; v: number }) {
   return (
     <div className="min-w-0 rounded-lg bg-sunken px-2.5 py-1.5">
       <div className="text-[11.5px] text-ink-3">{label}</div>
@@ -128,110 +129,9 @@ function Mini({ label, v }: { label: string; v: number }) {
 
 
 
-/* ───────────── 편집 화면 ───────────── */
-
-function Editor({ initial, settings, onClose, onSaved, onDeleted }: {
-  initial: FeasibilityProject; settings: FeasibilitySettings; onClose(): void; onSaved(p: FeasibilityProject): void; onDeleted(): void;
-}) {
-  const { me, snap, toast } = useStore();
-  const [p, setP] = useState<FeasibilityProject>(initial);
-  const [tab, setTab] = useState<Tab>(initial.id ? 'result' : 'scale');
-  const [dirty, setDirty] = useState(!initial.id);
-  const [busy, setBusy] = useState(false);
-  const [snapOpen, setSnapOpen] = useState(false);
-  const [printOpen, setPrintOpen] = useState(false);
-  const r = useMemo(() => calc(p.data), [p.data]);
-  const j = judge(r.margin, settings);
-  const byName = useCallback((id: string) => snap?.members.find((m) => m.id === id)?.name ?? '알 수 없음', [snap]);
-
-  const setData = (f: (d: FeasibilityData) => void) => {
-    setP((cur) => { const d = structuredClone(cur.data); f(d); return { ...cur, data: d }; });
-    setDirty(true);
-  };
-  const setMeta = (patch: Partial<FeasibilityProject>) => { setP((cur) => ({ ...cur, ...patch })); setDirty(true); };
-  // 시세 요약처럼 화면이 스스로 채우는 값: '저장 안 함' 표시를 켜지 않는다 (다음 저장 때 같이 저장)
-  const setQuiet = useCallback((f: (d: FeasibilityData) => void) => setP((cur) => { const d = structuredClone(cur.data); f(d); return { ...cur, data: d }; }), []);
-
-  const save = async (withVersion?: string) => {
-    if (!p.name.trim()) { toast('사업명을 입력해 주세요.', 'error'); setTab('overview'); return; }
-    setBusy(true);
-    try {
-      const versions = withVersion != null
-        ? [...p.versions, { id: fid('fv'), at: new Date().toISOString(), by: me.id, note: withVersion, revenue: r.revenue, cost: r.cost, profit: r.profit, margin: r.margin, data: structuredClone(p.data) }]
-        : p.versions;
-      const saved = await api.feasibility.save({ ...p, versions });
-      setP(saved);
-      setDirty(false);
-      onSaved(saved);
-      toast(withVersion != null ? '저장하고 기록을 남겼습니다.' : '저장했습니다.');
-    } catch (e) { toast(e instanceof Error ? e.message : '저장하지 못했습니다.', 'error'); }
-    finally { setBusy(false); }
-  };
-
-  const close = () => { if (dirty && !confirm('저장하지 않은 내용이 있습니다. 나갈까요?')) return; onClose(); };
-  const remove = async () => {
-    if (!p.id) { onClose(); return; }
-    if (!confirm(`'${p.name}' 검토를 지울까요? 기록도 함께 지워집니다.`)) return;
-    try { await api.feasibility.remove(p.id); toast('지웠습니다.'); onDeleted(); } catch (e) { toast(e instanceof Error ? e.message : '지우지 못했습니다.', 'error'); }
-  };
-
-  return (
-    <div className="mx-auto max-w-[1100px]">
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Button tone="ghost" onClick={close}><ArrowLeft size={16} />목록</Button>
-        <div className="flex-1" />
-        <Button onClick={() => void exportFeasibilityExcel(p, settings).catch(() => toast('엑셀을 만들지 못했습니다.', 'error'))}><Download size={15} />엑셀</Button>
-        <Button onClick={() => setPrintOpen(true)}><Printer size={15} />1장 요약</Button>
-        <Button onClick={() => setSnapOpen(true)} disabled={busy}><History size={15} />기록 남기기</Button>
-        <Button tone="primary" onClick={() => void save()} disabled={busy || !dirty}><Save size={15} />{dirty ? '저장' : '저장됨'}</Button>
-      </div>
-
-      <Card className="mb-4 p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <input value={p.name} onChange={(e) => setMeta({ name: e.target.value })} placeholder="사업명 (예: ○○동 오피스텔 신축)"
-            className="min-w-0 flex-1 bg-transparent text-[17px] font-bold sm:text-[20px] placeholder:text-ink-3 focus:outline-none" />
-          <Select value={p.status} onChange={(e) => setMeta({ status: e.target.value as ProjectStatus })} className="!h-9 !w-auto">
-            {PROJECT_STATUS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-          </Select>
-        </div>
-        {/* 결과 요약: 어느 탭에서든 숫자가 바로 바뀐다 */}
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Kpi label="매출" v={won(r.revenue)} sub={eok(r.revenue)} />
-          <Kpi label="지출" v={won(r.cost)} sub={eok(r.cost)} />
-          <Kpi label="사업이익" v={won(r.profit)} sub={eok(r.profit)} tone={r.profit < 0 ? 'danger' : undefined} />
-          <Kpi label="수익률 (이익 ÷ 매출)" v={pct(r.margin)} sub={j.label} tone={j.tone} />
-        </div>
-      </Card>
-
-      <div className="mb-4 overflow-x-auto scrollbar-thin">
-        <Segmented<Tab> value={tab} onChange={setTab} options={[
-          { id: 'scale', label: '규모 검토' }, { id: 'market', label: '주변 시세' }, { id: 'overview', label: '개요' }, { id: 'revenue', label: '매출' }, { id: 'cost', label: '지출' },
-          { id: 'result', label: '결과·판단' }, { id: 'history', label: `기록 ${p.versions.length}` },
-        ]} />
-      </div>
-
-      {tab === 'scale' && <ScaleTab d={p.data} setData={setData} onApplied={() => setTab('revenue')} />}
-      {tab === 'market' && <MarketTab d={p.data} setQuiet={setQuiet} />}
-      {tab === 'overview' && <OverviewTab p={p} r={r} setData={setData} setMeta={setMeta} />}
-      {tab === 'revenue' && <RevenueTab d={p.data} r={r} setData={setData} />}
-      {tab === 'cost' && <CostTab d={p.data} r={r} setData={setData} settings={settings} />}
-      {tab === 'result' && <ResultTab d={p.data} r={r} settings={settings} />}
-      {tab === 'history' && <HistoryTab p={p} r={r} byName={byName} onRestore={(d) => { setData((cur) => Object.assign(cur, structuredClone(d))); setTab('result'); toast('기록의 숫자를 불러왔습니다. [저장]을 눌러야 반영됩니다.'); }} />}
-
-      <div className="mt-8 flex justify-end">
-        <Button tone="ghost" onClick={() => void remove()} className="text-danger"><Trash2 size={15} />이 검토 지우기</Button>
-      </div>
-
-      {snapOpen && <SnapshotModal onClose={() => setSnapOpen(false)} onSave={(note) => { setSnapOpen(false); void save(note); }} r={r} />}
-      {printOpen && <PrintModal html={feasibilitySummaryHtml(p, settings, byName)} onClose={() => setPrintOpen(false)} />}
-    </div>
-  );
-}
-
-
 /* ───────────── 개요 ───────────── */
 
-function OverviewTab({ p, r, setData, setMeta }: { p: FeasibilityProject; r: Result; setData(f: (d: FeasibilityData) => void): void; setMeta(x: Partial<FeasibilityProject>): void }) {
+export function OverviewTab({ p, r, setData, setMeta }: { p: FeasibilityProject; r: Result; setData(f: (d: FeasibilityData) => void): void; setMeta(x: Partial<FeasibilityProject>): void }) {
   const d = p.data;
   const num = (k: keyof FeasibilityData, label: string, suffix?: string, hint?: string) => (
     <Field label={label} hint={hint}><NumInput value={d[k] as number} suffix={suffix} onChange={(v) => setData((x) => { (x[k] as number) = v; })} /></Field>
@@ -266,8 +166,8 @@ function OverviewTab({ p, r, setData, setMeta }: { p: FeasibilityProject; r: Res
 
 /* ───────────── 매출 ───────────── */
 
-function RevenueTab({ d, r, setData }: { d: FeasibilityData; r: Result; setData(f: (d: FeasibilityData) => void): void }) {
-  const setRow = (id: string, patch: Partial<RevenueRow>) => setData((x) => { x.rows = x.rows.map((row) => (row.id === id ? { ...row, ...patch } : row)); });
+export function RevenueTab({ d, r, setData }: { d: FeasibilityData; r: Result; setData(f: (d: FeasibilityData) => void): void }) {
+  const setRow = (id: string, patch: Partial<RevenueRow>) => setData((x) => { x.rows = x.rows.map((row) => (row.id === id ? { ...row, ...patch, ...('price' in patch ? { src: 'input' as const } : {}) } : row)); });
   const overrideOn = d.revenueOverride != null;
   return (
     <div className="grid gap-4">
@@ -279,11 +179,11 @@ function RevenueTab({ d, r, setData }: { d: FeasibilityData; r: Result; setData(
       </Card>
 
       <Card className="p-0">
-        <div className="hidden grid-cols-[1.1fr_.8fr_.7fr_.7fr_.6fr_.9fr_1fr_1fr_32px] gap-2 border-b border-line px-4 py-2 text-[12px] font-semibold text-ink-3 md:grid">
-          <span>구분</span><span>타입</span><span className="text-right">전용㎡</span><span className="text-right">공급㎡</span><span className="text-right">세대수</span><span>단가 기준</span><span className="text-right">단가(천원)</span><span className="text-right">금액(천원)</span><span />
+        <div className="hidden grid-cols-[1.1fr_.8fr_.7fr_.7fr_.6fr_.9fr_1fr_1fr_.8fr_32px] gap-2 border-b border-line px-4 py-2 text-[12px] font-semibold text-ink-3 md:grid">
+          <span>구분</span><span>타입</span><span className="text-right">전용㎡</span><span className="text-right">공급㎡</span><span className="text-right">세대수</span><span>단가 기준</span><span className="text-right">단가(천원)</span><span className="text-right">금액(천원)</span><span>부가세</span><span />
         </div>
         {d.rows.map((row) => (
-          <div key={row.id} className="grid grid-cols-2 gap-2 border-b border-line px-4 py-3 md:grid-cols-[1.1fr_.8fr_.7fr_.7fr_.6fr_.9fr_1fr_1fr_32px] md:items-center md:py-2">
+          <div key={row.id} className="grid grid-cols-2 gap-2 border-b border-line px-4 py-3 md:grid-cols-[1.1fr_.8fr_.7fr_.7fr_.6fr_.9fr_1fr_1fr_.8fr_32px] md:items-center md:py-2">
             <input className={smallInput} value={row.kind} placeholder="오피스텔" aria-label="구분" onChange={(e) => setRow(row.id, { kind: e.target.value })} />
             <input className={smallInput} value={row.type} placeholder="28A" aria-label="타입" onChange={(e) => setRow(row.id, { type: e.target.value })} />
             <LabeledMobile label="전용㎡"><NumInput value={row.exclusiveM2} onChange={(v) => setRow(row.id, { exclusiveM2: v })} /></LabeledMobile>
@@ -295,7 +195,12 @@ function RevenueTab({ d, r, setData }: { d: FeasibilityData; r: Result; setData(
               </select>
             </LabeledMobile>
             <LabeledMobile label="단가(천원)"><NumInput value={row.price} onChange={(v) => setRow(row.id, { price: v })} /></LabeledMobile>
-            <div className="flex items-center justify-end text-sm font-semibold tabular-nums md:block md:text-right">{won(rowRevenue(row))}</div>
+            <div className="flex flex-col items-end justify-center text-sm font-semibold tabular-nums md:text-right">{won(rowRevenue(row))}{row.src && row.src !== 'default' && <SrcTag src={row.src} />}</div>
+            <LabeledMobile label="부가세">
+              <select className={smallInput} value={row.vat ?? 'auto'} aria-label="부가세" onChange={(e) => setRow(row.id, { vat: e.target.value as RevenueRow['vat'] })}>
+                <option value="auto">자동 ({rowTaxable({ ...row, vat: 'auto' }) ? '과세' : '면세'})</option><option value="yes">과세</option><option value="no">면세</option>
+              </select>
+            </LabeledMobile>
             <div className="col-span-2 flex justify-end md:col-span-1">
               <IconButton label="이 줄 지우기" onClick={() => setData((x) => { x.rows = x.rows.filter((y) => y.id !== row.id); })}><X size={16} /></IconButton>
             </div>
@@ -331,17 +236,13 @@ function LabeledMobile({ label, children }: { label: string; children: ReactNode
 
 /* ───────────── 지출 ───────────── */
 
-function CostTab({ d, r, setData, settings }: { d: FeasibilityData; r: Result; setData(f: (d: FeasibilityData) => void): void; settings: FeasibilitySettings }) {
-  const { toast } = useStore();
+export function CostTab({ d, r, setData }: { d: FeasibilityData; r: Result; setData(f: (d: FeasibilityData) => void): void }) {
+  // 꺼 둔(빼 둔) 항목은 접어 두고, 누르면 펼친다
+  const [showOff, setShowOff] = useState<Set<string>>(() => new Set());
   const setItem = (gid: string, iid: string, patch: Partial<CostItem>) => setData((x) => {
     const g = x.groups.find((y) => y.id === gid);
     if (g) g.items = g.items.map((i) => (i.id === iid ? { ...i, ...patch } : i));
   });
-  const saveTemplate = async () => {
-    if (!confirm('지금 지출 항목·단가 구성을 새 사업의 기본 틀로 저장할까요? (부지매입비·대출 원금 같은 금액은 0으로 비웁니다)')) return;
-    const template: CostGroup[] = structuredClone(d.groups).map((g) => ({ ...g, items: g.items.map((i) => ({ ...i, ...(i.isLand || i.basis === 'amount' ? { value: 0 } : {}), ...(i.basis === 'loan' || i.basis === 'qty' ? { qty: 0 } : {}) })) }));
-    try { await api.feasibility.saveSettings({ ...settings, template }); toast('새 사업의 기본 틀로 저장했습니다.'); } catch (e) { toast(e instanceof Error ? e.message : '저장하지 못했습니다.', 'error'); }
-  };
   return (
     <div className="grid gap-4">
       {d.groups.map((g, gi) => {
@@ -355,53 +256,66 @@ function CostTab({ d, r, setData, settings }: { d: FeasibilityData; r: Result; s
               <span className="w-12 text-right text-[12px] text-ink-3">{r.cost ? ((gr.total / r.cost) * 100).toFixed(1) : 0}%</span>
               <IconButton label="구분 지우기" onClick={() => { if (confirm(`'${g.name}' 구분과 항목을 모두 지울까요?`)) setData((x) => { x.groups.splice(gi, 1); }); }}><Trash2 size={15} /></IconButton>
             </div>
-            {g.items.map((it, ii) => (
+            {g.items.map((it, ii) => (it.on === false && !showOff.has(g.id) ? null : (
               <CostRow key={it.id} it={it} amount={gr.items[ii]?.amount ?? 0} formula={gr.items[ii]?.formula ?? ''} r={r}
                 onChange={(patch) => setItem(g.id, it.id, patch)}
                 onRemove={() => setData((x) => { x.groups[gi].items.splice(ii, 1); })} />
-            ))}
+            )))}
+            {g.items.some((i) => i.on === false) && (
+              <button type="button" onClick={() => setShowOff((cur) => { const n = new Set(cur); if (n.has(g.id)) n.delete(g.id); else n.add(g.id); return n; })}
+                className="w-full border-b border-line px-4 py-2 text-left text-[12.5px] text-ink-3 hover:bg-sunken hover:text-ink">
+                {showOff.has(g.id) ? '빼 둔 항목 접기' : `빼 둔 항목 ${g.items.filter((i) => i.on === false).length}개 보기 (${g.items.filter((i) => i.on === false).map((i) => i.name).join(', ')})`}
+              </button>
+            )}
             <div className="px-4 py-2.5">
-              <Button size="sm" tone="ghost" onClick={() => setData((x) => { x.groups[gi].items.push({ id: fid('ci'), name: '', basis: 'amount', value: 0 }); })}><Plus size={14} />항목 추가</Button>
+              <Button size="sm" tone="ghost" onClick={() => setData((x) => { x.groups[gi].items.push({ id: fid('ci'), name: '', basis: 'amount', value: 0, src: 'input' }); })}><Plus size={14} />항목 추가</Button>
             </div>
           </Card>
         );
       })}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button size="sm" onClick={() => setData((x) => { x.groups.push({ id: fid('cg'), name: '새 구분', items: [{ id: fid('ci'), name: '', basis: 'amount', value: 0 }] }); })}><Plus size={14} />구분 추가</Button>
-        <Button size="sm" tone="ghost" onClick={() => void saveTemplate()}><Save size={14} />이 구성을 새 사업 기본 틀로</Button>
+        <Button size="sm" onClick={() => setData((x) => { x.groups.push({ id: fid('cg'), name: '새 구분', items: [{ id: fid('ci'), name: '', basis: 'amount', value: 0, src: 'input' }] }); })}><Plus size={14} />구분 추가</Button>
       </div>
-      <p className="text-[12px] text-ink-3">계산 기준을 바꾸면 입력 칸이 바뀝니다. '공사비 소계 × 요율'은 공사비 구분의 합계에 곱합니다. 토지매입비는 '부지매입비' 항목(토지 표시)의 금액입니다.</p>
+      <p className="text-[12px] text-ink-3">왼쪽 체크를 끄면 그 항목은 0으로 계산합니다. '공사비 소계 × 요율'은 공사비 구분의 합계에, '자동' 금융비는 아래 자금 구조에 따라 계산합니다. 새 사업의 기본 항목·요율은 [설정]에서 바꿉니다.</p>
     </div>
   );
 }
 
-function CostRow({ it, amount, formula, r, onChange, onRemove }: { it: CostItem; amount: number; formula: string; r: Result; onChange(p: Partial<CostItem>): void; onRemove(): void }) {
+export function CostRow({ it, amount, formula, r, onChange, onRemove }: { it: CostItem; amount: number; formula: string; r: Result; onChange(p: Partial<CostItem>): void; onRemove(): void }) {
   const rate = it.basis === 'land' || it.basis === 'revenue' || it.basis === 'construction';
+  const auto = COST_BASIS.find((b) => b.id === it.basis)?.auto;
+  const off = it.on === false;
+  // 숫자를 고치면 '직접 입력'으로 표시
+  const edit = (p: Partial<CostItem>) => onChange({ ...p, src: 'input' });
   return (
-    <div className="grid gap-2 border-b border-line px-4 py-3 md:grid-cols-[1.2fr_1.15fr_2.6fr_1fr_32px] md:items-start">
-      <div className="flex items-center gap-1.5">
-        <input className={smallInput} value={it.name} placeholder="항목 이름" aria-label="항목 이름" onChange={(e) => onChange({ name: e.target.value })} />
+    <div className={cx('grid gap-2 border-b border-line px-4 py-2.5 md:grid-cols-[1.25fr_1.15fr_2.5fr_1fr_32px] md:items-start', off && 'bg-sunken/50')}>
+      <div className="flex min-w-0 items-center gap-2">
+        <input type="checkbox" checked={!off} onChange={(e) => onChange({ on: e.target.checked })} aria-label={`${it.name || '항목'} 수지표에 넣기`} className="h-4 w-4 shrink-0 accent-[var(--color-brand,#2856b8)]" />
+        <input className={cx(smallInput, off && 'text-ink-3 line-through')} value={it.name} placeholder="항목 이름" aria-label="항목 이름" onChange={(e) => onChange({ name: e.target.value })} />
         {it.isLand && <Badge tone="note">토지</Badge>}
       </div>
-      <select className={smallInput} value={it.basis} aria-label="계산 기준" onChange={(e) => onChange({ basis: e.target.value as CostBasis, ...(e.target.value === 'loan' ? { months: it.months ?? 14, draw: it.draw ?? 60 } : {}) })}>
+      <select className={cx(smallInput, off && 'opacity-50')} value={it.basis} aria-label="계산 기준" onChange={(e) => onChange({ basis: e.target.value as CostBasis, ...(e.target.value === 'loan' ? { months: it.months ?? 14, draw: it.draw ?? 60 } : {}), ...(e.target.value === 'pf' ? { draw: it.draw ?? 60 } : {}) })}>
         {COST_BASIS.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
       </select>
-      <div className={cx('grid min-w-0 gap-2', it.basis === 'loan' ? 'grid-cols-2 sm:grid-cols-[1.7fr_1fr_1fr_1fr]' : rate ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4')}>
-        {it.basis === 'amount' && <div className="col-span-2"><NumInput value={it.value} suffix="천원" onChange={(v) => onChange({ value: v })} /></div>}
-        {it.basis === 'gfa' && <><div className="col-span-2"><NumInput value={it.value} suffix="천원/평" onChange={(v) => onChange({ value: v })} /></div><Hint>{r.gfaPy.toFixed(1)}평</Hint></>}
-        {it.basis === 'units' && <><div className="col-span-2"><NumInput value={it.value} suffix="천원/세대" onChange={(v) => onChange({ value: v })} /></div><Hint>{r.units}세대</Hint></>}
-        {it.basis === 'qty' && <><NumInput value={it.qty} suffix="수량" onChange={(v) => onChange({ qty: v })} /><div className="col-span-1 sm:col-span-2"><NumInput value={it.value} suffix="천원" onChange={(v) => onChange({ value: v })} /></div></>}
-        {rate && <><NumInput value={it.value} suffix="%" onChange={(v) => onChange({ value: v })} /><NumInput value={it.apply ?? 100} suffix="적용%" onChange={(v) => onChange({ apply: v })} /></>}
+      <div className={cx('grid min-w-0 gap-2', off && 'pointer-events-none opacity-40', it.basis === 'loan' ? 'grid-cols-2 sm:grid-cols-[1.7fr_1fr_1fr_1fr]' : rate || it.basis === 'pf' ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4')}>
+        {it.basis === 'amount' && <div className="col-span-2"><NumInput value={it.value} suffix="천원" onChange={(v) => edit({ value: v })} /></div>}
+        {it.basis === 'gfa' && <><div className="col-span-2"><NumInput value={it.value} suffix="천원/평" onChange={(v) => edit({ value: v })} /></div><Hint>{r.gfaPy.toFixed(1)}평</Hint></>}
+        {it.basis === 'units' && <><div className="col-span-2"><NumInput value={it.value} suffix="천원/세대" onChange={(v) => edit({ value: v })} /></div><Hint>{r.units}세대</Hint></>}
+        {it.basis === 'qty' && <><NumInput value={it.qty} suffix="수량" onChange={(v) => edit({ qty: v })} /><div className="col-span-1 sm:col-span-2"><NumInput value={it.value} suffix="천원" onChange={(v) => edit({ value: v })} /></div></>}
+        {rate && <><NumInput value={it.value} suffix="%" onChange={(v) => edit({ value: v })} /><NumInput value={it.apply ?? 100} suffix="적용%" onChange={(v) => edit({ apply: v })} /></>}
         {it.basis === 'loan' && <>
- <NumInput value={it.qty} suffix="원금" onChange={(v) => onChange({ qty: v })} />
-          <NumInput value={it.value} suffix="연%" onChange={(v) => onChange({ value: v })} />
-          <NumInput value={it.months} suffix="개월" onChange={(v) => onChange({ months: v })} />
-          <NumInput value={it.draw ?? 100} suffix="인출%" onChange={(v) => onChange({ draw: v })} />
+          <NumInput value={it.qty} suffix="원금" onChange={(v) => edit({ qty: v })} />
+          <NumInput value={it.value} suffix="연%" onChange={(v) => edit({ value: v })} />
+          <NumInput value={it.months} suffix="개월" onChange={(v) => edit({ months: v })} />
+          <NumInput value={it.draw ?? 100} suffix="인출%" onChange={(v) => edit({ draw: v })} />
         </>}
+        {auto && it.basis !== 'pf' && <div className="col-span-2 sm:col-span-1"><NumInput value={it.value} suffix="연%" onChange={(v) => edit({ value: v })} /></div>}
+        {it.basis === 'pf' && <><NumInput value={it.value} suffix="연%" onChange={(v) => edit({ value: v })} /><NumInput value={it.draw ?? 60} suffix="인출%" onChange={(v) => edit({ draw: v })} /></>}
       </div>
       <div className="text-right">
-        <div className="text-sm font-semibold tabular-nums">{won(amount)}</div>
+        <div className={cx('text-sm font-semibold tabular-nums', off && 'text-ink-3')}>{won(amount)}</div>
         <div className="text-[11.5px] leading-snug text-ink-3">{formula}</div>
+        {it.src && it.src !== 'default' && <SrcTag src={it.src} />}
         {it.note && <div className="text-[11.5px] leading-snug text-ink-3">{it.note}</div>}
       </div>
       <div className="flex justify-end">
@@ -411,28 +325,39 @@ function CostRow({ it, amount, formula, r, onChange, onRemove }: { it: CostItem;
   );
 }
 
+/** 값의 출처 작은 표시 */
+export function SrcTag({ src }: { src: ValueSource }) {
+  const tone = src === 'market' ? 'bg-brand-soft text-brand-ink' : src === 'est' ? 'bg-warn-soft text-warn' : src === 'scale' ? 'bg-ok-soft text-ok' : 'bg-sunken text-ink-3';
+  return <span className={cx('mt-0.5 inline-block rounded px-1.5 text-[10.5px] font-semibold leading-[16px]', tone)}>{VALUE_SOURCE_LABEL[src]}</span>;
+}
+
 const Hint = ({ children }: { children: ReactNode }) => <span className="flex h-9 items-center text-[12px] text-ink-3">× {children}</span>;
 
 /* ───────────── 결과·판단 ───────────── */
 
-const BAR = ['bg-brand', 'bg-ok', 'bg-warn', 'bg-[#7c5cc4]', 'bg-[#c2410c]', 'bg-ink-3', 'bg-[#0e7490]', 'bg-danger'];
+/** 지출 구성 색: 고정 순서 5개 + 기타 회색 (색약 구분 검사 통과) */
+const SEG = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac'];
+const SEG_OTHER = '#8a8f98';
 
-function ResultTab({ d, r, settings }: { d: FeasibilityData; r: Result; settings: FeasibilitySettings }) {
+export function ResultTab({ d, r, settings }: { d: FeasibilityData; r: Result; settings: FeasibilitySettings }) {
   const [target, setTarget] = useState(settings.good);
   const ml = useMemo(() => maxLandFor(d, target / 100), [d, target]);
   const grid = useMemo(() => sensitivity(d, STEPS), [d]);
+  const sorted = [...r.groups].filter((g) => g.total > 0).sort((a, b) => b.total - a.total);
+  const comp = sorted.length > 6 ? [...sorted.slice(0, 5), { id: 'etc', name: `기타 (${sorted.slice(5).map((g) => g.name).join('·')})`, total: sorted.slice(5).reduce((a, g) => a + g.total, 0), items: [] }] : sorted;
   const cellTone = (m: number | null) => (m == null ? '' : m * 100 >= settings.good ? 'bg-ok-soft text-ok font-semibold' : m * 100 >= settings.low ? 'bg-warn-soft text-warn' : 'bg-danger-soft text-danger');
   return (
     <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
       <Card className="p-4 sm:p-5">
         <h3 className="mb-3 text-[15px] font-bold">지출 구성</h3>
-        <div className="flex h-4 overflow-hidden rounded-full bg-sunken">
-          {r.groups.map((g, i) => r.cost > 0 && g.total > 0 && <div key={g.id} className={BAR[i % BAR.length]} style={{ width: `${(g.total / r.cost) * 100}%` }} title={g.name} />)}
+        {/* 큰 순서 5개 + 기타 (색은 정해진 순서, 값은 옆 목록에 글자로) */}
+        <div className="flex h-4 gap-[2px] overflow-hidden rounded-full bg-sunken">
+          {comp.map((g, i) => r.cost > 0 && g.total > 0 && <div key={g.name} style={{ width: `${(g.total / r.cost) * 100}%`, background: SEG[i] ?? SEG_OTHER }} title={`${g.name} ${won(g.total)}`} />)}
         </div>
         <ul className="mt-3 grid gap-1.5 text-sm">
-          {r.groups.map((g, i) => (
-            <li key={g.id} className="flex items-center gap-2">
-              <span className={cx('h-2.5 w-2.5 shrink-0 rounded-full', BAR[i % BAR.length])} />
+          {comp.map((g, i) => (
+            <li key={g.name} className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: SEG[i] ?? SEG_OTHER }} />
               <span className="min-w-0 flex-1 truncate">{g.name}</span>
               <span className="tabular-nums">{won(g.total)}</span>
               <span className="w-12 text-right text-[12px] text-ink-3">{r.cost ? ((g.total / r.cost) * 100).toFixed(1) : 0}%</span>
@@ -487,7 +412,7 @@ function ResultTab({ d, r, settings }: { d: FeasibilityData; r: Result; settings
 
 /* ───────────── 기록 ───────────── */
 
-function HistoryTab({ p, r, byName, onRestore }: { p: FeasibilityProject; r: Result; byName(id: string): string; onRestore(d: FeasibilityData): void }) {
+export function HistoryTab({ p, r, byName, onRestore }: { p: FeasibilityProject; r: Result; byName(id: string): string; onRestore(d: FeasibilityData): void }) {
   const vs = [...p.versions].reverse();
   if (!vs.length) return <Empty title="남긴 기록이 없습니다" icon={<History size={26} />}>숫자를 바꿔 볼 때마다 위의 [기록 남기기]로 '1차 검토', '토지가 협상 후'처럼 남겨 두면 나중에 비교할 수 있습니다.</Empty>;
   const delta = (now: number, then: number) => { const x = now - then; return x === 0 ? '' : `${x > 0 ? '+' : ''}${won(x)}`; };
@@ -522,7 +447,7 @@ const VCell = ({ label, v, d }: { label: string; v: string; d: string }) => (
   </div>
 );
 
-function SnapshotModal({ onClose, onSave, r }: { onClose(): void; onSave(note: string): void; r: Result }) {
+export function SnapshotModal({ onClose, onSave, r }: { onClose(): void; onSave(note: string): void; r: Result }) {
   const [note, setNote] = useState('');
   return (
     <Modal open onClose={onClose} title="기록 남기기"
@@ -533,7 +458,7 @@ function SnapshotModal({ onClose, onSave, r }: { onClose(): void; onSave(note: s
   );
 }
 
-function PrintModal({ html, onClose }: { html: string; onClose(): void }) {
+export function PrintModal({ html, onClose }: { html: string; onClose(): void }) {
   const print = () => {
     const w = window.open('', '_blank');
     if (!w) return;
@@ -551,67 +476,131 @@ function PrintModal({ html, onClose }: { html: string; onClose(): void }) {
 
 /* ───────────── 설정 ───────────── */
 
+type SetTab = 'basic' | 'items' | 'news' | 'people';
+
 function SettingsModal({ s, onClose, onSaved }: { s: FeasibilitySettings; onClose(): void; onSaved(s: FeasibilitySettings): void }) {
   const { me, snap, toast } = useStore();
   const app = useAppSettings();
-  const [good, setGood] = useState(s.good);
-  const [low, setLow] = useState(s.low);
-  const [ids, setIds] = useState<string[]>(s.memberIds);
-  const [resetTemplate, setResetTemplate] = useState(false);
+  const [tab, setTab] = useState<SetTab>('basic');
+  const [v, setV] = useState<FeasibilitySettings>(() => structuredClone(s));
+  const [prod, setProd] = useState<ProductType>('lh');
   const [find, setFind] = useState('');
+  const [kw, setKw] = useState('');
   const [busy, setBusy] = useState(false);
+  const fin = { ...DEFAULT_FINANCE, ...(v.finance ?? {}) };
+  const setFin = (k: keyof typeof fin, x: number) => setV((cur) => ({ ...cur, finance: { ...(cur.finance ?? {}), [k]: x } }));
+  const keywords = v.newsKeywords ?? DEFAULT_NEWS_KEYWORDS;
   const people = useMemo(() => (snap?.members ?? []).filter((m) => m.active && !m.isAdmin).sort(memberOrder(snap?.departments ?? [])), [snap]);
   const dept = (id: string | null) => snap?.departments.find((d) => d.id === id)?.name ?? '';
   const save = async () => {
-    if (low > good) { toast('부족 기준이 양호 기준보다 클 수 없습니다.', 'error'); return; }
+    if (v.low > v.good) { toast('부족 기준이 양호 기준보다 클 수 없습니다.', 'error'); setTab('basic'); return; }
     setBusy(true);
     try {
-      const n = await api.feasibility.saveSettings({ memberIds: ids, good, low, template: resetTemplate ? null : s.template });
+      const n = await api.feasibility.saveSettings(v);
       if (me.isAdmin && app) settingsChanged({ ...app, feasibilityIds: n.memberIds });
-      toast('저장했습니다.');
+      toast('저장했습니다. 항목 기본값은 새로 만드는 사업부터 적용됩니다.');
       onSaved(n);
     } catch (e) { toast(e instanceof Error ? e.message : '저장하지 못했습니다.', 'error'); }
     finally { setBusy(false); }
   };
   return (
-    <Modal open onClose={onClose} title="사업성 검토 설정" width={560}
+    <Modal open onClose={onClose} title="사업성 검토 설정" width={720}
       footer={<><Button onClick={onClose}>취소</Button><Button tone="primary" disabled={busy} onClick={() => void save()}>저장</Button></>}>
-      <div className="grid gap-5">
-        <div>
-          <p className="mb-2 text-[13px] font-semibold text-ink-2">판정 기준 (수익률 = 사업이익 ÷ 매출)</p>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="양호 (이상)"><NumInput value={good} onChange={setGood} suffix="%" /></Field>
-            <Field label="부족 (미만)"><NumInput value={low} onChange={setLow} suffix="%" /></Field>
+      <div className="mb-4 overflow-x-auto scrollbar-thin">
+        <Segmented<SetTab> value={tab} onChange={setTab} options={[{ id: 'basic', label: '판정·자금' }, { id: 'items', label: '항목 기본값' }, { id: 'news', label: '뉴스 키워드' }, { id: 'people', label: '볼 수 있는 사람' }]} />
+      </div>
+      {tab === 'basic' && (
+        <div className="grid gap-5">
+          <div>
+            <p className="mb-2 text-[13px] font-semibold text-ink-2">판정 기준 (매출 대비 이익률)</p>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="양호 (이상)"><NumInput value={v.good} onChange={(x) => setV({ ...v, good: x })} suffix="%" /></Field>
+              <Field label="부족 (미만)"><NumInput value={v.low} onChange={(x) => setV({ ...v, low: x })} suffix="%" /></Field>
+            </div>
+            <p className="mt-1 text-[12px] text-ink-3">공식 기준은 없습니다. 업계에서는 흔히 매출 대비 10%를 이야기합니다.</p>
+          </div>
+          <div>
+            <p className="mb-2 text-[13px] font-semibold text-ink-2">자금 구조 기본값 (새 사업)</p>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <Field label="자기자본 (토지비의)"><NumInput value={fin.equityPct} onChange={(x) => setFin('equityPct', x)} suffix="%" /></Field>
+              <Field label="LH 토지확보지원금"><NumInput value={fin.landSupportPct} onChange={(x) => setFin('landSupportPct', x)} suffix="%" /></Field>
+              <Field label="LH 공사 중 부족자금"><NumInput value={fin.gapPct} onChange={(x) => setFin('gapPct', x)} suffix="%" /></Field>
+              <Field label="착공 전 기간"><NumInput value={fin.preMonths} onChange={(x) => setFin('preMonths', x)} suffix="개월" /></Field>
+            </div>
+          </div>
+          <div>
+            <p className="mb-2 text-[13px] font-semibold text-ink-2">시공 이익률</p>
+            <div className="max-w-[220px]"><NumInput value={v.constructionMarginPct ?? null} onChange={(x) => setV({ ...v, constructionMarginPct: x })} onEmpty={() => setV({ ...v, constructionMarginPct: null })} suffix="% (공사비의)" /></div>
+            <p className="mt-1 text-[12px] text-ink-3">우리 회사가 시공도 하므로, 공사비 안의 시공 이익을 더해 <b>회사 전체 이익</b>을 보여 줍니다. 비우면 표시하지 않습니다.</p>
           </div>
         </div>
+      )}
+      {tab === 'items' && (
         <div>
-          <p className="mb-1 text-[13px] font-semibold text-ink-2">새 사업 기본 지출 틀</p>
-          <p className="text-[12.5px] text-ink-3">{s.template ? '저장한 틀을 쓰고 있습니다. (지출 탭의 [이 구성을 새 사업 기본 틀로])' : '기본 틀(신축매입약정 수지표 서식10)을 쓰고 있습니다.'}</p>
-          {s.template && <div className="mt-2"><Toggle checked={resetTemplate} onChange={setResetTemplate} label="기본 틀(서식10)로 되돌리기" /></div>}
+          <div className="mb-3 overflow-x-auto scrollbar-thin"><Segmented<ProductType> value={prod} onChange={setProd} options={PRODUCTS.map((x) => ({ id: x.id, label: x.label }))} /></div>
+          <p className="mb-2 text-[12.5px] text-ink-3">체크한 항목이 새 사업 수지표에 켜진 채로 들어갑니다. 값은 단가(천원)·요율(%)·금리(%)입니다. 이미 만든 사업은 바뀌지 않습니다.</p>
+          <div className="max-h-[420px] overflow-y-auto rounded-lg border border-line scrollbar-thin">
+            {STD_GROUPS.map((g) => {
+              const items = stdItemsFor(prod).filter((i) => i.group === g.key);
+              if (!items.length) return null;
+              return (
+                <div key={g.key}>
+                  <div className="sticky top-0 bg-sunken px-3 py-1.5 text-[12px] font-bold text-ink-2">{g.name}</div>
+                  {items.map((it) => {
+                    const dv = stdDefault(it, prod, v);
+                    const unit = it.basis === 'gfa' ? '천원/평' : it.basis === 'units' ? '천원/세대' : it.basis === 'amount' || it.basis === 'qty' ? '천원' : '%';
+                    return (
+                      <div key={it.key} className="flex items-center gap-2 border-b border-line px-3 py-1.5 text-[13px] last:border-0">
+                        <input type="checkbox" checked={dv.on} onChange={(e) => setV((cur) => ({ ...cur, itemsOn: { ...(cur.itemsOn ?? {}), [prod]: { ...(cur.itemsOn?.[prod] ?? {}), [it.key]: e.target.checked } } }))} aria-label={`${it.name} 기본으로 켜기`} />
+                        <span className={cx('min-w-0 flex-1 truncate', !dv.on && 'text-ink-3')}>{it.name}</span>
+                        {!it.extra?.isLand && <div className="w-[150px]"><NumInput value={dv.value} suffix={unit} onChange={(x) => setV((cur) => ({ ...cur, rates: { ...(cur.rates ?? {}), [`${prod}.${it.key}`]: x } }))} /></div>}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
         </div>
+      )}
+      {tab === 'news' && (
         <div>
-          <p className="mb-1 text-[13px] font-semibold text-ink-2">볼 수 있는 사람</p>
-          <p className="mb-2 text-[12.5px] text-ink-3">관리자는 늘 볼 수 있습니다. 대표님을 포함해 여기서 체크한 사람만 메뉴가 보입니다 (토지가·수지 같은 민감한 숫자).</p>
+          <p className="mb-2 text-[12.5px] text-ink-3">평일 아침 이 키워드로 뉴스를 모아 [뉴스·법령]에 올리고, 새 소식이 있는 날 8시 30분에 알림을 보냅니다.</p>
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            {keywords.map((k) => (
+              <span key={k} className="flex items-center gap-1 rounded-full bg-sunken px-2.5 py-1 text-[13px]">{k}
+                <button type="button" aria-label={`${k} 빼기`} onClick={() => setV({ ...v, newsKeywords: keywords.filter((x) => x !== k) })} className="text-ink-3 hover:text-danger"><X size={13} /></button>
+              </span>
+            ))}
+          </div>
+          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const t = kw.trim(); if (t && !keywords.includes(t)) setV({ ...v, newsKeywords: [...keywords, t].slice(0, 20) }); setKw(''); }}>
+            <Input value={kw} onChange={(e) => setKw(e.target.value)} placeholder="키워드 추가 (예: 재건축 규제)" className="!h-9" />
+            <Button type="submit" size="sm"><Plus size={14} />추가</Button>
+          </form>
+        </div>
+      )}
+      {tab === 'people' && (
+        <div>
+          <p className="mb-2 text-[12.5px] text-ink-3">관리자는 늘 볼 수 있습니다. 대표님을 포함해 여기서 체크한 사람만 메뉴가 보입니다. <b>이 목록은 관리자만 바꿀 수 있습니다.</b></p>
           {me.isAdmin ? (<>
             <div className="mb-2 flex items-center gap-2">
               <Input value={find} onChange={(e) => setFind(e.target.value)} placeholder="이름·부서로 찾기" className="!h-9" />
-              <span className="shrink-0 text-[12.5px] font-semibold text-ink-2">지정 {ids.filter((id) => people.some((m) => m.id === id)).length}명</span>
+              <span className="shrink-0 text-[12.5px] font-semibold text-ink-2">지정 {v.memberIds.filter((id) => people.some((m) => m.id === id)).length}명</span>
             </div>
-            <div className="max-h-[260px] overflow-y-auto rounded-lg border border-line scrollbar-thin">
+            <div className="max-h-[300px] overflow-y-auto rounded-lg border border-line scrollbar-thin">
               {people.filter((m) => !find.trim() || `${m.name} ${m.title} ${dept(m.departmentId)}`.includes(find.trim())).sort((a, b) => Number(s.memberIds.includes(b.id)) - Number(s.memberIds.includes(a.id))).map((m) => (
                 <label key={m.id} className="flex cursor-pointer items-center gap-2.5 border-b border-line px-3 py-2 text-sm last:border-b-0 hover:bg-sunken">
-                  <input type="checkbox" checked={ids.includes(m.id)} onChange={(e) => setIds((cur) => (e.target.checked ? [...cur, m.id] : cur.filter((x) => x !== m.id)))} />
+                  <input type="checkbox" checked={v.memberIds.includes(m.id)} onChange={(e) => setV((cur) => ({ ...cur, memberIds: e.target.checked ? [...cur.memberIds, m.id] : cur.memberIds.filter((x) => x !== m.id) }))} />
                   <span className="font-semibold">{m.name}</span>
                   <span className="text-[12px] text-ink-3">{m.title} · {dept(m.departmentId)}</span>
                 </label>
               ))}
             </div>
-            <p className="mt-1.5 text-[12px] text-ink-3">퇴사·비활성으로 바뀐 직원은 자동으로 못 보게 됩니다. 담당자가 바뀌면 여기서 체크만 바꾸면 됩니다.</p>
           </>) : (
-            <p className="text-sm">{ids.map((id) => snap?.members.find((m) => m.id === id)?.name).filter(Boolean).join(', ') || '지정한 사람 없음'} <span className="text-[12px] text-ink-3">(관리자가 바꿀 수 있습니다)</span></p>
+            <p className="text-sm">{v.memberIds.map((id) => snap?.members.find((m) => m.id === id)?.name).filter(Boolean).join(', ') || '지정한 사람 없음'}</p>
           )}
         </div>
-      </div>
+      )}
     </Modal>
   );
 }

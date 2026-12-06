@@ -140,7 +140,7 @@ Deno.serve(async (req) => {
   const action = String(input.action ?? '');
 
   // 서버 예약 작업에서 오는 요청
-  if (['deadline', 'feedback', 'daily-deadline', 'daily-feedback', 'chat', 'notice', 'notice-remind', 'inquiry-stale', 'timed', 'briefing', 'cafe', 'cafe-today', 'cafe-remind'].includes(action)) {
+  if (['deadline', 'feedback', 'daily-deadline', 'daily-feedback', 'chat', 'notice', 'notice-remind', 'inquiry-stale', 'timed', 'briefing', 'cafe', 'cafe-today', 'cafe-remind', 'feas-news'].includes(action)) {
     const expected = await secret(db, 'cron_secret');
     if (!expected || input.secret !== expected) return json({ error: 'forbidden' }, 403);
 
@@ -270,6 +270,26 @@ Deno.serve(async (req) => {
         out.memo += r.sent;
       }
       return json(out);
+    }
+
+    // 사업성 검토 뉴스·법령: 지난 알림 뒤로 새로 모인 게 있으면, 사업성 검토를 볼 수 있는 사람(관리자 + 지정한 사람)에게
+    if (action === 'feas-news') {
+      const { data: st } = await db.from('app_settings').select('value').eq('key', 'news_status').maybeSingle();
+      const since = (st?.value?.lastPushAt as string) ?? new Date(Date.now() - 86400_000).toISOString();
+      const { data: fresh } = await db.from('feasibility_news').select('title, kind').gt('created_at', since).order('published_at', { ascending: false }).limit(50);
+      const n = fresh?.length ?? 0;
+      await db.from('app_settings').upsert({ key: 'news_status', value: { ...(st?.value ?? {}), lastPushAt: new Date().toISOString() }, updated_at: new Date().toISOString() });
+      if (!n) return json({ sent: 0, fresh: 0 });
+      const { data: acc } = await db.from('app_settings').select('value').eq('key', 'feasibility_access').maybeSingle();
+      const ids = ((acc?.value?.memberIds ?? []) as string[]);
+      const { data: ms } = await db.from('members').select('id').eq('active', true).or(`is_admin.eq.true${ids.length ? `,id.in.(${ids.join(',')})` : ''}`);
+      const laws = (fresh ?? []).filter((x) => x.kind === 'law').length;
+      const r = await send(db, (ms ?? []).map((m) => m.id), {
+        title: `[사업성] 새 소식 ${n}건${laws ? ` (법령 ${laws}건)` : ''}`,
+        body: (fresh ?? []).slice(0, 2).map((x) => plain(x.title)).join(' / '),
+        tag: 'feas-news', url: '?open=feasibility',
+      }, 'feas-news');
+      return json({ ...r, fresh: n });
     }
 
     // 레이어스 창가석 예약: 신청·취소는 관리자·카페 담당에게, 확인·담당 취소는 신청한 직원에게, 전날 저녁 다시 알림

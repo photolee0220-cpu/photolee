@@ -74,8 +74,8 @@ export function zoneLimit(zoning: string, region: Region): { cov: number; far: n
 
 /* ───────────── 규모 검토 입력 ───────────── */
 
-export type BuildingUse = 'dosi' | 'officetel' | 'multi';
-export const USE_LABEL: Record<BuildingUse, string> = { dosi: '도시형생활주택', officetel: '오피스텔', multi: '다세대·연립' };
+export type BuildingUse = 'dosi' | 'officetel' | 'multi' | 'retail';
+export const USE_LABEL: Record<BuildingUse, string> = { dosi: '도시형생활주택', officetel: '오피스텔', multi: '다세대·연립', retail: '근린생활시설' };
 export type FirstFloor = 'piloti' | 'retail' | 'residential';
 export const FIRST_FLOOR_LABEL: Record<FirstFloor, string> = { piloti: '필로티 주차', retail: '근린생활시설', residential: '주거' };
 
@@ -212,7 +212,7 @@ export function computeScale(s: ScaleInput): ScaleResult {
     const remain = maxFar - farUsed;
     if (remain < MIN_FLOOR_M2) break;
     const area = Math.min(foot, remain);
-    const retail = lv === 1 && s.firstFloor === 'retail';
+    const retail = s.use === 'retail' || (lv === 1 && s.firstFloor === 'retail');
     const units = retail ? 0 : Math.floor((area * n(s.efficiency) / 100) / (n(s.unitM2) || 1));
     floors.push({ label: `${lv}F`, level: lv, use: retail ? '근린생활시설' : USE_LABEL[s.use], areaM2: area, counted: true, units, top: t, northGap: gap });
     farUsed += area;

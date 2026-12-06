@@ -10,7 +10,7 @@ function rng(seed: string) {
 }
 
 /** 평당 만원 기준값 (지역 시드로 조금씩 다르게) */
-const BASE: Record<TradeKind, number> = { land: 5200, officetel: 3900, rowhouse: 2700, commercial: 4600 };
+const BASE: Record<TradeKind, number> = { land: 2600, officetel: 4300, rowhouse: 3800, commercial: 4800 };
 
 /** 체험판 필지 위치 (배경지도 없이 상대 위치만 쓴다) */
 export const DEMO_CENTER: Record<string, { lat: number; lng: number }> = {
@@ -77,3 +77,18 @@ export const DEMO_BUILDINGS: Record<string, BuildingInfo[]> = {
   '581': [{ name: '', mainUse: '다가구주택', structure: '철근콘크리트구조', totalM2: 412.3, archM2: 198.6, floorsAbove: 3, floorsBelow: 1, approvedOn: '1993-08-14' }],
   '20': [],
 };
+
+/** 체험판 뉴스·법령 (가상의 제목, 링크 없음) */
+export function demoNews(today: string): import('./news').NewsResult {
+  const d = (n: number, h = 8) => { const x = new Date(`${today}T0${h}:00:00+09:00`); x.setDate(x.getDate() - n); return x.toISOString(); };
+  const items: import('./news').NewsItem[] = [
+    { id: 'n1', kind: 'news', title: '[예시] LH 신축매입약정, 수도권 접수 재개… 토지확보지원금 상향', url: '', source: '예시일보', publishedAt: d(0), keyword: '신축매입약정' },
+    { id: 'n2', kind: 'news', title: '[예시] 부동산 PF 자기자본비율 단계적 상향… 시행사 대응 과제', url: '', source: '예시경제', publishedAt: d(0, 7), keyword: '부동산 PF' },
+    { id: 'n3', kind: 'law', title: '[예시] 주차장법 시행령 일부개정령안 입법예고', url: '', source: '예시 관보', publishedAt: d(1), keyword: '입법예고 주차장법' },
+    { id: 'n4', kind: 'notice', title: '[예시] 국토교통부, 도시형생활주택 규제 완화 보도자료', url: '', source: '국토교통부(예시)', publishedAt: d(1, 6), keyword: '국토교통부 보도자료' },
+    { id: 'n5', kind: 'news', title: '[예시] 서울 오피스텔 분양가 상승세 둔화', url: '', source: '예시신문', publishedAt: d(2), keyword: '오피스텔 분양' },
+    { id: 'n6', kind: 'law', title: '[예시] 건축법 시행규칙 개정 — 일조 기준 일부 완화 검토', url: '', source: '예시 법률신문', publishedAt: d(3), keyword: '입법예고 건축법' },
+    { id: 'n7', kind: 'notice', title: '[예시] LH 매입임대 신축약정 사업 설명회 안내', url: '', source: 'LH(예시)', publishedAt: d(4), keyword: 'LH 신축매입약정 공고' },
+  ];
+  return { items, updatedAt: d(0, 8), source: 'demo' };
+}

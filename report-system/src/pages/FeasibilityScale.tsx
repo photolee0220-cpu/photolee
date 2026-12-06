@@ -69,7 +69,7 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
       const c = (e as { candidates?: string[] }).candidates;
       const msg = e instanceof Error ? e.message : '찾지 못했습니다.';
       if (c?.length) setCands(c);
-      else setWhy(explain(msg, query));
+      else setWhy(explainLookup(msg, query));
     }
     finally { setBusy(false); }
   };
@@ -280,7 +280,7 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
 }
 
 /** 서버가 준 실패 이유를 사람이 알아듣는 말 + 해결 방법으로 */
-function explain(raw: string, query: string): { msg: string; tips: string[] } {
+export function explainLookup(raw: string, query: string): { msg: string; tips: string[] } {
   const detail = raw.match(/\[(.*)\]\s*$/)?.[1] ?? '';
   const base = raw.replace(/\s*\[.*\]\s*$/, '');
   const tips: string[] = [];

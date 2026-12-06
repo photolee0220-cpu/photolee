@@ -1,5 +1,5 @@
 /** 알림을 눌러 들어왔을 때 열 화면 (?open=talk&room=… / ?open=notice) */
-export interface OpenRequest { view: 'talk' | 'welfare'; room?: string; tab?: 'chat' | 'notice' | 'docs' }
+export interface OpenRequest { view: 'talk' | 'welfare' | 'feasibility'; room?: string; tab?: 'chat' | 'notice' | 'docs' }
 
 function parse(search: string): OpenRequest | null {
   const p = new URLSearchParams(search);
@@ -7,6 +7,7 @@ function parse(search: string): OpenRequest | null {
   if (open === 'talk') return { view: 'talk', room: p.get('room') ?? undefined, tab: 'chat' };
   if (open === 'notice') return { view: 'talk', tab: 'notice' };
   if (open === 'welfare') return { view: 'welfare' };
+  if (open === 'feasibility') return { view: 'feasibility' };
   return null;
 }
 
