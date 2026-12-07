@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-07T05:50:15Z",
+  "at": "2026-12-07T07:40:40Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -179,7 +179,7 @@
     {
       "check": "백업 만들기",
       "ok": true,
-      "detail": "최신 백업 707499바이트"
+      "detail": "최신 백업 712855바이트"
     },
     {
       "check": "알림 서버: 서명 키",
@@ -414,7 +414,12 @@
     {
       "check": "저장 용량",
       "ok": true,
-      "detail": "{\"db_mb\":32,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":74,\"mb\":22}},\"files_mb\":39.4,\"backups\":{\"auto\":1,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-07T05:48:11.483293+00:00\",\"daily_reports\":277,\"entries\":336,\"chat_messages\":30}"
+      "detail": "{\"db_mb\":32.1,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":74,\"mb\":22}},\"files_mb\":39.4,\"backups\":{\"auto\":1,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-07T07:39:20.339699+00:00\",\"daily_reports\":280,\"entries\":336,\"chat_messages\":31,\"site_docs\":{\"total\":1,\"from_chat\":1,\"by_category\":{\"공사일보\":1},\"chat_files_missing\":0},\"doc_deletions\":0,\"data_exports\":0}"
+    },
+    {
+      "check": "현장 자료 내려받기: 현장 채팅 파일 읽기",
+      "ok": true,
+      "detail": "파일 붙은 메시지 0건"
     },
     {
       "check": "내 대시보드: 화면 설정 저장",
@@ -728,13 +733,13 @@
     },
     {
       "check": "사업성: 뉴스·법령 모으기",
-      "ok": false,
-      "detail": "{\"queries\":17,\"found\":0,\"added\":0,\"failed\":0}"
+      "ok": true,
+      "detail": "{\"queries\":17,\"found\":123,\"added\":27,\"failed\":0}"
     },
     {
       "check": "사업성: 뉴스·법령 표(admin 읽기)",
       "ok": true,
-      "detail": "\"뉴스 173 · 법령 26 · 공고 23\""
+      "detail": "\"뉴스 193 · 법령 30 · 공고 26\""
     },
     {
       "check": "사업성: 카카오맵 키(사이트 설정)",
@@ -779,7 +784,7 @@
     {
       "check": "업무 분석: 지난주 컨설팅 분석(Opus 배치)",
       "ok": false,
-      "detail": "start={\"error\":\"Anthropic 충전 잔액이 바닥나 AI를 쓸 수 없습니다. Claud status=none saved=\"뉴스 173 · 법령 26 · 공고 23\""
+      "detail": "start={\"error\":\"Anthropic 충전 잔액이 바닥나 AI를 쓸 수 없습니다. Claud status=none saved=\"뉴스 193 · 법령 30 · 공고 26\""
     }
   ]
 }
