@@ -188,6 +188,12 @@ export const demoApi: Api = {
     return delay(m);
   },
   async signOut() { setSession(null); },
+  async saveDashboard(p) {
+    me().dashboard = p;
+    persist();
+    return delay(undefined);
+  },
+
   async ackNotice() {
     const m = me();
     m.noticeAckVersion = state.settings.noticeVersion ?? 1;

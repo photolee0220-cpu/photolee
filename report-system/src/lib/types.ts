@@ -92,12 +92,23 @@ export interface Member {
   weeklyEnabled?: boolean;
   /** 같은 부서 안 순서 (관리자가 정한다, 0·없음은 맨 뒤) */
   sort?: number;
+  /** 내 대시보드 화면 설정 (본인이 카드를 켜고 끄고 순서를 바꾼다) */
+  dashboard?: DashboardPrefs | null;
   /** 업무보고 작성 안내를 확인한 번호와 시각 */
   noticeAckVersion?: number;
   noticeAckAt?: string | null;
 }
 
 export type Affiliation = 'hq' | 'site';
+
+/** 직원 '내 대시보드' 카드 */
+export type DashCardId = 'todo' | 'progress' | 'due' | 'issues' | 'calendar' | 'memo';
+export interface DashboardPrefs {
+  /** 보여 줄 순서 (없는 카드는 기본 순서대로 뒤에 붙는다) */
+  order: DashCardId[];
+  /** 끈 카드 ('todo'는 끌 수 없다) */
+  hidden: DashCardId[];
+}
 
 /** 일일 업무보고 한 칸. 본사 직원은 일반 업무(siteId 없음)와 현장별 칸을, 현장 직원은 소속 현장 칸 하나를 쓴다 */
 export interface DailyReport {

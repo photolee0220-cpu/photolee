@@ -26,6 +26,7 @@ const toMember = (r: Row): Member => ({
   isCeo: r.is_ceo, isAdmin: r.is_admin, isExecutive: !!r.is_executive, active: r.active, mustChangePassword: r.must_change_password,
   affiliation: r.affiliation ?? 'hq', homeSiteId: r.home_site_id ?? null, dailyEnabled: r.daily_enabled !== false, weeklyEnabled: r.weekly_enabled !== false,
   noticeAckVersion: r.notice_ack_version ?? 0, noticeAckAt: r.notice_ack_at ?? null, sort: Number(r.sort ?? 0),
+  dashboard: r.dashboard ?? null,
 });
 const toDaily = (r: Row): DailyReport => ({
   id: r.id, date: r.date, authorId: r.author_id, departmentId: r.department_id, siteId: r.site_id, authorKind: r.author_kind,
@@ -605,6 +606,10 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
 
     async ackNotice() {
       check(await sb.rpc('ack_report_notice'));
+    },
+
+    async saveDashboard(p) {
+      check(await sb.rpc('save_my_dashboard', { p }));
     },
 
     async editComment(id, content) {

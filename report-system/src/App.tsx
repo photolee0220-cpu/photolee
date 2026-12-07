@@ -6,6 +6,7 @@ import { api, missingServerConfig } from './lib/client';
 import type { Member } from './lib/types';
 import { AdminPage } from './pages/admin/AdminPage';
 import { Dashboard } from './pages/Dashboard';
+import { HomePage } from './pages/Home';
 import { DailyPage, TeamDailyPage } from './pages/Daily';
 import { CalendarPage } from './pages/Calendar';
 import { HistoryPage } from './pages/History';
@@ -67,6 +68,7 @@ function Routes() {
   }
   return (
     <AppShell>
+      {view === 'home' && <HomePage />}
       {view === 'dashboard' && <Dashboard />}
       {view === 'daily' && <DailyPage />}
       {view === 'team' && <TeamDailyPage />}

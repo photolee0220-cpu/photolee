@@ -1,6 +1,6 @@
 import type {
   AiSummary, AppSettings, Attachment, Comment, Department, Directive, Entry, Grant, Member, NewAttachmentInput, NewMemberInput, NewPhotoInput, Photo, SaveDirectiveInput, SaveEntryInput, Site, Snapshot, StageDef, StorageUsage, WeekId, BackupInfo, DirectiveStatus, EntryVersion, SiteSummary, SiteField, PendingFeedback, MediaItem,
-  CalendarEvent, DailyComment, DailyPhoto, DailyReport, DailySnapshot, SaveDailyInput, DayStatus, SearchDoc, AskAnswer, MemoData, YouTubeVideo,
+  CalendarEvent, DashboardPrefs, DailyComment, DailyPhoto, DailyReport, DailySnapshot, SaveDailyInput, DayStatus, SearchDoc, AskAnswer, MemoData, YouTubeVideo,
 } from './types';
 import type { TalkApi } from './talkTypes';
 import type { WorkmapApi } from './workmapTypes';
@@ -31,6 +31,8 @@ export interface Api {
   changePassword(newPassword: string): Promise<void>;
   /** 업무보고 작성 안내 [확인] 기록 */
   ackNotice(): Promise<void>;
+  /** 내 대시보드 화면 설정 저장 (본인만, null이면 기본으로) */
+  saveDashboard(p: DashboardPrefs | null): Promise<void>;
 
   loadWeek(weekId: WeekId): Promise<Snapshot>;
   listWeeks(): Promise<WeekSummary[]>;

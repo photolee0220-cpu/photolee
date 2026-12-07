@@ -41,6 +41,8 @@ export function navItems(me: ReturnType<typeof useStore>['me'], hasShared: boole
     items.push({ id: 'peopleDaily', label: '일일 보고', icon: <ClipboardList size={18} /> });
   }
   if (writer) {
+    // 주간보고를 쓰는 직원: 내 대시보드 (공정률·준공·이슈·일정·할 일)
+    if (!dailyOnly && !all) items.push({ id: 'home', label: '대시보드', icon: <LayoutDashboard size={18} /> });
     if (!dailyOnly) {
       items.push({ id: 'mine', label: '이번 주 작성', icon: <PenLine size={18} /> });
       items.push({ id: 'report', label: '내 보고', icon: <FileText size={18} /> });
@@ -338,8 +340,10 @@ function BottomNav({ items, view, setView, links = [] }: { items: NavItem[]; vie
   const [more, setMore] = useState(false);
   // 메뉴 링크가 있으면 '더보기' 안에 둔다
   const overflow = items.length > 5 || links.length > 0;
-  const shown = overflow ? items.slice(0, 4) : items;
-  const rest = overflow ? items.slice(4) : [];
+  // 대시보드가 생긴 직원은 아래 메뉴에 채팅이 남도록 '내 보고'를 더보기로 보낸다
+  const ordered = overflow && items.some((i) => i.id === 'home') ? [...items.filter((i) => i.id !== 'report'), ...items.filter((i) => i.id === 'report')] : items;
+  const shown = overflow ? ordered.slice(0, 4) : ordered;
+  const rest = overflow ? ordered.slice(4) : [];
   const restActive = rest.some((i) => i.id === view);
   const btn = 'relative flex flex-1 flex-col items-center gap-1 pb-2 pt-2.5 text-[11px] font-semibold';
   return (

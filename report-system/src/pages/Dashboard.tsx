@@ -1,4 +1,4 @@
-import { AlertTriangle, ChevronRight, Download, Landmark, ListChecks, Lock, MessageSquareText, Users } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Download, Landmark, ListChecks, Lock, MessageSquareText, Star, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { DeadlineBadge, PageHeader, WeekSwitcher } from '../components/AppShell';
 import { dueInfo, isImminent, SiteCard } from '../components/SiteCard';
@@ -252,7 +252,8 @@ function Tile({ label, icon, children, onClick }: { label: string; icon: React.R
   );
 }
 
-function ProgressChart({ sites, onOpen }: { sites: Site[]; onOpen(id: string): void }) {
+/** 공사 현장 공정율 막대 (mark: 강조할 현장, 예: 직원 대시보드의 우리 부서 현장) */
+export function ProgressChart({ sites, onOpen, mark }: { sites: Site[]; onOpen(id: string): void; mark?: Set<string> }) {
   // 회의 때 직원 보고 순서와 같도록 표준 현장 순서(visibleSites) 그대로 둔다
   const rows = sites.filter((s) => s.progress != null);
   const others = sites.filter((s) => s.progress == null);
@@ -265,7 +266,10 @@ function ProgressChart({ sites, onOpen }: { sites: Site[]; onOpen(id: string): v
           const done = isCompleted(s);
           return (
             <button key={s.id} onClick={() => onOpen(s.id)} className="group grid w-full grid-cols-[minmax(0,8rem)_1fr_2.75rem] items-center gap-3 rounded-lg px-1.5 py-1.5 text-left hover:bg-sunken sm:grid-cols-[minmax(0,11rem)_1fr_2.75rem_5.5rem]">
-              <span className="truncate text-[13px] font-semibold">{s.name}</span>
+              <span className="flex min-w-0 items-center gap-1 text-[13px] font-semibold">
+                {mark?.has(s.id) && <Star size={12} className="shrink-0 fill-brand text-brand" aria-label="우리 부서 현장" />}
+                <span className="truncate">{s.name}</span>
+              </span>
               <span className="relative h-3 overflow-hidden rounded-full bg-sunken">
                 {[25, 50, 75].map((t) => <span key={t} className="absolute inset-y-0 w-px bg-line-strong/60" style={{ left: `${t}%` }} />)}
                 <span className={cx('absolute inset-y-0 left-0 rounded-full', done ? 'bg-ok/70' : 'bg-brand')} style={{ width: `${s.progress}%` }} />
@@ -289,7 +293,7 @@ function ProgressChart({ sites, onOpen }: { sites: Site[]; onOpen(id: string): v
   );
 }
 
-function IssueBoard({ sites, onOpen }: { sites: Site[]; onOpen(id: string): void }) {
+export function IssueBoard({ sites, onOpen }: { sites: Site[]; onOpen(id: string): void }) {
   const groups = new Map<string, Site[]>();
   const imminent = sites.filter(isImminent);
   if (imminent.length) groups.set('준공임박', imminent);
