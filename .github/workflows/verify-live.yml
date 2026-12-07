@@ -235,6 +235,24 @@ jobs:
           hc=$(curl -sS -X POST "https://api.supabase.com/v1/projects/$REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" -d "$(jq -n --arg q "$DQ" '{query:$q}')")
           hd=$(echo "$hc" | jq -r 'if type == "array" and length > 0 then .[-1] | "부서 안 보고 부서 \(.depts)곳(다른 부서 부서장 \(.cross_heads)곳) · 최근 7일 부서원 보고 \(.total)건 중 부서장에게 보임 \(.seen)건 · 오늘 표시 어긋남 \(.mismatch)건 · 부서원 주간보고 켠 부서 \(.wdepts)곳, 최근 3주 부서원 주간보고 \(.wtotal)건 중 부서장에게 보임 \(.wseen)건" else tostring end' | head -c 300)
           echo "$hc" | jq -e 'type == "array" and length > 0 and (.[-1] | .seen == .total and .mismatch == 0 and .wseen == .wtotal)' >/dev/null && rec "부서 안 보고: 부서장 열람" 1 "$hd" || rec "부서 안 보고: 부서장 열람" 0 "$hd"
+          # 저장 용량 (읽기만, 숫자만): DB 크기, 파일 저장소 버킷별 크기, 백업 개수
+          read -r -d '' UQ <<'SQL' || true
+          select json_build_object(
+            'db_mb', round(pg_database_size(current_database()) / 1048576.0, 1),
+            'files', (select coalesce(json_object_agg(bucket_id, json_build_object('n', n, 'mb', mb)), '{}'::json) from (
+                       select bucket_id, count(*) n, round(sum(coalesce((metadata->>'size')::bigint, 0)) / 1048576.0, 1) mb
+                       from storage.objects group by bucket_id) b),
+            'files_mb', (select round(coalesce(sum((metadata->>'size')::bigint), 0) / 1048576.0, 1) from storage.objects),
+            'backups', (select count(*) from public.backups),
+            'last_backup', (select max(created_at) from public.backups),
+            'daily_reports', (select count(*) from public.daily_reports),
+            'entries', (select count(*) from public.entries),
+            'chat_messages', (select count(*) from public.chat_messages)
+          ) as u;
+          SQL
+          uq=$(curl -sS -X POST "https://api.supabase.com/v1/projects/$REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" -d "$(jq -n --arg q "$UQ" '{query:$q}')")
+          ud=$(echo "$uq" | jq -c '.[-1].u // .' | head -c 700)
+          echo "$uq" | jq -e '.[-1].u.db_mb' >/dev/null && rec "저장 용량" 1 "$ud" || rec "저장 용량" 0 "$ud"
           # 내 대시보드 설정 저장 (관리자 본인 설정에 저장했다가 바로 비운다)
           sd=$(curl -sS -o /dev/null -w "%{http_code}" -X POST "$URL/rest/v1/rpc/save_my_dashboard" "${H[@]}" -H "Content-Type: application/json" -d '{"p":{"order":["calendar"],"hidden":["memo"]}}')
           sv=$(curl -sS "$URL/rest/v1/members?select=dashboard&username=eq.admin" "${H[@]}" | jq -c '.[0].dashboard' 2>/dev/null)
