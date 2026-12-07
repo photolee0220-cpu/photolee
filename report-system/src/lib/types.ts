@@ -24,6 +24,24 @@ export interface PendingFeedback {
 }
 
 /** 내려받기용 사진·첨부파일 목록 */
+/** 현장 자료 내려받기: 한 현장·기간의 보고 사진·첨부 (관리자만) */
+export interface SiteExportData {
+  daily: { date: string; authorId: string; departmentId: string; url: string; createdAt: string; content: string }[];
+  weekly: { weekId: WeekId; departmentId: string; uploadedBy: string; caption: string; url: string; createdAt: string; content: string }[];
+  files: { weekId: WeekId; departmentId: string; authorId: string | null; uploadedBy: string; fileName: string; sizeBytes: number; url: string; createdAt: string; content: string }[];
+}
+export interface DataExportLog {
+  id: number;
+  createdBy: string | null;
+  siteId: string | null;
+  fromDate: string | null;
+  toDate: string | null;
+  kinds: string[];
+  files: number;
+  bytes: number;
+  createdAt: string;
+}
+
 export interface MediaItem {
   kind: 'photo' | 'file';
   weekId: WeekId;

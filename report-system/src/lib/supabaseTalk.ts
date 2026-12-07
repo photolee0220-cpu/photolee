@@ -267,6 +267,15 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
     },
 
     docs: {
+      async exportSite(siteId, from, to) {
+        const msgs = check(await sb.rpc('admin_site_chat', { p_site: siteId, p_from: from, p_to: to })) as Row[];
+        let q = sb.from('site_docs').select('*').eq('site_id', siteId);
+        if (from) q = q.gte('doc_date', from);
+        if (to) q = q.lte('doc_date', to);
+        const docs = check(await q.order('doc_date').limit(5000)) as Row[];
+        const urls = await sign([...msgs.flatMap((m) => ((m.attachments ?? []) as Row[]).map((a) => a.path as string)), ...docs.map((d) => d.storage_path as string)]);
+        return { messages: msgs.map((m) => toMessage(m, urls)), docs: docs.map((d) => toDoc(d, urls)) };
+      },
       async upload({ siteId, category, docDate, title, note, file }) {
         const up = await put(`site/${siteId}`, file);
         const pdf = isPdf(file);

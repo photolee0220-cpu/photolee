@@ -529,6 +529,16 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
     },
 
     docs: {
+      async exportSite(siteId, from, to) {
+        if (!ctx.me().isAdmin) throw new ApiError('관리자만 할 수 있습니다.');
+        const rooms = new Set(st.rooms.filter((r) => r.kind === 'site' && r.siteId === siteId).map((r) => r.id));
+        const inDay = (d: string) => (!from || d >= from) && (!to || d <= to);
+        const kst = (iso: string) => new Date(new Date(iso).getTime() + 9 * 3600e3).toISOString().slice(0, 10);
+        return delay({
+          messages: structuredClone(st.messages.filter((m) => rooms.has(m.roomId) && !m.deleted && !m.hidden && m.attachments.length > 0 && inDay(kst(m.createdAt)))),
+          docs: structuredClone(st.docs.filter((d) => d.siteId === siteId && inDay(d.docDate))),
+        });
+      },
       async upload({ siteId, category, docDate, title, note, file }) {
         const m = ctx.me();
         if (!canSeeDocs(m, siteId)) throw new ApiError('이 현장방 인원만 자료를 올릴 수 있습니다.');

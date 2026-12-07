@@ -13,6 +13,8 @@ import type { WorkAnalysis, WorkIdea, WorkRun } from './workmapTypes';
 import type { Briefing } from './briefingTypes';
 
 const BUCKET = 'site-photos';
+/** 그 날짜가 든 주의 월요일 (주간보고 주차) */
+const mondayOf = (iso: string) => { const d = new Date(`${iso}T00:00:00`); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const FILES = 'report-files';
 const DAILY = 'daily-photos';
 const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
@@ -805,6 +807,52 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
           ...photos.map((r) => ({ kind: 'photo' as const, weekId: r.week_id, departmentId: r.department_id, siteId: r.site_id, authorId: null, fileName: '사진.jpg', sizeBytes: 0, url: pu.get(r.storage_path) ?? '' })),
           ...files.map((r) => ({ kind: 'file' as const, weekId: r.week_id, departmentId: r.department_id, siteId: r.site_id, authorId: r.author_id, fileName: r.file_name, sizeBytes: Number(r.size_bytes), url: fu.get(r.storage_path) ?? '' })),
         ].filter((x) => x.url);
+      },
+      async siteExport(siteId, from, to) {
+        // 1000줄씩 끝까지 읽는다
+        const all = async (q: () => any): Promise<Row[]> => {
+          const out: Row[] = [];
+          for (let i = 0; i < 50; i++) {
+            const rows = check(await q().range(i * 1000, i * 1000 + 999)) as Row[];
+            out.push(...rows);
+            if (rows.length < 1000) break;
+          }
+          return out;
+        };
+        const wFrom = from ? mondayOf(from) : null;
+        const day = (q: any) => { if (from) q = q.gte('date', from); if (to) q = q.lte('date', to); return q; };
+        const week = (q: any) => { if (wFrom) q = q.gte('week_id', wFrom); if (to) q = q.lte('week_id', to); return q; };
+        const [dp, dr, ph, at, en] = await Promise.all([
+          all(() => day(sb.from('daily_photos').select('date, author_id, department_id, storage_path, created_at').eq('site_id', siteId)).order('created_at')),
+          all(() => day(sb.from('daily_reports').select('date, author_id, content').eq('site_id', siteId).neq('content', '')).order('date')),
+          all(() => week(sb.from('photos').select('week_id, department_id, uploaded_by, caption, storage_path, created_at').eq('site_id', siteId)).order('created_at')),
+          all(() => week(sb.from('attachments').select('week_id, department_id, author_id, uploaded_by, file_name, size_bytes, storage_path, created_at').eq('site_id', siteId)).order('created_at')),
+          all(() => week(sb.from('entries').select('week_id, department_id, content').eq('kind', 'site').eq('site_id', siteId).neq('content', '')).order('week_id')),
+        ]);
+        const sign = async (bucket: string, paths: string[]) => {
+          const out = new Map<string, string>();
+          const list = [...new Set(paths)];
+          for (let i = 0; i < list.length; i += 100) {
+            const r = await sb.storage.from(bucket).createSignedUrls(list.slice(i, i + 100), 60 * 60 * 2);
+            (r.data ?? []).forEach((x) => { if (x.path && x.signedUrl) out.set(x.path, x.signedUrl); });
+          }
+          return out;
+        };
+        const [du, pu, fu] = await Promise.all([sign(DAILY, dp.map((r) => r.storage_path)), sign(BUCKET, ph.map((r) => r.storage_path)), sign(FILES, at.map((r) => r.storage_path))]);
+        const dailyText = new Map(dr.map((r) => [`${r.date}|${r.author_id}`, r.content as string]));
+        const weekText = new Map(en.map((r) => [`${r.week_id}|${r.department_id}`, r.content as string]));
+        return {
+          daily: dp.map((r) => ({ date: r.date, authorId: r.author_id, departmentId: r.department_id, url: du.get(r.storage_path) ?? '', createdAt: r.created_at, content: dailyText.get(`${r.date}|${r.author_id}`) ?? '' })).filter((x) => x.url),
+          weekly: ph.map((r) => ({ weekId: r.week_id, departmentId: r.department_id, uploadedBy: r.uploaded_by, caption: r.caption ?? '', url: pu.get(r.storage_path) ?? '', createdAt: r.created_at, content: weekText.get(`${r.week_id}|${r.department_id}`) ?? '' })).filter((x) => x.url),
+          files: at.map((r) => ({ weekId: r.week_id, departmentId: r.department_id, authorId: r.author_id ?? null, uploadedBy: r.uploaded_by, fileName: r.file_name, sizeBytes: Number(r.size_bytes ?? 0), url: fu.get(r.storage_path) ?? '', createdAt: r.created_at, content: weekText.get(`${r.week_id}|${r.department_id}`) ?? '' })).filter((x) => x.url),
+        };
+      },
+      async logExport(x) {
+        check(await sb.rpc('log_data_export', { p_site: x.siteId, p_from: x.from, p_to: x.to, p_kinds: x.kinds, p_files: x.files, p_bytes: x.bytes }));
+      },
+      async listExports() {
+        const rows = check(await sb.from('data_exports').select('*').order('created_at', { ascending: false }).limit(10)) as Row[];
+        return rows.map((r) => ({ id: Number(r.id), createdBy: r.created_by ?? null, siteId: r.site_id ?? null, fromDate: r.from_date ?? null, toDate: r.to_date ?? null, kinds: r.kinds ?? [], files: Number(r.files ?? 0), bytes: Number(r.bytes ?? 0), createdAt: r.created_at }));
       },
       async saveStage(st) {
         const row = { id: st.id, short: st.short.trim(), label: st.label.trim() || st.short.trim(), sort: st.sort };

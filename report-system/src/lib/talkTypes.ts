@@ -317,6 +317,8 @@ export interface TalkApi {
     requestMinutes(siteId: string): Promise<void>;
     /** 대표님 AI 검색용: from 이후 자료 중 글자가 있는 것 */
     corpus(from: string): Promise<SearchDoc[]>;
+    /** 현장 자료 내려받기 (관리자만): 현장 채팅방 파일 메시지와 현장 자료 (기간 YYYY-MM-DD, 포함) */
+    exportSite(siteId: string, from: string | null, to: string | null): Promise<{ messages: ChatMessage[]; docs: SiteDoc[] }>;
     /** 제목·메모·파일 이름·본문(PDF 글자)에 검색어가 들어간 자료 id (볼 수 있는 것만) */
     search(q: string): Promise<string[]>;
   };

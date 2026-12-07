@@ -9,6 +9,7 @@ import { newId, type SiteHistoryItem, type WeekSummary } from '../../lib/api';
 import { api } from '../../lib/client';
 import { activeDepartments, isCompleted, memberOrder } from '../../lib/derive';
 import { formatBytes, triggerDownload } from '../../lib/fileTypes';
+import { SiteExportCard } from './SiteExport';
 import { buildMediaZip, downloadMediaZip, estimateBytes, zipFileName } from '../../lib/mediaZip';
 import { SUMMARY_MODELS } from '../../lib/models';
 import { DEFAULT_AI, DEFAULT_REPORT_NOTICE, settingsChanged, useAppSettings } from '../../lib/settings';
@@ -32,7 +33,7 @@ export function AdminPage() {
     { id: 'depts', label: '부서·열람 권한', icon: <ShieldCheck size={16} /> },
     ...(talkAvailable() ? [{ id: 'rooms' as Tab, label: '채팅방', icon: <MessagesSquare size={16} /> }] : []),
     { id: 'weeks', label: '주차·내려받기', icon: <Download size={16} /> },
-    { id: 'storage', label: '저장 공간', icon: <HardDrive size={16} /> },
+    { id: 'storage', label: '현장 자료·저장 공간', icon: <HardDrive size={16} /> },
     { id: 'ai', label: 'AI 설정', icon: <Sparkles size={16} /> },
   ];
   return (
@@ -952,7 +953,8 @@ function StorageAdmin() {
 
   return (
     <div className="max-w-[720px]">
-      <h1 className="text-[20px] font-extrabold">저장 공간</h1>
+      <h1 className="mb-4 text-[20px] font-extrabold">저장 공간</h1>
+      <SiteExportCard />
       <p className="mb-4 text-[13px] text-ink-3">현장 사진과 첨부파일이 차지하는 공간입니다. 보고 글은 거의 공간을 차지하지 않습니다.</p>
       {!usage ? <Spinner /> : (
         <Card className="p-5">

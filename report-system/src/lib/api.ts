@@ -1,6 +1,6 @@
 import type {
   AiSummary, AppSettings, Attachment, Comment, Department, Directive, Entry, Grant, Member, NewAttachmentInput, NewMemberInput, NewPhotoInput, Photo, SaveDirectiveInput, SaveEntryInput, Site, Snapshot, StageDef, StorageUsage, WeekId, BackupInfo, DirectiveStatus, EntryVersion, SiteSummary, SiteField, PendingFeedback, MediaItem,
-  CalendarEvent, DashboardPrefs, DailyComment, DailyPhoto, DailyReport, DailySnapshot, SaveDailyInput, DayStatus, SearchDoc, AskAnswer, MemoData, YouTubeVideo,
+  CalendarEvent, DashboardPrefs, DataExportLog, SiteExportData, DailyComment, DailyPhoto, DailyReport, DailySnapshot, SaveDailyInput, DayStatus, SearchDoc, AskAnswer, MemoData, YouTubeVideo,
 } from './types';
 import type { TalkApi } from './talkTypes';
 import type { WorkmapApi } from './workmapTypes';
@@ -142,6 +142,11 @@ export interface Api {
     deleteSiteField(id: string): Promise<void>;
     /** 기간의 사진·첨부파일 목록과 내려받기 주소 (fromWeek 이상, beforeWeek 미만) */
     listMedia(fromWeek: WeekId | null, beforeWeek: WeekId): Promise<MediaItem[]>;
+    /** 현장 자료 내려받기: 한 현장·기간(YYYY-MM-DD, 포함)의 일일보고 사진·주간보고 사진·첨부와 그날 보고 내용 */
+    siteExport(siteId: string, from: string | null, to: string | null): Promise<SiteExportData>;
+    /** 내려받기 기록 남기기·최근 기록 */
+    logExport(x: { siteId: string; from: string | null; to: string | null; kinds: string[]; files: number; bytes: number }): Promise<void>;
+    listExports(): Promise<DataExportLog[]>;
     saveStage(stage: StageDef): Promise<StageDef>;
     /** 현장이 남아 있는 단계는 지울 수 없다 */
     deleteStage(id: string): Promise<void>;

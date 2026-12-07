@@ -3,7 +3,7 @@ import { affiliationOf, canEditDaily, canEditEntry, canEditEvent, canReviewDaily
 import { ApiError, newId, type Api, type SiteHistoryItem, type WeekSummary } from './api';
 import { blobToDataUrl } from './image';
 import { DEFAULT_SUMMARY_MODEL, summaryModel } from './models';
-import { shiftDay } from './week';
+import { dowOf, shiftDay } from './week';
 import { wroteEntry } from './derive';
 import { createDemoTalk, resetDemoTalk } from './demoTalk';
 import { createDemoWorkmap } from './demoWorkmap';
@@ -15,7 +15,7 @@ import { createDemoFeasibility, DEMO_FEAS_KEY } from './demoFeasibility';
 import type { ArchiveItem } from './talkTypes';
 import { askClaudeForSummary, askClaudeJson, parseSiteSummary } from './summary';
 import { checkAttachable, triggerDownload } from './fileTypes';
-import { DEFAULT_STAGES, type MemoData, type AiSummary, type AppSettings, type Attachment, type Comment, type Directive, type Entry, type Member, type Photo, type Seed, type SiteField, type CalendarEvent, type DayStatus, type DailyComment, type DailyPhoto, type DailyReport, type SiteSummary, type Snapshot, type StageDef, type WeekId } from './types';
+import { DEFAULT_STAGES, type MemoData, type AiSummary, type AppSettings, type Attachment, type Comment, type Directive, type Entry, type Member, type Photo, type Seed, type SiteField, type CalendarEvent, type DayStatus, type DailyComment, type DailyPhoto, type DailyReport, type DataExportLog, type SiteSummary, type Snapshot, type StageDef, type WeekId } from './types';
 
 /** 브라우저 안에서만 동작하는 체험용 서버. 실제 서버(Supabase)와 같은 권한 규칙을 따른다 */
 
@@ -51,6 +51,8 @@ interface DemoState extends Seed {
   dailyComments: DailyComment[];
   events: CalendarEvent[];
   dayStatus: DayStatus[];
+  /** 현장 자료 내려받기 기록 */
+  exports?: DataExportLog[];
 }
 
 function safeGet(k: string): string | null {
@@ -824,6 +826,28 @@ export const demoApi: Api = {
       state.siteFields = state.siteFields.filter((x) => x.id !== id);
       state.sites.forEach((s) => { delete s.extra[id]; });
       persist();
+    },
+    async siteExport(siteId, from, to) {
+      requireAdmin();
+      const inDay = (d: string) => (!from || d >= from) && (!to || d <= to);
+      const wFrom = from ? shiftDay(from, -((dowOf(from) + 6) % 7)) : null;
+      const inWeek = (w: string) => (!wFrom || w >= wFrom) && (!to || w <= to);
+      const text = (date: string, author: string) => state.daily.find((r) => r.date === date && r.authorId === author && r.siteId === siteId)?.content ?? '';
+      const wtext = (w: string, dept: string) => state.entries.find((e) => e.kind === 'site' && e.weekId === w && e.siteId === siteId && e.departmentId === dept)?.content ?? '';
+      return delay({
+        daily: state.dailyPhotos.filter((p) => p.siteId === siteId && inDay(p.date)).map((p) => ({ date: p.date, authorId: p.authorId, departmentId: p.departmentId, url: p.url, createdAt: p.createdAt, content: text(p.date, p.authorId) })),
+        weekly: state.photos.filter((p) => p.siteId === siteId && inWeek(p.weekId)).map((p) => ({ weekId: p.weekId, departmentId: p.departmentId, uploadedBy: p.uploadedBy, caption: p.caption, url: p.url, createdAt: p.createdAt, content: wtext(p.weekId, p.departmentId) })),
+        files: state.attachments.filter((a) => a.siteId === siteId && inWeek(a.weekId) && a.dataUrl).map((a) => ({ weekId: a.weekId, departmentId: a.departmentId, authorId: a.authorId, uploadedBy: a.uploadedBy, fileName: a.fileName, sizeBytes: a.sizeBytes, url: a.dataUrl!, createdAt: a.createdAt, content: wtext(a.weekId, a.departmentId) })),
+      });
+    },
+    async logExport(x) {
+      const m = requireAdmin();
+      state.exports = [{ id: Date.now(), createdBy: m.id, siteId: x.siteId, fromDate: x.from, toDate: x.to, kinds: x.kinds, files: x.files, bytes: x.bytes, createdAt: new Date().toISOString() }, ...(state.exports ?? [])].slice(0, 50);
+      persist();
+    },
+    async listExports() {
+      requireAdmin();
+      return delay(structuredClone((state.exports ?? []).slice(0, 10)));
     },
     async listMedia(from, before) {
       requireAdmin();
