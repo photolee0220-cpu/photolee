@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-06T14:12:23Z",
+  "at": "2026-12-07T03:20:33Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -179,7 +179,7 @@
     {
       "check": "백업 만들기",
       "ok": true,
-      "detail": "최신 백업 677215바이트"
+      "detail": "최신 백업 698473바이트"
     },
     {
       "check": "알림 서버: 서명 키",
@@ -405,6 +405,11 @@
       "check": "긴급 공지 현황",
       "ok": true,
       "detail": "긴급 공지 0건 · 최근 다시 알림 0건 · 최근 것 -"
+    },
+    {
+      "check": "부서 안 보고: 부서장 열람",
+      "ok": true,
+      "detail": "부서 안 보고 부서 2곳(다른 부서 부서장 1곳) · 최근 7일 부서원 보고 14건 중 부서장에게 보임 14건 · 오늘 표시 어긋남 0건"
     },
     {
       "check": "점검 공지 정리",
@@ -688,8 +693,8 @@
     },
     {
       "check": "사업성: 건축물대장",
-      "ok": false,
-      "detail": "{\"error\":\"건축물대장 조회 오류: HTTP 503\"}"
+      "ok": true,
+      "detail": "2동 · 연면적 채워짐 2 · 용도 업무시설"
     },
     {
       "check": "사업성: 실거래가(공공데이터포털)",
@@ -704,22 +709,22 @@
     {
       "check": "사업성: 시장 동향 모으기",
       "ok": true,
-      "detail": "{\"fetched\":6,\"failed\":1,\"skipped\":1,\"remaining\":4469,\"blocked\":[\"rowhouse\"],\"error\":\"rowhouse: 실거래가 조회 오류: 등록되지 않은 서비스키\"}"
+      "detail": "{\"fetched\":6,\"failed\":1,\"skipped\":1,\"remaining\":4472,\"blocked\":[\"rowhouse\"],\"error\":\"rowhouse: 실거래가 조회 오류: 등록되지 않은 서비스키\"}"
     },
     {
       "check": "사업성: 시장 동향 통계(admin 읽기)",
       "ok": true,
-      "detail": "513칸"
+      "detail": "528칸"
     },
     {
       "check": "사업성: 뉴스·법령 모으기",
       "ok": true,
-      "detail": "{\"queries\":17,\"found\":105,\"added\":105,\"failed\":0}"
+      "detail": "{\"queries\":17,\"found\":116,\"added\":52,\"failed\":0}"
     },
     {
       "check": "사업성: 뉴스·법령 표(admin 읽기)",
       "ok": true,
-      "detail": "\"뉴스 75 · 법령 17 · 공고 13\""
+      "detail": "\"뉴스 146 · 법령 24 · 공고 23\""
     },
     {
       "check": "사업성: 카카오맵 키(사이트 설정)",
@@ -763,8 +768,8 @@
     },
     {
       "check": "업무 분석: 지난주 컨설팅 분석(Opus 배치)",
-      "ok": true,
-      "detail": "2026-11-30 주 · 부서 13곳 중 \"뉴스 75 · 법령 17 · 공고 13\"곳 저장 · {\"opus\":0,\"tasks\":0,\"ideas\":0,\"withAsIs\":0,\"evidence\":0}"
+      "ok": false,
+      "detail": "start={\"error\":\"Anthropic 충전 잔액이 바닥나 AI를 쓸 수 없습니다. Claud status=none saved=\"뉴스 146 · 법령 24 · 공고 23\""
     }
   ]
 }
