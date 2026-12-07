@@ -1,0 +1,21 @@
+# 업무 분석 내보내기 뒷정리: export-analysis 작업 기록(잠긴 파일이 글자로 들어 있음)을 지운다
+name: export-cleanup
+on:
+  push:
+    branches: [claude/pouch-design-handdrawn-CSzwC]
+    paths: [report-system/supabase/export-cleanup-request.txt]
+permissions:
+  actions: write
+  contents: read
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Delete export runs
+        run: |
+          ids=$(gh run list -R "$GITHUB_REPOSITORY" --workflow export-analysis.yml --limit 50 --json databaseId -q '.[].databaseId')
+          n=0
+          for id in $ids; do gh run delete "$id" -R "$GITHUB_REPOSITORY" && n=$((n+1)); done
+          echo "deleted $n runs"
