@@ -1,7 +1,7 @@
 # 업무 분석용 보고 내보내기 (암호화): 최근 한 달의 주간·일일보고를 읽어
 # report-system/supabase/export-cert.pem(공개 인증서)으로 잠근 파일만 남긴다.
 #  · 잠긴 파일은 그 인증서의 짝인 비공개 키를 가진 쪽에서만 열린다 (키는 저장소에 없다)
-#  · 결과는 저장소·gh-pages에 올리지 않고, 하루 뒤 지워지는 작업 첨부물로만 둔다
+#  · 결과는 저장소·gh-pages에 올리지 않는다. 잠긴 파일을 작업 기록에 글자로 남기고, 받는 쪽이 읽은 뒤 작업 기록을 지운다
 #  · 회사 데이터의 원문은 로그에 찍지 않는다 (개수만)
 name: export-analysis
 on:
@@ -62,8 +62,9 @@ jobs:
           openssl cms -encrypt -binary -aes256 -outform DER -in "$RUNNER_TEMP/data.json" -out out/data.json.cms report-system/supabase/export-cert.pem
           shred -u "$RUNNER_TEMP/data.json" "$RUNNER_TEMP/raw.json" || rm -f "$RUNNER_TEMP/data.json" "$RUNNER_TEMP/raw.json"
           ls -la out
-      - uses: actions/upload-artifact@v4
-        with:
-          name: export
-          path: out/data.json.cms
-          retention-days: 1
+      - name: Encrypted output
+        run: |
+          # 잠긴 파일만 글자로 바꿔 내보낸다 (받는 쪽이 읽은 뒤 이 작업 기록을 지운다)
+          echo "-----BEGIN EXPORT-----"
+          base64 -w 120 out/data.json.cms
+          echo "-----END EXPORT-----"
