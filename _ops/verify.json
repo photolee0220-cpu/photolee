@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-07T05:45:40Z",
+  "at": "2026-12-07T05:50:15Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -414,7 +414,7 @@
     {
       "check": "저장 용량",
       "ok": true,
-      "detail": "{\"db_mb\":31.8,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":74,\"mb\":22}},\"files_mb\":39.4,\"backups\":12,\"last_backup\":\"2026-12-07T05:43:40.219053+00:00\",\"daily_reports\":277,\"entries\":336,\"chat_messages\":30}"
+      "detail": "{\"db_mb\":32,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":74,\"mb\":22}},\"files_mb\":39.4,\"backups\":{\"auto\":1,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-07T05:48:11.483293+00:00\",\"daily_reports\":277,\"entries\":336,\"chat_messages\":30}"
     },
     {
       "check": "내 대시보드: 화면 설정 저장",
@@ -728,8 +728,8 @@
     },
     {
       "check": "사업성: 뉴스·법령 모으기",
-      "ok": true,
-      "detail": "{\"queries\":17,\"found\":116,\"added\":16,\"failed\":0}"
+      "ok": false,
+      "detail": "{\"queries\":17,\"found\":0,\"added\":0,\"failed\":0}"
     },
     {
       "check": "사업성: 뉴스·법령 표(admin 읽기)",
