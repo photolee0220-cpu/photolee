@@ -199,7 +199,19 @@ export interface SiteDoc {
   messageId: string | null;
 }
 
-export const DEFAULT_DOC_CATEGORIES = ['회의록', '공사일보', '주간공정표', '월간공정표', '기타'];
+export const DEFAULT_DOC_CATEGORIES = ['현장사진', '회의록', '공사일보', '주간공정표', '월간공정표', '도면', '기타'];
+/** 자동 분류가 쓰는 종류 (관리자 설정에 없어도 자료실 칸에 나온다) */
+export const AUTO_DOC_CATEGORIES = ['현장사진', '회의록', '공사일보', '주간공정표', '월간공정표', '도면', '기타'];
+/** 현장방에 올린 파일의 자동 분류 (서버 guess_doc_category와 같은 규칙) */
+export function guessDocCategory(name: string, image: boolean): string {
+  if (image) return '현장사진';
+  if (/(회의록|회의|minutes)/i.test(name)) return '회의록';
+  if (/(일보|작업일지|daily)/i.test(name)) return '공사일보';
+  if (/월간/.test(name) && /공정/.test(name)) return '월간공정표';
+  if (/공정/.test(name)) return '주간공정표';
+  if (/(도면|\.dwg$|\.dxf$)/i.test(name)) return '도면';
+  return '기타';
+}
 export const MINUTES = '회의록';
 
 /** 대표님께 보이는 '안전 전달 제안' (보고·일정에서 위험 작업을 찾아 문장을 만들어 둔다) */
@@ -317,6 +329,10 @@ export interface TalkApi {
     requestMinutes(siteId: string): Promise<void>;
     /** 대표님 AI 검색용: from 이후 자료 중 글자가 있는 것 */
     corpus(from: string): Promise<SearchDoc[]>;
+    /** 메시지에 붙은 파일의 자료 (분류 옮기기용) */
+    forMessage(messageId: string): Promise<SiteDoc[]>;
+    /** 분류 옮기기 (올린 사람·그 현장방 인원·관리자·대표) */
+    setCategory(docId: string, category: string): Promise<SiteDoc>;
     /** 현장 자료 내려받기 (관리자만): 현장 채팅방 파일 메시지와 현장 자료 (기간 YYYY-MM-DD, 포함) */
     exportSite(siteId: string, from: string | null, to: string | null): Promise<{ messages: ChatMessage[]; docs: SiteDoc[] }>;
     /** 제목·메모·파일 이름·본문(PDF 글자)에 검색어가 들어간 자료 id (볼 수 있는 것만) */

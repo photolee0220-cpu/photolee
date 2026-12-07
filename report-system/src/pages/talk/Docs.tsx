@@ -4,11 +4,11 @@ import { createPortal } from 'react-dom';
 import { api } from '../../lib/client';
 import { visibleSites } from '../../lib/derive';
 import { pdfThumb, renderPdfPages } from '../../lib/pdfPages';
-import { MINUTES, type ChatRoom, type SiteDoc, type TalkSnapshot } from '../../lib/talkTypes';
+import { AUTO_DOC_CATEGORIES, MINUTES, type ChatRoom, type SiteDoc, type TalkSnapshot } from '../../lib/talkTypes';
 import { dayLabel, dowOf, shiftDay, todayIso } from '../../lib/week';
 import { useStore } from '../../state/store';
 import { Badge, Button, Card, cx, Empty, Field, IconButton, Input, Modal, Select, Spinner } from '../../components/ui';
-import { refreshTalk } from './useTalk';
+import { refreshTalk, useTalk } from './useTalk';
 
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 /** 매일 쓰는 자료: 달력으로 먼저 보여 준다 */
@@ -119,8 +119,51 @@ export function minutesMissing(room: ChatRoom, docs: SiteDoc[], today = todayIso
   return docs.some((d) => d.siteId === room.siteId && d.category === MINUTES && d.docDate >= last) ? null : last;
 }
 
+/** 자료실 종류: 관리자 설정 + 자동 분류 종류 + 실제 자료에 있는 종류 ('기타'는 맨 뒤) */
 export function useCategories(data?: TalkSnapshot | null) {
-  return data?.settings.docCategories ?? [MINUTES, '공사일보', '주간공정표', '월간공정표', '기타'];
+  const base = data?.settings.docCategories ?? [MINUTES, '공사일보', '주간공정표', '월간공정표', '기타'];
+  const all = [...new Set([...AUTO_DOC_CATEGORIES.filter((c) => c === '현장사진'), ...base, ...AUTO_DOC_CATEGORIES, ...(data?.docs ?? []).map((d) => d.category)])];
+  return [...all.filter((c) => c !== '기타'), ...(all.includes('기타') ? ['기타'] : [])];
+}
+
+/** 분류 옮기기: 채팅 메시지에 붙은 파일(또는 자료 하나)의 종류를 바꾼다 */
+export function MoveDocsModal({ messageId, doc, onClose }: { messageId?: string; doc?: SiteDoc; onClose(): void }) {
+  const { toast } = useStore();
+  const { data } = useTalk();
+  const cats = useCategories(data);
+  const [docs, setDocs] = useState<SiteDoc[] | null>(doc ? [doc] : null);
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => { if (messageId) api.talk.docs.forMessage(messageId).then(setDocs).catch(() => setDocs([])); }, [messageId]);
+  const move = async (d: SiteDoc, category: string) => {
+    setBusy(d.id);
+    try {
+      const r = await api.talk.docs.setCategory(d.id, category);
+      setDocs((cur) => (cur ?? []).map((x) => (x.id === d.id ? { ...x, category: r.category } : x)));
+      await refreshTalk();
+      toast(`'${category}'(으)로 옮겼습니다`);
+    } catch (e) { toast(e instanceof Error ? e.message : '옮기지 못했습니다.', 'error'); } finally { setBusy(null); }
+  };
+  return (
+    <Modal open onClose={onClose} title="자료실 분류 옮기기" width={460}>
+      <p className="mb-3 text-[13px] text-ink-3">현장방에 올린 파일은 자동으로 종류가 나뉘어 자료실에 들어갑니다. 잘못 들어간 것만 골라 옮기세요.</p>
+      {!docs ? <div className="flex justify-center py-6"><Spinner /></div> : !docs.length ? <p className="py-4 text-center text-[13px] text-ink-3">자료실에 들어간 파일이 없습니다.</p> : (
+        <ul className="divide-y divide-line rounded-xl border border-line">
+          {docs.map((d) => (
+            <li key={d.id} className="flex items-center gap-2.5 px-3 py-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sunken text-ink-2">{d.fileType === 'image' ? <ImageIcon size={16} /> : <FileText size={16} />}</span>
+              <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">{d.fileName}</span>
+              {busy === d.id ? <Spinner /> : (
+                <Select value={d.category} onChange={(e) => void move(d, e.target.value)} aria-label={`${d.fileName} 분류`} className="!h-8 !w-auto text-[13px]">
+                  {[...new Set([d.category, ...cats])].map((c) => <option key={c} value={c}>{c}</option>)}
+                </Select>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-4 flex justify-end"><Button onClick={onClose}>닫기</Button></div>
+    </Modal>
+  );
 }
 
 /* ───────────── 현장방 [자료] 칸 ───────────── */
@@ -160,7 +203,7 @@ export function DocsTab({ room, docs, data }: { room: ChatRoom; docs: SiteDoc[];
         </div>
         {cat === DAILY_LOG && !match && <ViewToggle value={mode} onChange={setMode} />}
       </div>
-      <p className="mb-3 text-[12.5px] text-ink-3">{room.meetingDow != null ? <>정기회의 <b className="text-ink-2">매주 {DOW[room.meetingDow]}요일</b> · </> : null}채팅에 붙인 파일도 종류를 고르면 여기에 모입니다.</p>
+      <p className="mb-3 text-[12.5px] text-ink-3">{room.meetingDow != null ? <>정기회의 <b className="text-ink-2">매주 {DOW[room.meetingDow]}요일</b> · </> : null}현장 채팅방에 올린 사진·파일은 자동으로 종류를 나눠 여기에 모입니다. 잘못 분류된 것은 자료를 열어 [분류 옮기기].</p>
       {missing && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3.5 py-2.5">
           <AlertTriangle size={16} className="shrink-0 text-warn" />
@@ -366,6 +409,7 @@ export function DocViewer({ d, onClose }: { d: SiteDoc; onClose(): void }) {
     return () => window.removeEventListener('keydown', h);
   }, [onClose]);
   const site = snap?.sites.find((s) => s.id === d.siteId);
+  const [moving, setMoving] = useState(false);
   return createPortal(
     <div className="fixed inset-0 z-[70] flex flex-col bg-[#111]" style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}>
       <header className="flex items-center gap-2 px-3 py-2 text-white">
@@ -373,6 +417,7 @@ export function DocViewer({ d, onClose }: { d: SiteDoc; onClose(): void }) {
           <p className="truncate text-[15px] font-bold">{d.category} · {d.title}</p>
           <p className="truncate text-[12px] text-white/70">{site?.name} · {dayLabel(d.docDate)}{total ? ` · ${total}쪽` : ''}</p>
         </div>
+        <button onClick={() => setMoving(true)} className="flex h-9 items-center gap-1.5 rounded-lg bg-white/15 px-3 text-[13px] font-semibold hover:bg-white/25"><FolderOpen size={15} />분류 옮기기</button>
         <a href={d.url} target="_blank" rel="noopener noreferrer" className="flex h-9 items-center gap-1.5 rounded-lg bg-white/15 px-3 text-[13px] font-semibold hover:bg-white/25"><Download size={15} />원본</a>
         {(d.uploadedBy === me.id || me.isAdmin || me.isCeo) && (
           <IconButton label="지우기" className="!text-white hover:!bg-white/15" onClick={() => {
@@ -390,6 +435,7 @@ export function DocViewer({ d, onClose }: { d: SiteDoc; onClose(): void }) {
           {!err && d.fileType === 'pdf' && (total == null || pages.filter(Boolean).length < total) && <div className="flex justify-center py-8"><Spinner className="h-6 w-6 text-white" /></div>}
         </div>
       </div>
+      {moving && <MoveDocsModal doc={d} onClose={() => setMoving(false)} />}
     </div>,
     document.body,
   );

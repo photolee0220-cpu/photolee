@@ -4,7 +4,7 @@ import { shrinkImage } from './image';
 import { fileText } from './fileText';
 import { ruleText, safetyHits, stripMarks } from './safetyRules';
 import {
-  DEFAULT_TALK_SETTINGS, type ChatAttachment, type ChatMessage, type ChatRoom, type Inquiry, type Notice, type RoomSummary, type SafetyTip,
+  DEFAULT_TALK_SETTINGS, guessDocCategory, type ChatAttachment, type ChatMessage, type ChatRoom, type Inquiry, type Notice, type RoomSummary, type SafetyTip,
   type ArchiveItem, type SiteDoc, type TalkApi, type TalkSettings,
 } from './talkTypes';
 import type { Member, SearchDoc, Site } from './types';
@@ -197,20 +197,22 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
         // PDF·엑셀·한글·워드는 글자를 읽어 둔다 (자료실 검색·AI용)
         const body = up.kind === 'file' ? await fileText(f) : '';
         if (body.trim()) texts.push({ path: up.path, text: body });
-        if (docCategory && room.site_id) {
+        // 현장방에 올린 파일은 모두 자료실에 (종류는 직접 고른 것, 없으면 파일 이름·형식으로 자동 분류)
+        if (room.site_id) {
           docs.push({ name: f.name, title: f.name.replace(/\.[^.]+$/, ''), fileType: up.kind === 'image' ? 'image' : isPdf(f) ? 'pdf' : 'file', path: up.path, size: up.size,
-            text: isPdf(f) ? body : '' });
+            text: isPdf(f) ? body : '', category: docCategory || guessDocCategory(f.name, up.kind === 'image') });
         }
       }
+      const cats = [...new Set(docs.map((d) => d.category as string))];
       const msg = check(await sb.rpc('send_message', {
         p_room: roomId, p_text: text, p_attachments: attachments, p_reply: isUuid(replyToId) ? replyToId : null, p_inquiry: isUuid(inquiryId) ? inquiryId : null,
-        p_doc_category: docs.length ? docCategory : null, p_docs: docs,
+        p_doc_category: docs.length ? cats.join(', ') : null, p_docs: docs,
       })) as Row;
       if (texts.length) void sb.rpc('save_file_texts', { p_message: msg.id, p_items: texts }).then(() => undefined, () => undefined);
-      // 글자 없는 PDF·사진 자료는 AI가 읽어 둔다
-      if (docs.some((d) => !String(d.text).trim())) {
-        const saved = check(await sb.from('site_docs').select('id, text').eq('message_id', msg.id)) as Row[];
-        saved.filter((d) => !String(d.text ?? '').trim()).forEach((d) => ocr(d.id));
+      // 글자 없는 PDF는 AI가 읽어 둔다 (현장사진은 비용이 커서 읽지 않는다. 문서 종류로 옮기면 그때 읽는다)
+      if (docs.some((d) => d.fileType === 'pdf' && !String(d.text).trim())) {
+        const saved = check(await sb.from('site_docs').select('id, text, file_type').eq('message_id', msg.id)) as Row[];
+        saved.filter((d) => d.file_type === 'pdf' && !String(d.text ?? '').trim()).forEach((d) => ocr(d.id));
       }
       return toMessage(msg, await sign(attachments.map((a) => a.path)));
     },
@@ -267,6 +269,16 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
     },
 
     docs: {
+      async forMessage(messageId) {
+        const rows = check(await sb.from('site_docs').select('*').eq('message_id', messageId).order('created_at')) as Row[];
+        return rows.map((r) => toDoc(r, new Map()));
+      },
+      async setCategory(docId, category) {
+        const r = check(await sb.rpc('set_doc_category', { p_doc: docId, p_category: category })) as Row;
+        // 사진을 문서 종류(공사일보 등)로 옮기면 그때 AI가 글자를 읽어 둔다
+        if (r.file_type !== 'file' && category !== '현장사진' && !String(r.text ?? '').trim()) ocr(r.id);
+        return toDoc(r, await sign([r.storage_path]));
+      },
       async exportSite(siteId, from, to) {
         const msgs = check(await sb.rpc('admin_site_chat', { p_site: siteId, p_from: from, p_to: to })) as Row[];
         let q = sb.from('site_docs').select('*').eq('site_id', siteId);

@@ -3,7 +3,7 @@ import { blobToDataUrl, shrinkImage } from './image';
 import { pdfText } from './pdfPages';
 import { ruleText, safetyHits, stripMarks as strip } from './safetyRules';
 import {
-  DEFAULT_TALK_SETTINGS, INQUIRY_STAGES, canSeeArchive, MINUTES, isBuiltinRoom, type ChatAttachment, type ChatMessage, type ChatRoom, type Inquiry, type Notice,
+  DEFAULT_TALK_SETTINGS, INQUIRY_STAGES, guessDocCategory, canSeeArchive, MINUTES, isBuiltinRoom, type ChatAttachment, type ChatMessage, type ChatRoom, type Inquiry, type Notice,
   type ArchiveItem, type RoomSummary, type SafetyTip, type SiteDoc, type TalkApi, type TalkSettings,
 } from './talkTypes';
 import type { CalendarEvent, DailyReport, Department, Member, SearchDoc, Site, StageDef } from './types';
@@ -289,14 +289,17 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
       const attachments = await Promise.all(files.map(toAttachment));
       const names = ctx.members().filter((x) => r.memberIds.includes(x.id) && x.id !== m.id);
       const mentions = names.filter((x) => body.includes(`@${x.name}`)).map((x) => x.id);
-      const toDocs = !!(docCategory && r.siteId && files.length);
-      const msg = post(roomId, m.id, body, { attachments, replyToId, mentions, inquiryId, docCategory: toDocs ? docCategory : null });
+      // 현장방에 올린 파일은 모두 자료실에 (자동 분류)
+      const toDocs = !!(r.siteId && files.length);
+      const catOf = (i: number) => docCategory || guessDocCategory(files[i].name, attachments[i].kind === 'image');
+      const cats = toDocs ? [...new Set(files.map((_, i) => catOf(i)))] : [];
+      const msg = post(roomId, m.id, body, { attachments, replyToId, mentions, inquiryId, docCategory: toDocs ? cats.join(', ') : null });
       if (toDocs) {
         for (const [i, f] of files.entries()) {
           const a = attachments[i];
           const isPdf = /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name);
           st.docs.push({
-            id: newId('doc'), siteId: r.siteId!, category: docCategory!, docDate: ctx.today(), title: f.name.replace(/\.[^.]+$/, ''), note: body.slice(0, 80),
+            id: newId('doc'), siteId: r.siteId!, category: catOf(i), docDate: ctx.today(), title: f.name.replace(/\.[^.]+$/, ''), note: body.slice(0, 80),
             fileName: f.name, fileType: a.kind === 'image' ? 'image' : isPdf ? 'pdf' : 'file', url: a.url, size: a.size,
             text: isPdf ? await pdfText(a.url).catch(() => '') : '', uploadedBy: m.id, createdAt: msg.createdAt, messageId: msg.id,
           });
@@ -529,6 +532,25 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
     },
 
     docs: {
+      async forMessage(messageId) {
+        return delay(structuredClone(st.docs.filter((d) => d.messageId === messageId)));
+      },
+      async setCategory(docId, category) {
+        const m = ctx.me();
+        const d = st.docs.find((x) => x.id === docId);
+        if (!d) throw new ApiError('자료를 찾을 수 없습니다.');
+        const c = category.trim();
+        if (!c || c.length > 30) throw new ApiError('분류 이름이 맞지 않습니다.');
+        if (!(m.isAdmin || m.isCeo || d.uploadedBy === m.id || canSeeDocs(m, d.siteId))) throw new ApiError('이 자료의 분류를 바꿀 권한이 없습니다.');
+        d.category = c;
+        if (d.messageId) {
+          const msg = st.messages.find((x) => x.id === d.messageId);
+          if (msg) msg.docCategory = [...new Set(st.docs.filter((x) => x.messageId === d.messageId).map((x) => x.category))].join(', ');
+        }
+        save();
+        ctx.emit();
+        return structuredClone(d);
+      },
       async exportSite(siteId, from, to) {
         if (!ctx.me().isAdmin) throw new ApiError('관리자만 할 수 있습니다.');
         const rooms = new Set(st.rooms.filter((r) => r.kind === 'site' && r.siteId === siteId).map((r) => r.id));

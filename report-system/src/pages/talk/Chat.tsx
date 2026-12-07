@@ -12,7 +12,7 @@ import { useStore } from '../../state/store';
 import { ImageViewer } from '../../components/Photos';
 import { Avatar, Button, cx, Empty, IconButton, Input, Modal, Spinner, Toggle } from '../../components/ui';
 import { InquiryBoard } from './Inquiries';
-import { DocsTab } from './Docs';
+import { DocsTab, MoveDocsModal } from './Docs';
 import { RoomEditor } from './RoomEditor';
 import { chatReactionsOn, noticeOpen, refreshTalk, setStartWithChat, startWithChat, talkExtras, useTalk } from './useTalk';
 import { AlbumTab, EventFromChat, GlobalSearchResults } from './Extras';
@@ -572,6 +572,7 @@ function MessageRow({ m, mine, grouped, author, members, quoted, unread, highlig
 }) {
   const press = useRef<ReturnType<typeof setTimeout> | null>(null);
   const start = useRef<{ x: number; y: number } | null>(null);
+  const [moving, setMoving] = useState(false);
   // 손가락으로 누르는 중에는 안드로이드 기본 길게 누르기 메뉴(contextmenu)를 막는다
   const touching = useRef(false);
   if (m.system) {
@@ -639,7 +640,13 @@ function MessageRow({ m, mine, grouped, author, members, quoted, unread, highlig
                 {m.text && <p className="whitespace-pre-wrap break-words"><MessageText text={m.text} members={members} highlight={highlight} /></p>}
               </>
             )}
-            {m.docCategory && !m.deleted && !veiled && <p className={cx('mt-1 flex items-center gap-1 text-[11.5px] font-bold', 'text-brand-ink')}><FolderOpen size={12} />자료실: {m.docCategory}</p>}
+            {m.docCategory && !m.deleted && !veiled && (
+              <button type="button" onClick={() => setMoving(true)} title="눌러서 분류 옮기기"
+                className="mt-1 flex items-center gap-1 rounded-md text-[11.5px] font-bold text-brand-ink underline-offset-2 hover:underline">
+                <FolderOpen size={12} />자료실: {m.docCategory}<ChevronDown size={12} />
+              </button>
+            )}
+            {moving && <MoveDocsModal messageId={m.id} onClose={() => setMoving(false)} />}
             {m.directive && <p className={cx('mt-1 flex items-center gap-1 text-[11.5px] font-bold', 'text-note')}><ClipboardCheck size={12} />지시 등록됨</p>}
           </div>
           <div className={cx('flex shrink-0 flex-col pb-0.5 text-[10.5px] leading-tight text-ink-3', mine ? 'items-end' : 'items-start')}>
@@ -711,17 +718,8 @@ function Composer({ room, reply, editing, inquiryId, members, onCancel, onSent }
   const { me, toast } = useStore();
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
-  const [docCat, setDocCat] = useState('');
   const [busy, setBusy] = useState(false);
   const [caret, setCaret] = useState(0);
-  const { data: talk } = useTalk();
-  const cats = talk?.settings.docCategories ?? [];
-  // 현장방에서 PDF·문서를 붙이면 자료실 저장을 기본으로 제안한다 (사진은 고를 때만)
-  useEffect(() => {
-    if (!room.siteId || !files.length) { setDocCat(''); return; }
-    if (!docCat && files.some((f) => !f.type.startsWith('image/'))) setDocCat(cats.includes('기타') ? '기타' : cats[0] ?? '');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [files.length, room.siteId]);
   const ta = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const photoRef = useRef<HTMLInputElement>(null);
@@ -750,8 +748,8 @@ function Composer({ room, reply, editing, inquiryId, members, onCancel, onSent }
     setBusy(true);
     try {
       if (editing) await api.talk.editMessage(editing.id, text);
-      else await api.talk.send({ roomId: room.id, text, files, replyToId: reply?.id ?? null, inquiryId, docCategory: room.siteId && docCat ? docCat : null });
-      setText(''); setFiles([]); setDocCat(''); onSent();
+      else await api.talk.send({ roomId: room.id, text, files, replyToId: reply?.id ?? null, inquiryId, docCategory: null });
+      setText(''); setFiles([]); onSent();
     } catch (e) { toast(e instanceof Error ? e.message : '보내지 못했습니다.', 'error'); } finally { setBusy(false); }
   };
   const desktop = typeof window !== 'undefined' && window.matchMedia('(pointer: fine)').matches;
@@ -782,13 +780,9 @@ function Composer({ room, reply, editing, inquiryId, members, onCancel, onSent }
             </span>
           ))}
           {room.siteId && (
-            <label className="ml-auto flex items-center gap-1.5 text-[12px] font-semibold text-ink-2">
-              <FolderOpen size={14} className="text-brand" />자료실에도 저장
-              <select value={docCat} onChange={(e) => setDocCat(e.target.value)} className="h-7 rounded-md border border-line bg-surface px-1.5 text-[12px]">
-                <option value="">저장 안 함</option>
-                {cats.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </label>
+            <span className="ml-auto flex items-center gap-1 text-[12px] font-semibold text-ink-3">
+              <FolderOpen size={14} className="text-brand" />현장 자료실에 자동 저장 (종류 자동 분류)
+            </span>
           )}
         </div>
       )}
