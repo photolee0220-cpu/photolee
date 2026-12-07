@@ -1,6 +1,6 @@
 import { ClipboardCheck, Info } from 'lucide-react';
 import { useState } from 'react';
-import { writesDaily, writesWeekly } from '../lib/access';
+import { writesDaily, writesTeamWeekly, writesWeekly } from '../lib/access';
 import { api } from '../lib/client';
 import { useStore } from '../state/store';
 import { Button, Spinner } from './ui';
@@ -26,7 +26,7 @@ export function NoticeAckGate() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   if (!s || !snap || done || !s.ackEnabled) return null;
-  const writer = writesDaily(me) || writesWeekly(me, snap.departments);
+  const writer = writesDaily(me) || (writesWeekly(me, snap.departments) || writesTeamWeekly(me, snap.departments));
   if (!writer || (me.noticeAckVersion ?? 0) >= (s.noticeVersion ?? 1)) return null;
   const notice = (s.reportNotice ?? DEFAULT_REPORT_NOTICE).trim();
   const internal = snap.departments.find((d) => d.id === me.departmentId && d.internalReport && d.headId !== me.id);
@@ -40,7 +40,7 @@ export function NoticeAckGate() {
         <p id="ack-title" className="flex items-center gap-2 text-[18px] font-extrabold"><ClipboardCheck size={22} className="text-brand" />업무보고 작성 안내</p>
         <p className="mt-1 text-[13.5px] text-ink-3">처음 한 번만 확인하면 됩니다.</p>
         <ul className="mt-4 space-y-2 text-[14.5px] leading-[1.65]">
-          <li className="flex gap-2"><span className="font-bold text-brand">1</span><span>보고는 <b>사실에 근거해</b> 정해진 기한까지 작성합니다. 일일보고는 그날 안에{writesWeekly(me, snap.departments) ? ', 주간보고는 토요일 오전 10시까지' : ''} 씁니다.</span></li>
+          <li className="flex gap-2"><span className="font-bold text-brand">1</span><span>보고는 <b>사실에 근거해</b> 정해진 기한까지 작성합니다. 일일보고는 그날 안에{(writesWeekly(me, snap.departments) || writesTeamWeekly(me, snap.departments)) ? ', 주간보고는 토요일 오전 10시까지' : ''} 씁니다.</span></li>
           <li className="flex gap-2"><span className="font-bold text-brand">2</span><span>작성한 보고는 {internal ? '부서장' : '대표님'}께 바로 전달되며, <b>작성·수정 기록이 모두 저장</b>됩니다.</span></li>
           <li className="flex gap-2"><span className="font-bold text-brand">3</span><span>실수로 잘못 쓴 내용은 <b>알게 된 즉시 바로잡아</b> 주세요.</span></li>
           <li className="flex gap-2"><span className="font-bold text-brand">4</span><span>연차·출장 등으로 쓰지 못하는 날은 <b>근무 상태</b>를 등록해 주세요.</span></li>

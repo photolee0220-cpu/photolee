@@ -66,6 +66,8 @@ export interface Department {
   internalReport?: boolean;
   /** 부서장 (부서 안 보고일 때 부서원 보고를 받는 사람) */
   headId?: string | null;
+  /** 부서원 주간보고: 부서 안 보고 부서의 부서원도 주간보고를 쓴다 (부서장만 본다) */
+  internalWeekly?: boolean;
 }
 
 export interface Member {
@@ -243,6 +245,8 @@ export interface Entry {
   updatedBy: string | null;
   /** 이 칸에 내용을 쓴 적 있는 사람 모두 (함께 쓰는 현장 칸에서 작성 현황을 셀 때 쓴다) */
   writers?: string[];
+  /** 부서원(부서 안 보고) 개인 주간보고: 부서장만 본다 */
+  internal?: boolean;
 }
 
 export type DirectiveTarget = 'site' | 'member' | 'misc';

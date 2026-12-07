@@ -242,8 +242,9 @@ async function workmap(service: Db, body: Record<string, unknown>, authHeader: s
   const to = addDays(weekId, -1);
   const [{ data: depts }, { data: daily }, { data: entries }, { data: sites }] = await Promise.all([
     service.from('departments').select('id, name').eq('active', true).order('sort'),
-    service.from('daily_reports').select('date, department_id, site_id, content').gte('date', from).lte('date', to).neq('content', '').order('date'),
-    service.from('entries').select('kind, department_id, site_id, content').eq('week_id', weekId).neq('content', ''),
+    // 부서원(부서 안 보고) 보고는 부서장만 본다: 대표님 요약에 넣지 않는다
+    service.from('daily_reports').select('date, department_id, site_id, content').gte('date', from).lte('date', to).eq('internal', false).neq('content', '').order('date'),
+    service.from('entries').select('kind, department_id, site_id, content').eq('week_id', weekId).eq('internal', false).neq('content', ''),
     service.from('sites').select('id, name'),
   ]);
   const siteName = new Map((sites ?? []).map((s) => [s.id, s.name]));

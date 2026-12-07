@@ -1,5 +1,5 @@
 import seed from '@seed';
-import { affiliationOf, canEditDaily, canEditEntry, canEditEvent, canReviewDaily, canSeeEvent, canSetDayStatus, canSetDirectiveStatus, canViewDept, canViewDirective, isInternalMember, isReviewer, isWeekLocked, writesDaily } from './access';
+import { affiliationOf, canEditDaily, canEditEntry, canEditEvent, canReviewDaily, canSeeEntry, canSeeEvent, canSetDayStatus, canSetDirectiveStatus, canViewDept, canViewDirective, isHeadFeedback, isHeadOf, isInternalMember, isReviewer, isWeekLocked, writesDaily } from './access';
 import { ApiError, newId, type Api, type SiteHistoryItem, type WeekSummary } from './api';
 import { blobToDataUrl } from './image';
 import { DEFAULT_SUMMARY_MODEL, summaryModel } from './models';
@@ -149,7 +149,7 @@ function setSession(id: string | null) {
 }
 
 function visibleEntries(m: Member, list: Entry[]) {
-  return list.filter((e) => canViewDept(m, e.departmentId, state.grants));
+  return list.filter((e) => canSeeEntry(m, e, state.departments, state.grants));
 }
 function visibleDirectives(m: Member, list: Directive[]) {
   return list.filter((d) => canViewDirective(m, d));
@@ -268,6 +268,9 @@ export const demoApi: Api = {
     e.content = input.content;
     e.updatedAt = new Date().toISOString();
     e.updatedBy = m.id;
+    // 서버 mark_entry_internal과 같은 규칙: 부서원 개인 보고는 부서장만 본다
+    const author = e.authorId ? state.members.find((x) => x.id === e!.authorId) : undefined;
+    e.internal = e.kind === 'dept' && !!author && isInternalMember(author, state.departments);
     if (input.content.trim() && !(e.writers ?? []).includes(m.id)) e.writers = [...(e.writers ?? []), m.id];
     persist();
     return structuredClone(e);
@@ -292,7 +295,8 @@ export const demoApi: Api = {
     const m = me();
     const e = state.entries.find((x) => x.id === entryId);
     if (!e) throw new ApiError('보고 내용을 찾을 수 없습니다.');
-    if (!isReviewer(m) && !canEditEntry(m, e)) throw new ApiError('피드백을 남길 권한이 없습니다.');
+    const ok = e.internal ? isHeadOf(m, e.departmentId, state.departments) || canEditEntry(m, e) : isReviewer(m) || canEditEntry(m, e);
+    if (!ok) throw new ApiError('피드백을 남길 권한이 없습니다.');
     const c: Comment = { id: newId('c'), entryId, authorId: m.id, content, createdAt: new Date().toISOString(), acknowledgedAt: null, acknowledgedBy: null };
     state.comments.push(c);
     persist();
@@ -439,9 +443,10 @@ export const demoApi: Api = {
     const reviewers = new Set(state.members.filter(isReviewer).map((x) => x.id));
     const entries = new Map(state.entries.map((e) => [e.id, e]));
     return delay(state.comments
-      .filter((c) => !c.acknowledgedAt && reviewers.has(c.authorId))
       .map((c) => ({ comment: c, entry: entries.get(c.entryId)! }))
-      .filter(({ entry }) => entry && (entry.kind === 'dept' ? entry.authorId === m.id : entry.departmentId === m.departmentId))
+      .filter(({ comment, entry }) => entry && !comment.acknowledgedAt
+        && (reviewers.has(comment.authorId) || isHeadFeedback({ id: comment.authorId }, entry, state.departments)))
+      .filter(({ entry }) => (entry.kind === 'dept' ? entry.authorId === m.id : entry.departmentId === m.departmentId))
       .sort((a, b) => b.comment.createdAt.localeCompare(a.comment.createdAt))
       .map((x) => structuredClone(x)));
   },

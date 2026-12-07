@@ -1,7 +1,7 @@
-import { CalendarClock, Check, ChevronDown, ChevronRight, ChevronsDownUp, Download, FileText, Lock, MessageSquareText } from 'lucide-react';
+import { CalendarClock, Check, ChevronDown, ChevronRight, ChevronsDownUp, Download, FileText, Lock, MessageSquareText, UserRoundCheck } from 'lucide-react';
 import { stripMarks } from '../lib/marks';
 import { useMemo, useState } from 'react';
-import { isWeekLocked } from '../lib/access';
+import { isWeekLocked, writesTeamWeekly } from '../lib/access';
 import { DeadlineBadge, PageHeader, WeekSwitcher } from '../components/AppShell';
 import { PendingFeedbackBanner } from '../components/PendingFeedback';
 import { ReportNotice } from '../components/ReportNotice';
@@ -36,7 +36,10 @@ export function MyWeek() {
   if (!snap || !dept) return <div className="flex justify-center py-20"><Spinner /></div>;
 
   const mine = personEntry(snap.entries, me.id);
-  const siteWriter = dept.writesSites;
+  // 부서원 주간보고: 부서장에게만 보이는 개인 업무 진행사항 한 칸만 쓴다
+  const team = writesTeamWeekly(me, snap.departments);
+  const head = team ? snap.members.find((m) => m.id === dept.headId) : undefined;
+  const siteWriter = dept.writesSites && !team;
   const locked = isWeekLocked(me, weekId);
   const writtenSites = sites.filter((s) => has(siteEntry(snap.entries, s.id, dept.id)?.content));
 
@@ -53,7 +56,7 @@ export function MyWeek() {
         {has(mine?.content) ? <Badge tone="brand">작성</Badge> : <Badge>미작성</Badge>}
       </div>
       <div className="space-y-3">
-        <DirectiveBox value={memberDirective(snap.directives, me.id)?.content ?? ''} editable={false} onSave={async () => undefined} hideWhenEmpty={siteWriter}
+        <DirectiveBox value={memberDirective(snap.directives, me.id)?.content ?? ''} editable={false} onSave={async () => undefined} hideWhenEmpty={siteWriter || team}
           directive={memberDirective(snap.directives, me.id)} />
         {locked ? (
           <EntryEditor key={`${weekId}-me`} value={mine?.content ?? ''} editable={false} prevContent={personEntry(snap.prevEntries, me.id)?.content} onSave={async () => undefined} />
@@ -68,7 +71,7 @@ export function MyWeek() {
           />
         )}
         {!locked && <ReportNotice />}
-        <AttachmentList target={{ kind: 'dept', siteId: null, departmentId: dept.id, authorId: me.id }} editable={!locked} />
+        {!team && <AttachmentList target={{ kind: 'dept', siteId: null, departmentId: dept.id, authorId: me.id }} editable={!locked} />}
         <Feedback entry={mine} />
       </div>
     </section>
@@ -76,10 +79,10 @@ export function MyWeek() {
 
   return (
     <div className="mx-auto max-w-[920px]">
-      <PageHeader title="이번 주 작성" right={<>
+      <PageHeader title={team ? '주간보고' : '이번 주 작성'} right={<>
         <WeekSwitcher />
-        <Button size="sm" onClick={() => setView('report')}><FileText size={15} />보고 화면</Button>
-        <Button size="sm" onClick={() => exportWeek(snap)}><Download size={15} />엑셀</Button>
+        {!team && <Button size="sm" onClick={() => setView('report')}><FileText size={15} />보고 화면</Button>}
+        {!team && <Button size="sm" onClick={() => exportWeek(snap)}><Download size={15} />엑셀</Button>}
       </>}>
         <DeadlineBadge />
         <Badge tone="neutral" className="!py-1">{dept.name}</Badge>
@@ -88,6 +91,13 @@ export function MyWeek() {
       {locked && (
         <div className="mb-4 flex items-center gap-2.5 rounded-xl border border-line-strong bg-sunken px-4 py-3 text-[13.5px] font-semibold text-ink-2">
           <Lock size={16} className="shrink-0" />지난 주차 보고입니다. 내용은 볼 수만 있고, 고칠 내용이 있으면 관리자에게 요청해 주세요.
+        </div>
+      )}
+
+      {team && (
+        <div className="mb-4 flex items-center gap-2.5 rounded-xl border border-line bg-surface px-4 py-3 text-[13.5px] text-ink-2 shadow-card">
+          <UserRoundCheck size={17} className="shrink-0 text-brand" />
+          <span>이 주간보고는 <b className="text-ink">부서장{head ? ` ${head.name} ${head.title}` : ''}</b>에게만 보입니다 (대표님 화면에는 나오지 않음)</span>
         </div>
       )}
 

@@ -60,9 +60,9 @@ function inQuiet(q: { enabled?: boolean; from?: string; to?: string } | undefine
 /** 알림 본문용: 강조 표시를 빼고 한 줄로 */
 const plain = (t: string) => String(t).replace(/\[\/?(b|red|blue|hl)\]/g, '').replace(/\s+/g, ' ').slice(0, 90);
 
-/** 부서 안 보고 부서원(부서장 제외): 주간보고 대상이 아니다 */
+/** 부서 안 보고 부서원(부서장 제외) 중 주간보고를 쓰지 않는 사람: 부서원 주간보고를 켠 부서는 빼지 않는다 */
 async function internalMemberIds(db: SupabaseClient): Promise<Set<string>> {
-  const { data: depts } = await db.from('departments').select('id, head_id').eq('internal_report', true);
+  const { data: depts } = await db.from('departments').select('id, head_id').eq('internal_report', true).eq('internal_weekly', false);
   if (!depts?.length) return new Set();
   const { data: ms } = await db.from('members').select('id, department_id').in('department_id', depts.map((d) => d.id));
   const heads = new Set(depts.map((d) => d.head_id));

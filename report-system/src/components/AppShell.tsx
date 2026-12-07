@@ -8,7 +8,7 @@ import { api } from '../lib/client';
 import { byId, has, personEntry } from '../lib/derive';
 import { currentWeekId, deadlineText, shiftWeek, weekLabel } from '../lib/week';
 import { useStore, type View } from '../state/store';
-import { canSeeAll, headedDepartments, isReviewer, writesDaily, writesWeekly } from '../lib/access';
+import { canSeeAll, headedDepartments, isReviewer, writesDaily, writesTeamWeekly, writesWeekly } from '../lib/access';
 import type { Department } from '../lib/types';
 import { NotificationButton, NotificationGate } from './Notifications';
 import { NoticeAckGate } from './ReportNotice';
@@ -44,6 +44,9 @@ export function navItems(me: ReturnType<typeof useStore>['me'], hasShared: boole
     if (!dailyOnly) {
       items.push({ id: 'mine', label: '이번 주 작성', icon: <PenLine size={18} /> });
       items.push({ id: 'report', label: '내 보고', icon: <FileText size={18} /> });
+    } else if (writesTeamWeekly(me, departments)) {
+      // 부서원 주간보고: 부서장에게만 쓰는 주간보고 (전체 보고 화면·지시사항·지난 보고 메뉴는 없음)
+      items.push({ id: 'mine', label: '주간보고', icon: <PenLine size={18} /> });
     }
     // 전체를 보는 사람은 '일일 보고'(전체 보기) 메뉴가 따로 있어서, 내가 쓰는 쪽은 '일일보고 작성'으로 구분
     if (writesDaily(me)) items.push({ id: 'daily', label: all ? '일일보고 작성' : '일일보고', icon: <ClipboardList size={18} /> });

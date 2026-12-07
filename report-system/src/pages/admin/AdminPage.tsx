@@ -12,7 +12,7 @@ import { formatBytes, triggerDownload } from '../../lib/fileTypes';
 import { buildMediaZip, downloadMediaZip, estimateBytes, zipFileName } from '../../lib/mediaZip';
 import { SUMMARY_MODELS } from '../../lib/models';
 import { DEFAULT_AI, DEFAULT_REPORT_NOTICE, settingsChanged, useAppSettings } from '../../lib/settings';
-import { writesDaily, writesWeekly } from '../../lib/access';
+import { writesDaily, writesTeamWeekly, writesWeekly } from '../../lib/access';
 import { isBuildStage, SITE_TAGS, type BackupInfo, type MediaItem, type SiteField, type WeekId, type StageDef, type Department, type Member, type Site, type Stage, type StorageUsage, type Affiliation, type AppSettings, type QuickLink } from '../../lib/types';
 import { currentWeekId, formatDate, parseIsoDate, shiftWeek, toIsoDate, weekLabel, weekLabelLong } from '../../lib/week';
 import { defaultView, useStore } from '../../state/store';
@@ -540,7 +540,7 @@ function MembersAdmin() {
                   <td className="px-3 py-2.5">{depts.get(m.departmentId ?? '')?.name ?? <span className="text-ink-3">—</span>}
                     {m.affiliation === 'site' && <span className="mt-0.5 block text-[12px] font-semibold text-brand-ink">현장 · {snap.sites.find((s) => s.id === m.homeSiteId)?.name ?? '현장 미지정'}</span>}</td>
                   <td className="px-3 py-2.5"><span className="flex gap-1">{m.isCeo && <Badge tone="brand">대표</Badge>}{m.isExecutive && <Badge tone="brand">열람·코멘트</Badge>}{m.isAdmin && <Badge tone="warn">관리자</Badge>}{!m.isCeo && !m.isAdmin && !m.isExecutive && <span className="text-ink-3">직원</span>}{m.weeklyEnabled === false && <Badge>주간보고 안 씀</Badge>}{m.dailyEnabled === false && <Badge>일일보고 안 씀</Badge>}{snap.departments.some((d) => d.internalReport && d.headId === m.id) && <Badge tone="note">부서장</Badge>}</span>
-                    {ackEnabled && (writesDaily(m) || writesWeekly(m, snap.departments)) && (
+                    {ackEnabled && (writesDaily(m) || writesWeekly(m, snap.departments) || writesTeamWeekly(m, snap.departments)) && (
                       <span className="mt-0.5 block text-[11.5px] text-ink-3">{m.noticeAckAt && (m.noticeAckVersion ?? 0) >= noticeVersion ? `안내 확인 ${formatDate(m.noticeAckAt)}` : <span className="font-semibold text-warn">안내 확인 전</span>}</span>
                     )}</td>
                   <td className="px-3 py-2.5"><span className="flex items-center gap-1.5">{m.active ? (m.mustChangePassword ? <Badge tone="note">첫 로그인 전</Badge> : <Badge tone="ok">사용 중</Badge>) : <Badge>중지</Badge>}
@@ -773,7 +773,11 @@ function DeptsAdmin() {
                   </optgroup>
                 </Select>
               )}
-              <Toggle checked={d.active} onChange={(v) => run(() => api.admin.saveDepartment({ ...d, active: v }))} label="사용" />
+              {d.internalReport && (
+                <Toggle checked={!!d.internalWeekly} onChange={(v) => run(() => api.admin.saveDepartment({ ...d, internalWeekly: v }), v ? '부서원 주간보고를 켰습니다. 부서원도 주간보고를 쓰고, 부서장만 봅니다' : '부서원 주간보고를 껐습니다')}
+                  label={<>부서원 주간보고 <span className="text-ink-3">부서장만 봄</span></>} />
+              )}
+              <Toggle checked={d.active}onChange={(v) => run(() => api.admin.saveDepartment({ ...d, active: v }))} label="사용" />
               <div className="flex">
                 <Button size="sm" tone="ghost" onClick={() => setOrdering(ordering === d.id ? null : d.id)} aria-expanded={ordering === d.id}><ListOrdered size={14} />사람 순서</Button>
                 <Button size="sm" tone="ghost" onClick={() => setRenaming({ id: d.id, name: d.name })}><Pencil size={14} />이름 변경</Button>
@@ -1159,7 +1163,7 @@ function AckStatus({ version, saving, onReask, enabled, onToggle }: { version: n
   const { snap } = useStore();
   const [confirm, setConfirm] = useState(false);
   if (!snap) return null;
-  const writers = snap.members.filter((m) => writesDaily(m) || writesWeekly(m, snap.departments));
+  const writers = snap.members.filter((m) => writesDaily(m) || writesWeekly(m, snap.departments) || writesTeamWeekly(m, snap.departments));
   const done = writers.filter((m) => (m.noticeAckVersion ?? 0) >= version);
   const left = writers.filter((m) => (m.noticeAckVersion ?? 0) < version);
   return (

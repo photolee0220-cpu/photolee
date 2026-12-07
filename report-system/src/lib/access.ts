@@ -85,6 +85,31 @@ export function writesWeekly(m: Member, departments: Department[]): boolean {
   return m.active && !!m.departmentId && !m.isCeo && !m.isExecutive && m.weeklyEnabled !== false && affiliationOf(m) !== 'site' && !isInternalMember(m, departments);
 }
 
+/** 부서원 주간보고를 쓰는 사람: '부서 안 보고' 부서에서 관리자가 부서원 주간보고를 켠 경우 (부서장만 본다) */
+export function writesTeamWeekly(m: Member, departments: Department[]): boolean {
+  if (!m.active || !m.departmentId || m.isCeo || m.isExecutive || m.weeklyEnabled === false || affiliationOf(m) === 'site') return false;
+  const d = departments.find((x) => x.id === m.departmentId);
+  return !!d?.internalReport && !!d.internalWeekly && d.headId !== m.id;
+}
+
+/** 이 부서의 부서장인지 (다른 부서 소속이어도) */
+export function isHeadOf(me: Pick<Member, 'id'>, deptId: string | null | undefined, departments: Department[]): boolean {
+  return !!deptId && departments.some((d) => d.id === deptId && d.headId === me.id);
+}
+
+/** 주간보고 칸을 볼 수 있는지 (서버 can_see_entry와 같은 규칙) */
+export function canSeeEntry(me: Member, e: Pick<Entry, 'kind' | 'departmentId' | 'authorId' | 'internal'>, departments: Department[], grants: Grant[]): boolean {
+  if (e.authorId && e.authorId === me.id) return true;
+  if (isHeadOf(me, e.departmentId, departments)) return true;
+  if (e.internal) return me.isAdmin || me.departmentId === e.departmentId;
+  return canViewDept(me, e.departmentId, grants);
+}
+
+/** 부서장이 부서원 주간보고에 남긴 글: 대표님 피드백처럼 담당자가 [확인]한다 */
+export function isHeadFeedback(author: Pick<Member, 'id'> | undefined, entry: Pick<Entry, 'departmentId' | 'internal'>, departments: Department[]): boolean {
+  return !!author && !!entry.internal && isHeadOf(author, entry.departmentId, departments);
+}
+
 /** 내가 부서장인 '부서 안 보고' 부서 */
 export function headedDepartments(me: Member, departments: Department[]): Department[] {
   return departments.filter((d) => d.active && d.internalReport && d.headId === me.id);

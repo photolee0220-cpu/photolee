@@ -20,7 +20,7 @@ const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
 
-const toDept = (r: Row): Department => ({ id: r.id, name: r.name, sort: r.sort, writesSites: r.writes_sites, active: r.active, internalReport: !!r.internal_report, headId: r.head_id ?? null });
+const toDept = (r: Row): Department => ({ id: r.id, name: r.name, sort: r.sort, writesSites: r.writes_sites, active: r.active, internalReport: !!r.internal_report, headId: r.head_id ?? null, internalWeekly: !!r.internal_weekly });
 const toMember = (r: Row): Member => ({
   id: r.id, username: r.username, name: r.name, title: r.title, departmentId: r.department_id,
   isCeo: r.is_ceo, isAdmin: r.is_admin, isExecutive: !!r.is_executive, active: r.active, mustChangePassword: r.must_change_password,
@@ -51,7 +51,7 @@ const toStage = (r: Row): StageDef => ({ id: r.id, label: r.label, short: r.shor
 const toGrant = (r: Row): Grant => ({ viewerDepartmentId: r.viewer_department_id, targetDepartmentId: r.target_department_id });
 const toEntry = (r: Row): Entry => ({
   id: r.id, weekId: r.week_id, kind: r.kind, siteId: r.site_id, departmentId: r.department_id, authorId: r.author_id,
-  content: r.content, updatedAt: r.updated_at, updatedBy: r.updated_by, writers: r.writers ?? [],
+  content: r.content, updatedAt: r.updated_at, updatedBy: r.updated_by, writers: r.writers ?? [], internal: !!r.internal,
 });
 const toDirective = (r: Row): Directive => ({
   id: r.id, weekId: r.week_id, targetKind: r.target_kind, siteId: r.site_id, memberId: r.member_id, slot: r.slot,
@@ -335,11 +335,16 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
       const me = await currentMember();
       if (!me || me.isCeo || me.isExecutive) return [];
       const reviewers = check(await sb.from('members').select('id').or('is_ceo.eq.true,is_executive.eq.true')) as Row[];
-      if (!reviewers.length) return [];
+      // 부서원 주간보고에는 부서장 피드백도 확인할 글이다
+      const myDept = me.departmentId ? (check(await sb.from('departments').select('head_id').eq('id', me.departmentId).maybeSingle()) as Row | null) : null;
+      const head: string | null = myDept?.head_id ?? null;
+      const authors = [...reviewers.map((r) => r.id as string), ...(head && head !== me.id ? [head] : [])];
+      if (!authors.length) return [];
       const rows = check(await sb.from('comments').select('*, entry:entries!inner(*)').is('acknowledged_at', null)
-        .in('author_id', reviewers.map((r) => r.id)).order('created_at', { ascending: false }).limit(200)) as Row[];
+        .in('author_id', authors).order('created_at', { ascending: false }).limit(200)) as Row[];
       return rows
         .map((r) => ({ comment: toComment(r), entry: toEntry(r.entry) }))
+        .filter(({ comment, entry }) => (comment.authorId !== head || reviewers.some((x) => x.id === head) || entry.internal))
         .filter(({ entry }) => (entry.kind === 'dept' ? entry.authorId === me.id : entry.departmentId === me.departmentId));
     },
 
@@ -692,7 +697,7 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
           return out;
         };
         const [en, dv, dl] = await Promise.all([
-          page(() => sb.from('entries').select('id, week_id, kind, site_id, department_id, author_id, content').gte('week_id', from).neq('content', '').order('week_id', { ascending: false })),
+          page(() => sb.from('entries').select('id, week_id, kind, site_id, department_id, author_id, content').gte('week_id', from).eq('internal', false).neq('content', '').order('week_id', { ascending: false })),
           page(() => sb.from('directives').select('id, week_id, target_kind, site_id, member_id, content, status').gte('week_id', from).in('target_kind', ['site', 'member']).neq('content', '').order('week_id', { ascending: false })),
           page(() => sb.from('daily_reports').select('id, date, site_id, department_id, author_id, content').gte('date', from).eq('internal', false).neq('content', '').order('date', { ascending: false })),
         ]);
@@ -807,7 +812,7 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
         if (error) throw new ApiError(error.code === '23503' ? '이 단계에 현장이 있어 지울 수 없습니다. 현장을 다른 단계로 옮기거나 보관함의 현장도 확인해 주세요.' : error.message);
       },
       async saveDepartment(d) {
-        const row = { name: d.name, sort: d.sort, writes_sites: d.writesSites, active: d.active, internal_report: !!d.internalReport, head_id: d.headId ?? null };
+        const row = { name: d.name, sort: d.sort, writes_sites: d.writesSites, active: d.active, internal_report: !!d.internalReport, head_id: d.headId ?? null, internal_weekly: !!d.internalWeekly };
         const r = d.id.startsWith('new_')
           ? check(await sb.from('departments').insert(row).select().single())
           : check(await sb.from('departments').update(row).eq('id', d.id).select().single());

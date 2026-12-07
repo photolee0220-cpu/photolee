@@ -1,6 +1,7 @@
 import { Building2, CalendarOff, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CornerDownRight, HardHat, ImagePlus, Lock, MapPin, MessageSquareText, Pencil, Plus, Send, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { PageHeader } from '../components/AppShell';
+import { PageHeader, WeekSwitcher } from '../components/AppShell';
+import { TeamWeekly } from './TeamWeekly';
 import { EntryEditor, TextBlock } from '../components/editors';
 import { ImageViewer } from '../components/Photos';
 import { RichEditor, type RichEditorHandle } from '../components/RichEditor';
@@ -785,22 +786,29 @@ export function TeamDailyPage() {
   const depts: Department[] = snap ? headedDepartments(me, snap.departments) : [];
   const [deptId, setDeptId] = useState<string | null>(null);
   const [statusOpen, setStatusOpen] = useState(false);
+  const [kind, setKind] = useState<'daily' | 'weekly'>('daily');
   if (!snap) return <div className="flex justify-center py-20"><Spinner /></div>;
   if (!depts.length) return <Empty title="부서장으로 지정된 부서가 없습니다" />;
   const dept = depts.find((d) => d.id === deptId) ?? depts[0];
+  // 부서원 주간보고를 켠 부서만 [주간보고] 탭이 있다
+  const tab = dept.internalWeekly ? kind : 'daily';
   return (
     <div className="mx-auto max-w-[1100px]">
-      <PageHeader title="부서원 보고" right={<DateSwitcher date={date} onChange={setDate} />}>
+      <PageHeader title="부서원 보고" right={tab === 'weekly' ? <WeekSwitcher /> : <DateSwitcher date={date} onChange={setDate} />}>
         <Badge tone="neutral" className="!py-1">{dept.name}</Badge>
-        <span className="text-[13px] text-ink-3">부서원 일일보고는 부서장에게만 보입니다 (대표님 화면에는 나오지 않음)</span>
+        <span className="text-[13px] text-ink-3">부서원 {dept.internalWeekly ? '일일·주간보고' : '일일보고'}는 부서장에게만 보입니다 (대표님 화면에는 나오지 않음)</span>
       </PageHeader>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {depts.length > 1 && (
           <Segmented<string> value={dept.id} onChange={setDeptId} options={depts.map((d) => ({ id: d.id, label: d.name }))} />
         )}
-        <Button size="sm" onClick={() => setStatusOpen(true)}><Plus size={14} />부서원 근무 상태 등록</Button>
+        {dept.internalWeekly && (
+          <Segmented<'daily' | 'weekly'> value={tab} onChange={setKind} options={[{ id: 'daily', label: '일일보고' }, { id: 'weekly', label: '주간보고' }]} />
+        )}
+        {tab === 'daily' && <Button size="sm" onClick={() => setStatusOpen(true)}><Plus size={14} />부서원 근무 상태 등록</Button>}
       </div>
-      {data ? <DailyBoard date={date} data={data} reload={reload} scope={{ kind: 'team', deptId: dept.id }} /> : <div className="flex justify-center py-16"><Spinner /></div>}
+      {tab === 'weekly' ? <TeamWeekly dept={dept} />
+        : data ? <DailyBoard date={date} data={data} reload={reload} scope={{ kind: 'team', deptId: dept.id }} /> : <div className="flex justify-center py-16"><Spinner /></div>}
       {statusOpen && <StatusForm onClose={() => setStatusOpen(false)} onSaved={() => { setStatusOpen(false); void reload(); }} />}
     </div>
   );
