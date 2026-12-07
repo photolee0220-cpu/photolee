@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-07T04:45:39Z",
+  "at": "2026-12-07T05:21:25Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -179,7 +179,7 @@
     {
       "check": "백업 만들기",
       "ok": true,
-      "detail": "최신 백업 706375바이트"
+      "detail": "최신 백업 707500바이트"
     },
     {
       "check": "알림 서버: 서명 키",
@@ -410,6 +410,11 @@
       "check": "부서 안 보고: 부서장 열람",
       "ok": true,
       "detail": "부서 안 보고 부서 2곳(다른 부서 부서장 1곳) · 최근 7일 부서원 보고 15건 중 부서장에게 보임 15건 · 오늘 표시 어긋남 0건 · 부서원 주간보고 켠 부서 0곳, 최근 3주 부서원 주간보고 0건 중 부서장에게 보임 0건"
+    },
+    {
+      "check": "내 대시보드: 화면 설정 저장",
+      "ok": true,
+      "detail": "저장 HTTP 204 · 다시 읽기 ok"
     },
     {
       "check": "점검 공지 정리",
@@ -709,7 +714,7 @@
     {
       "check": "사업성: 시장 동향 모으기",
       "ok": true,
-      "detail": "{\"fetched\":6,\"failed\":1,\"skipped\":1,\"remaining\":4472,\"blocked\":[\"rowhouse\"],\"error\":\"rowhouse: 실거래가 조회 오류: 등록되지 않은 서비스키\"}"
+      "detail": "{\"fetched\":5,\"failed\":2,\"skipped\":1,\"remaining\":4473,\"blocked\":[\"rowhouse\"],\"error\":\"land: 실거래가 조회 오류: 어플리케이션 에러\"}"
     },
     {
       "check": "사업성: 시장 동향 통계(admin 읽기)",
@@ -718,8 +723,8 @@
     },
     {
       "check": "사업성: 뉴스·법령 모으기",
-      "ok": true,
-      "detail": "{\"queries\":17,\"found\":113,\"added\":13,\"failed\":0}"
+      "ok": false,
+      "detail": "{\"queries\":17,\"found\":0,\"added\":0,\"failed\":0}"
     },
     {
       "check": "사업성: 뉴스·법령 표(admin 읽기)",
