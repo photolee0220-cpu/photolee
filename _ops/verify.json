@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-07T05:21:25Z",
+  "at": "2026-12-07T05:45:40Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -179,7 +179,7 @@
     {
       "check": "백업 만들기",
       "ok": true,
-      "detail": "최신 백업 707500바이트"
+      "detail": "최신 백업 707499바이트"
     },
     {
       "check": "알림 서버: 서명 키",
@@ -410,6 +410,11 @@
       "check": "부서 안 보고: 부서장 열람",
       "ok": true,
       "detail": "부서 안 보고 부서 2곳(다른 부서 부서장 1곳) · 최근 7일 부서원 보고 15건 중 부서장에게 보임 15건 · 오늘 표시 어긋남 0건 · 부서원 주간보고 켠 부서 0곳, 최근 3주 부서원 주간보고 0건 중 부서장에게 보임 0건"
+    },
+    {
+      "check": "저장 용량",
+      "ok": true,
+      "detail": "{\"db_mb\":31.8,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":74,\"mb\":22}},\"files_mb\":39.4,\"backups\":12,\"last_backup\":\"2026-12-07T05:43:40.219053+00:00\",\"daily_reports\":277,\"entries\":336,\"chat_messages\":30}"
     },
     {
       "check": "내 대시보드: 화면 설정 저장",
@@ -714,7 +719,7 @@
     {
       "check": "사업성: 시장 동향 모으기",
       "ok": true,
-      "detail": "{\"fetched\":5,\"failed\":2,\"skipped\":1,\"remaining\":4473,\"blocked\":[\"rowhouse\"],\"error\":\"land: 실거래가 조회 오류: 어플리케이션 에러\"}"
+      "detail": "{\"fetched\":6,\"failed\":1,\"skipped\":1,\"remaining\":4472,\"blocked\":[\"rowhouse\"],\"error\":\"rowhouse: 실거래가 조회 오류: 등록되지 않은 서비스키\"}"
     },
     {
       "check": "사업성: 시장 동향 통계(admin 읽기)",
@@ -723,13 +728,13 @@
     },
     {
       "check": "사업성: 뉴스·법령 모으기",
-      "ok": false,
-      "detail": "{\"queries\":17,\"found\":0,\"added\":0,\"failed\":0}"
+      "ok": true,
+      "detail": "{\"queries\":17,\"found\":116,\"added\":16,\"failed\":0}"
     },
     {
       "check": "사업성: 뉴스·법령 표(admin 읽기)",
       "ok": true,
-      "detail": "\"뉴스 158 · 법령 25 · 공고 23\""
+      "detail": "\"뉴스 173 · 법령 26 · 공고 23\""
     },
     {
       "check": "사업성: 카카오맵 키(사이트 설정)",
@@ -774,7 +779,7 @@
     {
       "check": "업무 분석: 지난주 컨설팅 분석(Opus 배치)",
       "ok": false,
-      "detail": "start={\"error\":\"Anthropic 충전 잔액이 바닥나 AI를 쓸 수 없습니다. Claud status=none saved=\"뉴스 158 · 법령 25 · 공고 23\""
+      "detail": "start={\"error\":\"Anthropic 충전 잔액이 바닥나 AI를 쓸 수 없습니다. Claud status=none saved=\"뉴스 173 · 법령 26 · 공고 23\""
     }
   ]
 }
