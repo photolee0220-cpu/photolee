@@ -4,13 +4,14 @@ import { createPortal } from 'react-dom';
 import { api } from '../../lib/client';
 import { visibleSites } from '../../lib/derive';
 import { pdfThumb, renderPdfPages } from '../../lib/pdfPages';
-import { AUTO_DOC_CATEGORIES, MINUTES, type ChatRoom, type SiteDoc, type TalkSnapshot } from '../../lib/talkTypes';
+import { AUTO_DOC_CATEGORIES, MINUTES, SAFETY, SAFETY_SUBS, docLabel, guessSafetySub, type ChatRoom, type SiteDoc, type TalkSnapshot } from '../../lib/talkTypes';
 import { dayLabel, dowOf, shiftDay, todayIso } from '../../lib/week';
 import { useStore } from '../../state/store';
 import { Badge, Button, Card, cx, Empty, Field, IconButton, Input, Modal, Select, Spinner } from '../../components/ui';
 import { refreshTalk, useTalk } from './useTalk';
 
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+const kstDay = (iso: string) => new Date(new Date(iso).getTime() + 9 * 3600e3).toISOString().slice(0, 10);
 /** 매일 쓰는 자료: 달력으로 먼저 보여 준다 */
 const DAILY_LOG = '공사일보';
 
@@ -126,43 +127,93 @@ export function useCategories(data?: TalkSnapshot | null) {
   return [...all.filter((c) => c !== '기타'), ...(all.includes('기타') ? ['기타'] : [])];
 }
 
-/** 분류 옮기기: 채팅 메시지에 붙은 파일(또는 자료 하나)의 종류를 바꾼다 */
+/** 안전 세부 목록 고르기: 기본 목록 + 이미 쓰인 세부 목록 + 직접 입력 */
+export function SafetySubPicker({ value, onChange, existing = [] }: { value: string; onChange(v: string): void; existing?: string[] }) {
+  const opts = [...new Set([...SAFETY_SUBS.filter((x) => x !== '기타 안전'), ...existing.filter(Boolean), '기타 안전'])];
+  const [typing, setTyping] = useState(!!value && !opts.includes(value));
+  return typing ? (
+    <span className="flex gap-1.5">
+      <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder="세부 목록 직접 입력 (예: 가설구조물 점검)" maxLength={30} className="!h-9" autoFocus />
+      <Button size="sm" onClick={() => { setTyping(false); onChange(opts.includes(value) ? value : '기타 안전'); }}>목록에서</Button>
+    </span>
+  ) : (
+    <Select value={opts.includes(value) ? value : '기타 안전'} onChange={(e) => { if (e.target.value === '__type') { setTyping(true); onChange(''); } else onChange(e.target.value); }} className="!h-9">
+      {opts.map((c) => <option key={c} value={c}>{c}</option>)}
+      <option value="__type">직접 입력…</option>
+    </Select>
+  );
+}
+
+/** 자료 고치기: 채팅 메시지에 붙은 파일(또는 자료 하나)의 제목·분류(안전이면 세부 목록)를 바꾼다 */
 export function MoveDocsModal({ messageId, doc, onClose }: { messageId?: string; doc?: SiteDoc; onClose(): void }) {
   const { toast } = useStore();
   const { data } = useTalk();
   const cats = useCategories(data);
+  const subs = [...new Set((data?.docs ?? []).map((d) => d.subcategory ?? '').filter(Boolean))];
   const [docs, setDocs] = useState<SiteDoc[] | null>(doc ? [doc] : null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [edit, setEdit] = useState<Record<string, { category: string; sub: string; title: string }>>({});
+  const [busy, setBusy] = useState(false);
   useEffect(() => { if (messageId) api.talk.docs.forMessage(messageId).then(setDocs).catch(() => setDocs([])); }, [messageId]);
-  const move = async (d: SiteDoc, category: string) => {
-    setBusy(d.id);
+  const cur = (d: SiteDoc) => edit[d.id] ?? { category: d.category, sub: d.subcategory ?? '', title: d.title };
+  const set = (d: SiteDoc, x: Partial<{ category: string; sub: string; title: string }>) => setEdit((e) => ({ ...e, [d.id]: { ...cur(d), ...x } }));
+  const changed = (docs ?? []).filter((d) => { const c = cur(d); return c.category !== d.category || (c.category === SAFETY && c.sub !== (d.subcategory ?? '')) || c.title.trim() !== d.title; });
+  const save = async () => {
+    setBusy(true);
     try {
-      const r = await api.talk.docs.setCategory(d.id, category);
-      setDocs((cur) => (cur ?? []).map((x) => (x.id === d.id ? { ...x, category: r.category } : x)));
+      for (const d of changed) {
+        const c = cur(d);
+        if (c.category === SAFETY && !c.sub.trim()) throw new Error('안전 세부 목록을 입력해 주세요.');
+        await api.talk.docs.update(d.id, { category: c.category, sub: c.category === SAFETY ? c.sub.trim() : null, title: c.title.trim() || d.title });
+      }
       await refreshTalk();
-      toast(`'${category}'(으)로 옮겼습니다`);
-    } catch (e) { toast(e instanceof Error ? e.message : '옮기지 못했습니다.', 'error'); } finally { setBusy(null); }
+      toast(`${changed.length}개 자료를 고쳤습니다`);
+      onClose();
+    } catch (e) { toast(e instanceof Error ? e.message : '고치지 못했습니다.', 'error'); } finally { setBusy(false); }
   };
   return (
-    <Modal open onClose={onClose} title="자료실 분류 옮기기" width={460}>
-      <p className="mb-3 text-[13px] text-ink-3">현장방에 올린 파일은 자동으로 종류가 나뉘어 자료실에 들어갑니다. 잘못 들어간 것만 골라 옮기세요.</p>
+    <Modal open onClose={onClose} title="자료 고치기 (제목·분류)" width={520}
+      footer={<><Button onClick={onClose}>닫기</Button><Button tone="primary" disabled={busy || !changed.length} onClick={() => void save()}>{busy && <Spinner />}저장</Button></>}>
+      <p className="mb-3 text-[13px] text-ink-3">현장방에 올린 파일은 자동으로 종류가 나뉘어 자료실에 들어갑니다. 잘못 들어간 것은 분류를 옮기고, 제목은 알아보기 쉽게 고치세요.</p>
       {!docs ? <div className="flex justify-center py-6"><Spinner /></div> : !docs.length ? <p className="py-4 text-center text-[13px] text-ink-3">자료실에 들어간 파일이 없습니다.</p> : (
-        <ul className="divide-y divide-line rounded-xl border border-line">
-          {docs.map((d) => (
-            <li key={d.id} className="flex items-center gap-2.5 px-3 py-2.5">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sunken text-ink-2">{d.fileType === 'image' ? <ImageIcon size={16} /> : <FileText size={16} />}</span>
-              <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">{d.fileName}</span>
-              {busy === d.id ? <Spinner /> : (
-                <Select value={d.category} onChange={(e) => void move(d, e.target.value)} aria-label={`${d.fileName} 분류`} className="!h-8 !w-auto text-[13px]">
-                  {[...new Set([d.category, ...cats])].map((c) => <option key={c} value={c}>{c}</option>)}
-                </Select>
-              )}
-            </li>
-          ))}
+        <ul className="space-y-2.5">
+          {docs.map((d) => {
+            const c = cur(d);
+            return (
+              <li key={d.id} className="rounded-xl border border-line p-3">
+                <p className="mb-2 flex items-center gap-2 text-[12.5px] text-ink-3">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-sunken text-ink-2">{d.fileType === 'image' ? <ImageIcon size={13} /> : <FileText size={13} />}</span>
+                  <span className="truncate">{d.fileName}</span>
+                </p>
+                <div className="grid gap-2">
+                  <Input value={c.title} onChange={(e) => set(d, { title: e.target.value })} aria-label={`${d.fileName} 제목`} maxLength={120} className="!h-9" placeholder="제목" />
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Select value={c.category} onChange={(e) => set(d, { category: e.target.value, sub: e.target.value === SAFETY ? (c.sub || guessSafetySub(`${c.title} ${d.fileName}`)) : '' })} aria-label={`${d.fileName} 분류`} className="!h-9">
+                      {[...new Set([d.category, ...cats])].map((x) => <option key={x} value={x}>{x}</option>)}
+                    </Select>
+                    {c.category === SAFETY && <SafetySubPicker value={c.sub} onChange={(v) => set(d, { sub: v })} existing={subs} />}
+                  </div>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
-      <div className="mt-4 flex justify-end"><Button onClick={onClose}>닫기</Button></div>
     </Modal>
+  );
+}
+
+/** 안전 세부 목록 칩: '안전'을 고르면 그 안의 목록이 나온다 */
+export function SafetySubChips({ docs, value, onChange }: { docs: { subcategory?: string | null }[]; value: string; onChange(v: string): void }) {
+  const subs = [...new Set([...SAFETY_SUBS, ...docs.map((d) => d.subcategory ?? '').filter(Boolean)])].filter((x) => docs.some((d) => (d.subcategory ?? '기타 안전') === x));
+  if (!subs.length) return null;
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-1 rounded-xl bg-sunken/60 px-2 py-1.5">
+      <span className="mr-1 text-[12px] font-bold text-ink-3">안전 ›</span>
+      {['전체', ...subs].map((x) => {
+        const n = x === '전체' ? docs.length : docs.filter((d) => (d.subcategory ?? '기타 안전') === x).length;
+        return <button key={x} onClick={() => onChange(x)} className={cx('rounded-full px-2.5 py-0.5 text-[12.5px] font-semibold', value === x ? 'bg-brand text-on-brand' : 'bg-surface text-ink-2 hover:text-ink')}>{x} <span className="opacity-70">{n}</span></button>;
+      })}
+    </div>
   );
 }
 
@@ -172,6 +223,7 @@ export function DocsTab({ room, docs, data }: { room: ChatRoom; docs: SiteDoc[];
   const { toast } = useStore();
   const cats = useCategories(data);
   const [cat, setCat] = useState<string>('전체');
+  const [safetySub, setSafetySub] = useState('전체');
   const [upload, setUpload] = useState(false);
   const [view, setView] = useState<SiteDoc | null>(null);
   const [busy, setBusy] = useState(false);
@@ -179,7 +231,7 @@ export function DocsTab({ room, docs, data }: { room: ChatRoom; docs: SiteDoc[];
   const [mode, setMode] = useState<'cal' | 'list'>('cal');
   const match = useDocSearch(q);
   const missing = minutesMissing(room, docs);
-  const list = docs.filter((d) => (cat === '전체' || d.category === cat) && (!match || match(d)));
+  const list = docs.filter((d) => (cat === '전체' || d.category === cat) && (cat !== SAFETY || safetySub === '전체' || (d.subcategory ?? '기타 안전') === safetySub) && (!match || match(d)));
   const calendar = cat === DAILY_LOG && !match && mode === 'cal';
   const request = async () => {
     setBusy(true);
@@ -203,6 +255,7 @@ export function DocsTab({ room, docs, data }: { room: ChatRoom; docs: SiteDoc[];
         </div>
         {cat === DAILY_LOG && !match && <ViewToggle value={mode} onChange={setMode} />}
       </div>
+      {cat === SAFETY && <SafetySubChips docs={docs.filter((d) => d.category === SAFETY)} value={safetySub} onChange={setSafetySub} />}
       <p className="mb-3 text-[12.5px] text-ink-3">{room.meetingDow != null ? <>정기회의 <b className="text-ink-2">매주 {DOW[room.meetingDow]}요일</b> · </> : null}현장 채팅방에 올린 사진·파일은 자동으로 종류를 나눠 여기에 모입니다. 잘못 분류된 것은 자료를 열어 [분류 옮기기].</p>
       {missing && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3.5 py-2.5">
@@ -242,7 +295,7 @@ function DocCard({ d, onOpen, siteName }: { d: SiteDoc; onOpen(): void; siteName
         {thumb ? <img src={thumb} alt="" className="w-full object-cover object-top" /> : <div className="flex h-full items-center"><FileText size={28} className="text-ink-3" /></div>}
       </div>
       <div className="p-3">
-        <p className="flex items-center gap-1.5"><Badge tone={d.category === MINUTES ? 'brand' : 'neutral'}>{d.category}</Badge><span className="truncate text-[14px] font-bold">{d.title}</span></p>
+        <p className="flex items-center gap-1.5"><Badge tone={d.category === MINUTES ? 'brand' : d.category === SAFETY ? 'warn' : 'neutral'}>{docLabel(d.category, d.subcategory)}</Badge><span className="truncate text-[14px] font-bold">{d.title}</span></p>
         <p className="mt-1 truncate text-[12.5px] text-ink-3">{siteName ? `${siteName} · ` : ''}{dayLabel(d.docDate)} · {who?.name ?? ''}</p>
         {d.note && <p className="mt-1 line-clamp-1 text-[12.5px] text-ink-2">{d.note}</p>}
       </div>
@@ -258,17 +311,21 @@ export function UploadModal({ siteId, cats, defaultCat, defaultDate, onClose, si
   const [cat, setCat] = useState(defaultCat);
   const [date, setDate] = useState(defaultDate(defaultCat));
   const [title, setTitle] = useState('');
+  const [sub, setSub] = useState('위험성평가');
   const [note, setNote] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const { data: talkData } = useTalk();
+  const subs = [...new Set((talkData?.docs ?? []).map((d) => d.subcategory ?? '').filter(Boolean))];
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const save = async () => {
     if (!file || !site) return;
+    if (cat === SAFETY && !sub.trim()) { toast('안전 세부 목록을 입력해 주세요.', 'error'); return; }
     setBusy(true);
     try {
-      await api.talk.docs.upload({ siteId: site, category: cat, docDate: date, title: title || (cat === MINUTES ? '주간 공정회의 (감리단·협력업체)' : cat), note, file });
+      await api.talk.docs.upload({ siteId: site, category: cat, sub: cat === SAFETY ? sub.trim() : null, docDate: date, title: title || (cat === MINUTES ? '주간 공정회의 (감리단·협력업체)' : cat === SAFETY ? sub.trim() : cat), note, file });
       await refreshTalk();
-      toast(`${cat}를 올렸습니다.`);
+      toast(`${docLabel(cat, cat === SAFETY ? sub.trim() : null)} 자료를 올렸습니다.`);
       onClose();
     } catch (e) { toast(e instanceof Error ? e.message : '올리지 못했습니다.', 'error'); } finally { setBusy(false); }
   };
@@ -287,6 +344,9 @@ export function UploadModal({ siteId, cats, defaultCat, defaultDate, onClose, si
             ))}
           </div>
         </div>
+        {cat === SAFETY && (
+          <Field label="안전 세부 목록"><SafetySubPicker value={sub} onChange={setSub} existing={subs} /></Field>
+        )}
         <button onClick={() => input.current?.click()} className={cx('flex w-full flex-col items-center gap-1.5 rounded-xl border-2 border-dashed px-4 py-5 text-center', file ? 'border-brand bg-brand-soft/50' : 'border-line-strong hover:border-brand')}>
           <Upload size={22} className="text-brand" />
           <span className="text-[14px] font-bold">{file ? file.name : 'PDF·사진·엑셀 고르기'}</span>
@@ -294,7 +354,8 @@ export function UploadModal({ siteId, cats, defaultCat, defaultDate, onClose, si
         </button>
         <input ref={input} type="file" hidden accept="application/pdf,image/*,.xlsx,.xls,.hwp,.hwpx,.docx" onChange={(e) => { setFile(e.target.files?.[0] ?? null); e.target.value = ''; }} />
         <Field label={cat === MINUTES ? '회의한 날' : '자료 날짜'}><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-        <Field label="제목 (비우면 종류 이름)"><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={cat === MINUTES ? '주간 공정회의 (감리단·협력업체)' : cat} /></Field>
+        <Field label={cat === SAFETY ? '제목 (직접 입력)' : '제목 (비우면 종류 이름)'}><Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120}
+          placeholder={cat === MINUTES ? '주간 공정회의 (감리단·협력업체)' : cat === SAFETY ? '예: 12월 2주 위험성평가 (3층 골조)' : cat} /></Field>
         <Field label="한 줄 메모 (선택)"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="예: 감리 지적 3건, 타설 일정 확정" /></Field>
       </div>
     </Modal>
@@ -310,6 +371,7 @@ export function DocsLibrary({ data }: { data: TalkSnapshot }) {
   const cats = useCategories(data);
   const [site, setSite] = useState('');
   const [cat, setCat] = useState('전체');
+  const [safetySub, setSafetySub] = useState('전체');
   const [period, setPeriod] = useState<Period>('90');
   const [q, setQ] = useState('');
   const [view, setView] = useState<SiteDoc | null>(null);
@@ -321,7 +383,7 @@ export function DocsLibrary({ data }: { data: TalkSnapshot }) {
   const names = new Map(allSites.map((s) => [s.id, s.name]));
   const from = period === '0' ? '' : shiftDay(todayIso(), -Number(period));
   const list = data.docs.filter((d) => (!site || d.siteId === site) && (cat === '전체' || d.category === cat) && (!from || d.docDate >= from)
-    && (!match || match(d)));
+    && (cat !== SAFETY || safetySub === '전체' || (d.subcategory ?? '기타 안전') === safetySub) && (!match || match(d)));
   // 공사일보는 달력으로 (달을 넘겨 보므로 기간 필터는 쓰지 않는다)
   const calendar = cat === DAILY_LOG && !match && mode === 'cal';
   const calDocs = data.docs.filter((d) => d.category === DAILY_LOG && (!site || d.siteId === site));
@@ -351,6 +413,7 @@ export function DocsLibrary({ data }: { data: TalkSnapshot }) {
         ))}
         {cat === DAILY_LOG && !match && <span className="ml-auto"><ViewToggle value={mode} onChange={setMode} /></span>}
       </div>
+      {cat === SAFETY && <SafetySubChips docs={data.docs.filter((d) => d.category === SAFETY && (!site || d.siteId === site))} value={safetySub} onChange={setSafetySub} />}
       {missing.length > 0 && (
         <div className="mb-4 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3">
           <p className="mb-1.5 flex items-center gap-1.5 text-[13.5px] font-bold"><AlertTriangle size={15} className="text-warn" />회의록 미등록 {missing.length}곳</p>
@@ -369,7 +432,7 @@ export function DocsLibrary({ data }: { data: TalkSnapshot }) {
                   <button onClick={() => setView(d)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-sunken/60">
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sunken text-ink-2">{d.fileType === 'image' ? <ImageIcon size={17} /> : <FileText size={17} />}</span>
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5"><Badge tone={d.category === MINUTES ? 'brand' : 'neutral'}>{d.category}</Badge><span className="truncate text-[14px] font-bold">{d.title}</span></span>
+                      <span className="flex items-center gap-1.5"><Badge tone={d.category === MINUTES ? 'brand' : d.category === SAFETY ? 'warn' : 'neutral'}>{docLabel(d.category, d.subcategory)}</Badge><span className="truncate text-[14px] font-bold">{d.title}</span></span>
                       <span className="mt-0.5 block truncate text-[12.5px] text-ink-3">{names.get(d.siteId) ?? '현장'} · {dayLabel(d.docDate)} · {who?.name ?? ''}{d.note ? ` · ${d.note}` : ''}</span>
                     </span>
                     <span className="hidden shrink-0 text-[12px] text-ink-3 sm:block">{d.fileName}</span>
@@ -414,14 +477,15 @@ export function DocViewer({ d, onClose }: { d: SiteDoc; onClose(): void }) {
     <div className="fixed inset-0 z-[70] flex flex-col bg-[#111]" style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}>
       <header className="flex items-center gap-2 px-3 py-2 text-white">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] font-bold">{d.category} · {d.title}</p>
+          <p className="truncate text-[15px] font-bold">{docLabel(d.category, d.subcategory)} · {d.title}</p>
           <p className="truncate text-[12px] text-white/70">{site?.name} · {dayLabel(d.docDate)}{total ? ` · ${total}쪽` : ''}</p>
         </div>
-        <button onClick={() => setMoving(true)} className="flex h-9 items-center gap-1.5 rounded-lg bg-white/15 px-3 text-[13px] font-semibold hover:bg-white/25"><FolderOpen size={15} />분류 옮기기</button>
+        <button onClick={() => setMoving(true)} className="flex h-9 items-center gap-1.5 rounded-lg bg-white/15 px-3 text-[13px] font-semibold hover:bg-white/25"><FolderOpen size={15} />제목·분류 고치기</button>
         <a href={d.url} target="_blank" rel="noopener noreferrer" className="flex h-9 items-center gap-1.5 rounded-lg bg-white/15 px-3 text-[13px] font-semibold hover:bg-white/25"><Download size={15} />원본</a>
-        {(d.uploadedBy === me.id || me.isAdmin || me.isCeo) && (
+        {/* 올린 사람은 올린 날 안에만, 그 뒤로는 관리자만 지운다 (지운 기록이 남는다) */}
+        {(me.isAdmin || (d.uploadedBy === me.id && kstDay(d.createdAt) === todayIso())) && (
           <IconButton label="지우기" className="!text-white hover:!bg-white/15" onClick={() => {
-            if (!confirm('이 자료를 지울까요?')) return;
+            if (!confirm(me.isAdmin ? '이 자료를 지울까요? (지운 기록이 남습니다)' : '이 자료를 지울까요? 올린 날 안에만 지울 수 있습니다.')) return;
             void api.talk.docs.remove(d.id).then(() => { onClose(); return refreshTalk(); }).catch((e) => toast(e.message, 'error'));
           }}><Trash2 size={17} /></IconButton>
         )}

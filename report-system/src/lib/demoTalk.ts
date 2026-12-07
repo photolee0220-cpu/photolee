@@ -3,7 +3,7 @@ import { blobToDataUrl, shrinkImage } from './image';
 import { pdfText } from './pdfPages';
 import { ruleText, safetyHits, stripMarks as strip } from './safetyRules';
 import {
-  DEFAULT_TALK_SETTINGS, INQUIRY_STAGES, guessDocCategory, canSeeArchive, MINUTES, isBuiltinRoom, type ChatAttachment, type ChatMessage, type ChatRoom, type Inquiry, type Notice,
+  DEFAULT_TALK_SETTINGS, INQUIRY_STAGES, guessDocCategory, guessSafetySub, SAFETY, canSeeArchive, MINUTES, isBuiltinRoom, type ChatAttachment, type ChatMessage, type ChatRoom, type Inquiry, type Notice,
   type ArchiveItem, type RoomSummary, type SafetyTip, type SiteDoc, type TalkApi, type TalkSettings,
 } from './talkTypes';
 import type { CalendarEvent, DailyReport, Department, Member, SearchDoc, Site, StageDef } from './types';
@@ -236,7 +236,7 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
   const docName = (d: SiteDoc) => `${d.title === d.category ? `${d.category}_${d.docDate}` : d.title}${/\.[a-z0-9]+$/i.exec(d.fileName)?.[0] ?? ''}`;
   function docsAsItems(): ArchiveItem[] {
     return st.docs.map((d) => ({ id: d.id, kind: d.fileType === 'image' ? 'photo' : 'file', name: docName(d), url: d.url, size: d.size, at: `${d.docDate}T09:00:00`, authorId: d.uploadedBy,
-      source: 'doc', siteId: d.siteId, roomId: null, roomName: null, messageId: d.messageId, category: d.category, text: d.text || sampleTextOf(d.url) }));
+      source: 'doc', siteId: d.siteId, roomId: null, roomName: null, messageId: d.messageId, category: d.category, subcategory: d.subcategory ?? null, text: d.text || sampleTextOf(d.url) }));
   }
   function archiveItems(): ArchiveItem[] {
     const rooms = new Map(st.rooms.map((r) => [r.id, r]));
@@ -246,8 +246,12 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
       // 1:1 대화는 두 사람만의 것이라 넣지 않는다
       if (!r || r.kind === 'dm' || x.deleted || x.hidden) continue;
       for (const a of x.attachments) {
-        out.push({ id: `${x.id}:${a.id}`, kind: a.kind === 'image' ? 'photo' : 'file', name: a.name, url: a.url, size: a.size, at: x.createdAt, authorId: x.authorId,
-          source: 'chat', siteId: r.siteId, roomId: r.id, roomName: r.name, messageId: x.id, category: x.docCategory, text: a.kind === 'file' ? sampleTextOf(a.url) : undefined });
+        // 자료실에 들어간 파일은 파일마다의 분류·세부 목록·고친 제목으로
+        const doc = st.docs.find((d) => d.messageId === x.id && d.fileName === a.name);
+        const ext = /\.[a-z0-9]+$/i.exec(a.name)?.[0] ?? '';
+        const name = doc && doc.title !== a.name.replace(/\.[^.]+$/, '') ? `${doc.title}${ext}` : a.name;
+        out.push({ id: `${x.id}:${a.id}`, kind: a.kind === 'image' ? 'photo' : 'file', name, url: a.url, size: a.size, at: x.createdAt, authorId: x.authorId,
+          source: 'chat', siteId: r.siteId, roomId: r.id, roomName: r.name, messageId: x.id, category: doc?.category ?? x.docCategory, subcategory: doc?.subcategory ?? null, text: a.kind === 'file' ? sampleTextOf(a.url) : undefined });
       }
     }
     // 채팅으로 올린 현장 서류는 위에서 이미 넣었다
@@ -299,7 +303,7 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
           const a = attachments[i];
           const isPdf = /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name);
           st.docs.push({
-            id: newId('doc'), siteId: r.siteId!, category: catOf(i), docDate: ctx.today(), title: f.name.replace(/\.[^.]+$/, ''), note: body.slice(0, 80),
+            id: newId('doc'), siteId: r.siteId!, category: catOf(i), subcategory: catOf(i) === SAFETY ? guessSafetySub(f.name) : null, docDate: ctx.today(), title: f.name.replace(/\.[^.]+$/, ''), note: body.slice(0, 80),
             fileName: f.name, fileType: a.kind === 'image' ? 'image' : isPdf ? 'pdf' : 'file', url: a.url, size: a.size,
             text: isPdf ? await pdfText(a.url).catch(() => '') : '', uploadedBy: m.id, createdAt: msg.createdAt, messageId: msg.id,
           });
@@ -535,14 +539,18 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
       async forMessage(messageId) {
         return delay(structuredClone(st.docs.filter((d) => d.messageId === messageId)));
       },
-      async setCategory(docId, category) {
+      async update(docId, { category, sub = null, title }) {
         const m = ctx.me();
         const d = st.docs.find((x) => x.id === docId);
         if (!d) throw new ApiError('자료를 찾을 수 없습니다.');
         const c = category.trim();
-        if (!c || c.length > 30) throw new ApiError('분류 이름이 맞지 않습니다.');
-        if (!(m.isAdmin || m.isCeo || d.uploadedBy === m.id || canSeeDocs(m, d.siteId))) throw new ApiError('이 자료의 분류를 바꿀 권한이 없습니다.');
+        const s = (sub ?? '').trim();
+        const t = (title ?? '').trim();
+        if (!c || c.length > 30 || s.length > 30 || t.length > 120) throw new ApiError('분류나 제목이 너무 깁니다.');
+        if (!(m.isAdmin || m.isCeo || d.uploadedBy === m.id || canSeeDocs(m, d.siteId))) throw new ApiError('이 자료를 고칠 권한이 없습니다.');
         d.category = c;
+        d.subcategory = c === SAFETY ? s || '기타 안전' : null;
+        if (t) d.title = t;
         if (d.messageId) {
           const msg = st.messages.find((x) => x.id === d.messageId);
           if (msg) msg.docCategory = [...new Set(st.docs.filter((x) => x.messageId === d.messageId).map((x) => x.category))].join(', ');
@@ -561,7 +569,7 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
           docs: structuredClone(st.docs.filter((d) => d.siteId === siteId && inDay(d.docDate))),
         });
       },
-      async upload({ siteId, category, docDate, title, note, file }) {
+      async upload({ siteId, category, sub = null, docDate, title, note, file }) {
         const m = ctx.me();
         if (!canSeeDocs(m, siteId)) throw new ApiError('이 현장방 인원만 자료를 올릴 수 있습니다.');
         const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
@@ -578,6 +586,7 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
           id: newId('doc'), siteId, category, docDate, title: title.trim() || category, note: note.trim(), fileName: file.name,
           fileType: isPdf ? 'pdf' : isImage ? 'image' : 'file', url, size, text: isPdf ? await pdfText(url).catch(() => '') : '',
           uploadedBy: m.id, createdAt: new Date().toISOString(), messageId: null,
+          subcategory: category === SAFETY ? sub || guessSafetySub(`${title} ${file.name}`) : null,
         };
         st.docs.push(x);
         const room = st.rooms.find((r) => r.kind === 'site' && r.siteId === siteId);
@@ -589,7 +598,9 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
         const m = ctx.me();
         const x = st.docs.find((y) => y.id === id);
         if (!x) return;
-        if (x.uploadedBy !== m.id && !isTop(m)) throw new ApiError('올린 사람과 관리자만 지울 수 있습니다.');
+        // 올린 사람은 올린 날 안에만, 그 뒤로는 관리자만 (서버 delete_site_doc와 같은 규칙)
+        const kst = (iso: string) => new Date(new Date(iso).getTime() + 9 * 3600e3).toISOString().slice(0, 10);
+        if (!(m.isAdmin || (x.uploadedBy === m.id && kst(x.createdAt) === kst(new Date().toISOString())))) throw new ApiError('올린 날이 지난 자료는 관리자만 지울 수 있습니다.');
         st.docs = st.docs.filter((y) => y.id !== id);
         save();
       },

@@ -1,5 +1,6 @@
 import { api } from './client';
 import { triggerDownload } from './fileTypes';
+import { docLabel } from './talkTypes';
 import type { Snapshot } from './types';
 
 /**
@@ -54,7 +55,7 @@ export async function collectSiteExport(siteId: string, from: string | null, to:
     const c = await api.talk.docs.exportSite(siteId, from, to);
     // 자료실에 들어간 파일은 자료 정보(종류·제목)로 한 번만 넣는다
     const inDocs = new Set(c.docs.filter((x) => x.messageId).map((x) => `${x.messageId}|${x.fileName}`));
-    rows.push(...c.docs.filter((x) => x.url).map((x): ExportRow => ({ kind: 'chat', date: x.docDate, author: name(x.uploadedBy), dept: '', original: x.fileName, url: x.url, uploadedAt: x.createdAt, content: [x.title !== x.fileName ? x.title : '', x.note].filter(Boolean).join(' · '), category: x.category, sizeBytes: x.size })));
+    rows.push(...c.docs.filter((x) => x.url).map((x): ExportRow => ({ kind: 'chat', date: x.docDate, author: name(x.uploadedBy), dept: '', original: x.fileName, url: x.url, uploadedAt: x.createdAt, content: [x.title !== x.fileName.replace(/\.[^.]*$/, '') ? x.title : '', x.note].filter(Boolean).join(' · '), category: docLabel(x.category, x.subcategory), sizeBytes: x.size })));
     for (const m of c.messages) {
       for (const a of m.attachments) {
         if (!a.url || inDocs.has(`${m.id}|${a.name}`)) continue;
@@ -77,7 +78,7 @@ function pathsFor(rows: ExportRow[]): string[] {
     if (r.kind === 'daily') base = `${r.date}_${r.author || '작성자'}`;
     else if (r.kind === 'weekly') base = `${r.date}주_${r.dept || '부서'}`;
     else if (r.kind === 'files') base = `${r.date}주_${r.dept || '부서'}_${r.original.replace(/\.[^.]*$/, '')}`;
-    else base = `${r.date}_${r.category ? `${r.category}_` : ''}${r.original.replace(/\.[^.]*$/, '')}`;
+    else base = `${r.date}_${r.category ? `${r.category.replace(' › ', '-')}_` : ''}${r.original.replace(/\.[^.]*$/, '')}`;
     base = safe(base);
     let name: string;
     if (r.kind === 'daily' || r.kind === 'weekly') {

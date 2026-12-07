@@ -4,7 +4,7 @@ import { shrinkImage } from './image';
 import { fileText } from './fileText';
 import { ruleText, safetyHits, stripMarks } from './safetyRules';
 import {
-  DEFAULT_TALK_SETTINGS, guessDocCategory, type ChatAttachment, type ChatMessage, type ChatRoom, type Inquiry, type Notice, type RoomSummary, type SafetyTip,
+  DEFAULT_TALK_SETTINGS, guessDocCategory, guessSafetySub, SAFETY, type ChatAttachment, type ChatMessage, type ChatRoom, type Inquiry, type Notice, type RoomSummary, type SafetyTip,
   type ArchiveItem, type SiteDoc, type TalkApi, type TalkSettings,
 } from './talkTypes';
 import type { Member, SearchDoc, Site } from './types';
@@ -44,7 +44,7 @@ const toInquiry = (r: Row): Inquiry => ({
 });
 
 const toDoc = (r: Row, urls: Map<string, string>): SiteDoc => ({
-  id: r.id, siteId: r.site_id, category: r.category, docDate: r.doc_date, title: r.title, note: r.note, fileName: r.file_name, fileType: r.file_type,
+  id: r.id, siteId: r.site_id, category: r.category, subcategory: r.subcategory ?? null, docDate: r.doc_date, title: r.title, note: r.note, fileName: r.file_name, fileType: r.file_type,
   url: urls.get(r.storage_path) ?? '', size: Number(r.size ?? 0), text: r.text ?? '', uploadedBy: r.uploaded_by ?? '', createdAt: r.created_at, messageId: r.message_id ?? null,
 });
 
@@ -201,6 +201,8 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
         if (room.site_id) {
           docs.push({ name: f.name, title: f.name.replace(/\.[^.]+$/, ''), fileType: up.kind === 'image' ? 'image' : isPdf(f) ? 'pdf' : 'file', path: up.path, size: up.size,
             text: isPdf(f) ? body : '', category: docCategory || guessDocCategory(f.name, up.kind === 'image') });
+          const last = docs[docs.length - 1];
+          if (last.category === SAFETY) last.sub = guessSafetySub(f.name);
         }
       }
       const cats = [...new Set(docs.map((d) => d.category as string))];
@@ -273,8 +275,8 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
         const rows = check(await sb.from('site_docs').select('*').eq('message_id', messageId).order('created_at')) as Row[];
         return rows.map((r) => toDoc(r, new Map()));
       },
-      async setCategory(docId, category) {
-        const r = check(await sb.rpc('set_doc_category', { p_doc: docId, p_category: category })) as Row;
+      async update(docId, { category, sub = null, title }) {
+        const r = check(await sb.rpc('update_site_doc', { p_doc: docId, p_category: category, p_sub: sub, p_title: title ?? null })) as Row;
         // 사진을 문서 종류(공사일보 등)로 옮기면 그때 AI가 글자를 읽어 둔다
         if (r.file_type !== 'file' && category !== '현장사진' && !String(r.text ?? '').trim()) ocr(r.id);
         return toDoc(r, await sign([r.storage_path]));
@@ -288,7 +290,7 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
         const urls = await sign([...msgs.flatMap((m) => ((m.attachments ?? []) as Row[]).map((a) => a.path as string)), ...docs.map((d) => d.storage_path as string)]);
         return { messages: msgs.map((m) => toMessage(m, urls)), docs: docs.map((d) => toDoc(d, urls)) };
       },
-      async upload({ siteId, category, docDate, title, note, file }) {
+      async upload({ siteId, category, sub = null, docDate, title, note, file }) {
         const up = await put(`site/${siteId}`, file);
         const pdf = isPdf(file);
         const text = await fileText(file);
@@ -296,8 +298,10 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
           p_site: siteId, p_category: category, p_date: docDate, p_title: title, p_note: note, p_file_name: file.name,
           p_file_type: up.kind === 'image' ? 'image' : pdf ? 'pdf' : 'file', p_path: up.path, p_size: up.size, p_text: text,
         })) as Row;
-        if (!text.trim() && (pdf || up.kind === 'image')) ocr(r.id);
-        return toDoc(r, await sign([up.path]));
+        if (!text.trim() && (pdf || (up.kind === 'image' && category !== '현장사진'))) ocr(r.id);
+        // 안전 자료는 세부 목록까지 (직접 입력한 것 포함)
+        const saved = category === SAFETY ? check(await sb.rpc('update_site_doc', { p_doc: r.id, p_category: category, p_sub: sub || guessSafetySub(`${title} ${file.name}`), p_title: null })) as Row : r;
+        return toDoc(saved, await sign([up.path]));
       },
       async remove(id) {
         const path = check(await sb.rpc('delete_site_doc', { p_id: id })) as string | null;
@@ -403,7 +407,7 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
         }
         return rows.map((r): ArchiveItem => ({
           id: String(r.id), kind: r.kind, name: r.name, url: urls.get(`${r.bucket}/${r.path}`) ?? '', size: Number(r.size ?? 0), at: r.at, authorId: r.authorId ?? '',
-          source: r.source, siteId: r.siteId ?? null, roomId: r.roomId ?? null, roomName: r.roomName ?? null, messageId: r.messageId ?? null, category: r.category ?? null,
+          source: r.source, siteId: r.siteId ?? null, roomId: r.roomId ?? null, roomName: r.roomName ?? null, messageId: r.messageId ?? null, category: r.category ?? null, subcategory: r.subcategory ?? null,
           text: r.text || undefined, path: r.path,
         })).filter((x) => x.url);
       },

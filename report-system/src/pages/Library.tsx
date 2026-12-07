@@ -11,7 +11,8 @@ import { renderPdfPages } from '../lib/pdfPages';
 import { ARCHIVE_SOURCES, canSeeArchive, type ArchiveItem, type LibraryAnswer, type TalkSnapshot } from '../lib/talkTypes';
 import { dayLabel, todayIso, toIsoDate } from '../lib/week';
 import { useStore } from '../state/store';
-import { UploadModal, useCategories } from './talk/Docs';
+import { MoveDocsModal, SafetySubChips, UploadModal, useCategories } from './talk/Docs';
+import { SAFETY, docLabel } from '../lib/talkTypes';
 import { libraryAiOn, useTalk } from './talk/useTalk';
 
 type Mode = 'date' | 'kind' | 'place';
@@ -32,7 +33,7 @@ function docsToItems(data: TalkSnapshot): ArchiveItem[] {
   return data.docs.map((d) => ({
     id: d.id, kind: d.fileType === 'image' ? 'photo' : 'file', url: d.url, size: d.size, at: `${d.docDate}T09:00:00`, authorId: d.uploadedBy, source: 'doc',
     name: `${d.title === d.category ? `${d.category}_${d.docDate}` : d.title}${/\.[a-z0-9]+$/i.exec(d.fileName)?.[0] ?? ''}`,
-    siteId: d.siteId, roomId: null, roomName: null, messageId: d.messageId, category: d.category, text: d.text,
+    siteId: d.siteId, roomId: null, roomName: null, messageId: d.messageId, category: d.category, subcategory: d.subcategory ?? null, text: d.text,
   }));
 }
 
@@ -195,7 +196,7 @@ function ItemList({ list, ctx }: { list: ArchiveItem[]; ctx: Ctx }) {
               <FileIcon x={x} />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
-                  {x.category && <Badge tone="brand">{x.category}</Badge>}
+                  {x.category && <Badge tone={x.category === SAFETY ? 'warn' : 'brand'}>{docLabel(x.category, x.subcategory)}</Badge>}
                   <span className="truncate text-[14px] font-semibold">{x.name}</span>
                 </span>
                 <span className="mt-0.5 block truncate text-[12.5px] text-ink-3">{ctx.placeOf(x)} · {dayLabel(dayOf(x))} · {ctx.members.get(x.authorId)?.name ?? ''} · {sourceLabel(x)}{x.size ? ` · ${formatBytes(x.size)}` : ''}</span>
@@ -286,14 +287,17 @@ function ByDate({ items, ctx }: { items: ArchiveItem[]; ctx: Ctx }) {
 
 function ByKind({ items, ctx }: { items: ArchiveItem[]; ctx: Ctx }) {
   const [cat, setCat] = useState('전체');
+  const [sub, setSub] = useState('전체');
   const [fmt, setFmt] = useState<Format>('all');
   const cats = ['전체', ...[...new Set(items.map((x) => x.category).filter(Boolean) as string[])], ...(items.some((x) => !x.category) ? ['분류 없음'] : [])];
-  const list = items.filter((x) => (cat === '전체' || (cat === '분류 없음' ? !x.category : x.category === cat)) && (fmt === 'all' || formatOf(x) === fmt));
+  const list = items.filter((x) => (cat === '전체' || (cat === '분류 없음' ? !x.category : x.category === cat)) && (fmt === 'all' || formatOf(x) === fmt)
+    && (cat !== SAFETY || sub === '전체' || (x.subcategory ?? '기타 안전') === sub));
   const chip = (on: boolean) => cx('rounded-full px-3 py-1 text-[13px] font-semibold', on ? 'bg-ink text-bg' : 'bg-sunken text-ink-2 hover:text-ink');
   return (
     <>
       <p className="mb-1.5 text-[12.5px] font-bold text-ink-3">서류 종류</p>
-      <div className="mb-3 flex flex-wrap gap-1">{cats.map((c) => <button key={c} onClick={() => setCat(c)} className={chip(cat === c)}>{c} <span className="opacity-70">{c === '전체' ? items.length : items.filter((x) => (c === '분류 없음' ? !x.category : x.category === c)).length}</span></button>)}</div>
+      <div className="mb-3 flex flex-wrap gap-1">{cats.map((c) => <button key={c} onClick={() => { setCat(c); setSub('전체'); }} className={chip(cat === c)}>{c} <span className="opacity-70">{c === '전체' ? items.length : items.filter((x) => (c === '분류 없음' ? !x.category : x.category === c)).length}</span></button>)}</div>
+      {cat === SAFETY && <SafetySubChips docs={items.filter((x) => x.category === SAFETY)} value={sub} onChange={setSub} />}
       <p className="mb-1.5 text-[12.5px] font-bold text-ink-3">파일 형식</p>
       <div className="mb-4 flex flex-wrap gap-1">{FORMATS.map((f) => <button key={f.id} onClick={() => setFmt(f.id)} className={chip(fmt === f.id)}>{f.label}</button>)}</div>
       <Card className="overflow-hidden">
@@ -347,6 +351,9 @@ function FileViewer({ item, place, who, canAi, onClose }: { item: ArchiveItem; p
   const [total, setTotal] = useState<number | null>(null);
   const [err, setErr] = useState(false);
   const [sum, setSum] = useState<{ busy: boolean; text?: string } | null>(null);
+  const [editing, setEditing] = useState(false);
+  const { data: talkData } = useTalk();
+  const editDoc = item.source === 'doc' ? talkData?.docs.find((d) => d.id === item.id) : undefined;
   useEffect(() => {
     if (!pdf) return;
     let alive = true;
@@ -367,10 +374,13 @@ function FileViewer({ item, place, who, canAi, onClose }: { item: ArchiveItem; p
     <div className="fixed inset-0 z-[70] flex flex-col bg-[#111]" style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}>
       <header className="flex items-center gap-2 px-3 py-2 text-white">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] font-bold">{item.category ? `${item.category} · ` : ''}{item.name}</p>
+          <p className="truncate text-[15px] font-bold">{item.category ? `${docLabel(item.category, item.subcategory)} · ` : ''}{item.name}</p>
           <p className="truncate text-[12px] text-white/70">{place} · {dayLabel(dayOf(item))} · {who}{total ? ` · ${total}쪽` : ''}</p>
         </div>
         {canAi && <button onClick={() => void summarize()} disabled={sum?.busy} className="flex h-9 items-center gap-1.5 rounded-lg bg-brand px-3 text-[13px] font-semibold text-on-brand hover:opacity-90"><Sparkles size={15} />AI 요약</button>}
+        {(item.source === 'doc' || (item.source === 'chat' && item.siteId && item.messageId)) && (
+          <button onClick={() => setEditing(true)} className="flex h-9 items-center gap-1.5 rounded-lg bg-white/15 px-3 text-[13px] font-semibold hover:bg-white/25"><FolderOpen size={15} />제목·분류 고치기</button>
+        )}
         <a href={item.url} target="_blank" rel="noopener noreferrer" className="flex h-9 items-center gap-1.5 rounded-lg bg-white/15 px-3 text-[13px] font-semibold hover:bg-white/25"><Download size={15} />원본</a>
         <button onClick={onClose} className="flex h-9 items-center rounded-lg bg-white/15 px-3 text-[13px] font-semibold hover:bg-white/25">닫기</button>
       </header>
@@ -397,6 +407,7 @@ function FileViewer({ item, place, who, canAi, onClose }: { item: ArchiveItem; p
           )}
         </div>
       </div>
+      {editing && (editDoc ? <MoveDocsModal doc={editDoc} onClose={() => setEditing(false)} /> : item.messageId ? <MoveDocsModal messageId={item.messageId} onClose={() => setEditing(false)} /> : null)}
     </div>,
     document.body,
   );

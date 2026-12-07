@@ -165,6 +165,8 @@ export interface ArchiveItem {
   messageId: string | null;
   /** 현장 서류 종류 (회의록·공사일보 …) */
   category: string | null;
+  /** 안전 자료의 세부 목록 (위험성평가 등) */
+  subcategory?: string | null;
   /** AI·검색용 본문 글자 (PDF·엑셀에서 읽어 둔 것). 없으면 이름으로만 찾는다 */
   text?: string;
   /** 저장소 경로 (서버 AI가 근거로 돌려주는 값) */
@@ -196,15 +198,34 @@ export interface SiteDoc {
   uploadedBy: string;
   createdAt: string;
   /** 채팅에 붙여 올렸으면 그 메시지 */
+  /** 안전 자료의 세부 목록 (위험성평가 등) */
+  subcategory?: string | null;
   messageId: string | null;
 }
 
-export const DEFAULT_DOC_CATEGORIES = ['현장사진', '회의록', '공사일보', '주간공정표', '월간공정표', '도면', '기타'];
+export const DEFAULT_DOC_CATEGORIES = ['현장사진', '회의록', '공사일보', '주간공정표', '월간공정표', '도면', '안전', '기타'];
 /** 자동 분류가 쓰는 종류 (관리자 설정에 없어도 자료실 칸에 나온다) */
-export const AUTO_DOC_CATEGORIES = ['현장사진', '회의록', '공사일보', '주간공정표', '월간공정표', '도면', '기타'];
+export const AUTO_DOC_CATEGORIES = ['현장사진', '회의록', '공사일보', '주간공정표', '월간공정표', '도면', '안전', '기타'];
+/** 안전 자료: 한 분류 안에 세부 목록 (직접 입력한 세부 목록도 쓸 수 있다) */
+export const SAFETY = '안전';
+export const SAFETY_SUBS = ['위험성평가', 'TBM·안전점검', '안전교육', '작업허가', 'MSDS·보호구', '안전관리비', '사고·아차사고', '기타 안전'];
+/** 안전 세부 목록 자동 추정 (서버 guess_doc_sub와 같은 규칙) */
+export function guessSafetySub(name: string): string {
+  if (/위험성 ?평가/i.test(name)) return '위험성평가';
+  if (/(tbm|툴박스|점검)/i.test(name)) return 'TBM·안전점검';
+  if (/교육/.test(name)) return '안전교육';
+  if (/(작업허가|허가서)/.test(name)) return '작업허가';
+  if (/(msds|물질안전|보호구)/i.test(name)) return 'MSDS·보호구';
+  if (/(안전관리비|산안비)/.test(name)) return '안전관리비';
+  if (/(사고|아차)/.test(name)) return '사고·아차사고';
+  return '기타 안전';
+}
+/** 화면 표시용: '안전 › 위험성평가' */
+export const docLabel = (category: string | null | undefined, sub?: string | null) => (category === SAFETY && sub ? `${category} › ${sub}` : category ?? '');
 /** 현장방에 올린 파일의 자동 분류 (서버 guess_doc_category와 같은 규칙) */
 export function guessDocCategory(name: string, image: boolean): string {
   if (image) return '현장사진';
+  if (/(안전|위험성 ?평가|tbm|툴박스|작업허가|msds|물질안전|보호구|아차|산안비)/i.test(name)) return SAFETY;
   if (/(회의록|회의|minutes)/i.test(name)) return '회의록';
   if (/(일보|작업일지|daily)/i.test(name)) return '공사일보';
   if (/월간/.test(name) && /공정/.test(name)) return '월간공정표';
@@ -323,7 +344,7 @@ export interface TalkApi {
     toSite(id: string): Promise<Site>;
   };
   docs: {
-    upload(input: { siteId: string; category: string; docDate: string; title: string; note: string; file: File }): Promise<SiteDoc>;
+    upload(input: { siteId: string; category: string; sub?: string | null; docDate: string; title: string; note: string; file: File }): Promise<SiteDoc>;
     remove(id: string): Promise<void>;
     /** 현장방에 회의록 요청 안내를 남기고 방 인원에게 알린다 */
     requestMinutes(siteId: string): Promise<void>;
@@ -331,8 +352,8 @@ export interface TalkApi {
     corpus(from: string): Promise<SearchDoc[]>;
     /** 메시지에 붙은 파일의 자료 (분류 옮기기용) */
     forMessage(messageId: string): Promise<SiteDoc[]>;
-    /** 분류 옮기기 (올린 사람·그 현장방 인원·관리자·대표) */
-    setCategory(docId: string, category: string): Promise<SiteDoc>;
+    /** 분류 옮기기·제목 고치기 (올린 사람·그 현장방 인원·관리자·대표). 안전이면 세부 목록도 */
+    update(docId: string, x: { category: string; sub?: string | null; title?: string }): Promise<SiteDoc>;
     /** 현장 자료 내려받기 (관리자만): 현장 채팅방 파일 메시지와 현장 자료 (기간 YYYY-MM-DD, 포함) */
     exportSite(siteId: string, from: string | null, to: string | null): Promise<{ messages: ChatMessage[]; docs: SiteDoc[] }>;
     /** 제목·메모·파일 이름·본문(PDF 글자)에 검색어가 들어간 자료 id (볼 수 있는 것만) */
