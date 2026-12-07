@@ -1,0 +1,69 @@
+# 업무 분석용 보고 내보내기 (암호화): 최근 한 달의 주간·일일보고를 읽어
+# report-system/supabase/export-cert.pem(공개 인증서)으로 잠근 파일만 남긴다.
+#  · 잠긴 파일은 그 인증서의 짝인 비공개 키를 가진 쪽에서만 열린다 (키는 저장소에 없다)
+#  · 결과는 저장소·gh-pages에 올리지 않고, 하루 뒤 지워지는 작업 첨부물로만 둔다
+#  · 회사 데이터의 원문은 로그에 찍지 않는다 (개수만)
+name: export-analysis
+on:
+  push:
+    branches: [claude/pouch-design-handdrawn-CSzwC]
+    paths: [report-system/supabase/export-request.txt]
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SITE: https://photolee0220-cpu.github.io/photolee
+    steps:
+      - uses: actions/checkout@v4
+      - name: Export (encrypted)
+        run: |
+          set -e
+          cfg=$(curl -sS "$SITE/config.js?$(date +%s)")
+          REF=$(echo "$cfg" | grep -o "https://[a-z0-9]*\.supabase\.co" | sed -E 's#https://([a-z0-9]+)\.supabase\.co#\1#')
+          read -r -d '' Q <<'SQL' || true
+          select json_build_object(
+            'exported_at', now(),
+            'from_date', (public.today_kst() - 31),
+            'departments', (select coalesce(json_agg(json_build_object('id', d.id, 'name', d.name, 'writes_sites', d.writes_sites, 'internal_report', d.internal_report, 'active', d.active) order by d.sort), '[]') from public.departments d),
+            'members', (select coalesce(json_agg(json_build_object('id', m.id, 'name', m.name, 'title', m.title, 'department_id', m.department_id, 'affiliation', m.affiliation,
+                          'is_ceo', m.is_ceo, 'is_executive', m.is_executive, 'is_admin', m.is_admin, 'active', m.active, 'daily_enabled', m.daily_enabled, 'weekly_enabled', m.weekly_enabled)), '[]') from public.members m),
+            'sites', (select coalesce(json_agg(json_build_object('id', s.id, 'name', s.name, 'stage', s.stage, 'progress', s.progress, 'tags', s.tags, 'archived', s.archived)), '[]') from public.sites s),
+            'entries', (select coalesce(json_agg(json_build_object('week_id', e.week_id, 'kind', e.kind, 'site_id', e.site_id, 'department_id', e.department_id, 'author_id', e.author_id,
+                          'content', e.content, 'updated_at', e.updated_at, 'writers', e.writers, 'internal', e.internal) order by e.week_id), '[]')
+                        from public.entries e where e.week_id >= public.today_kst() - 35 and e.content <> ''),
+            'daily', (select coalesce(json_agg(json_build_object('date', r.date, 'author_id', r.author_id, 'department_id', r.department_id, 'site_id', r.site_id,
+                          'author_kind', r.author_kind, 'internal', r.internal, 'content', r.content, 'updated_at', r.updated_at) order by r.date), '[]')
+                      from public.daily_reports r where r.date >= public.today_kst() - 31 and r.content <> ''),
+            'daily_photos', (select coalesce(json_agg(json_build_object('date', p.date, 'author_id', p.author_id, 'site_id', p.site_id)), '[]') from public.daily_photos p where p.date >= public.today_kst() - 31),
+            'directives', (select coalesce(json_agg(json_build_object('week_id', x.week_id, 'target_kind', x.target_kind, 'site_id', x.site_id, 'member_id', x.member_id, 'slot', x.slot,
+                          'content', x.content, 'status', x.status)), '[]') from public.directives x where x.week_id >= public.today_kst() - 35 and x.content <> ''),
+            'comments', (select coalesce(json_agg(json_build_object('entry_week', e.week_id, 'entry_kind', e.kind, 'department_id', e.department_id, 'author_id', c.author_id,
+                          'content', c.content, 'created_at', c.created_at, 'acknowledged_at', c.acknowledged_at)), '[]')
+                         from public.comments c join public.entries e on e.id = c.entry_id where c.created_at >= now() - interval '35 days'),
+            'daily_comments', (select coalesce(json_agg(json_build_object('date', c.date, 'member_id', c.member_id, 'author_id', c.author_id, 'content', c.content,
+                          'created_at', c.created_at, 'acknowledged_at', c.acknowledged_at)), '[]') from public.daily_comments c where c.date >= public.today_kst() - 31),
+            'day_status', (select coalesce(json_agg(json_build_object('member_id', s.member_id, 'kind', s.kind, 'start_date', s.start_date, 'end_date', s.end_date)), '[]')
+                           from public.day_status s where s.end_date >= public.today_kst() - 31)
+          ) as data;
+          SQL
+          jq -n --arg q "$Q" '{query:$q}' > "$RUNNER_TEMP/q.json"
+          curl -sS -X POST "https://api.supabase.com/v1/projects/$REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" \
+            --data-binary @"$RUNNER_TEMP/q.json" > "$RUNNER_TEMP/raw.json"
+          if ! jq -e '.[0].data.departments' "$RUNNER_TEMP/raw.json" >/dev/null; then
+            echo "query failed: $(head -c 300 "$RUNNER_TEMP/raw.json")"; exit 1
+          fi
+          jq '.[0].data' "$RUNNER_TEMP/raw.json" > "$RUNNER_TEMP/data.json"
+          # 개수만 로그에 남긴다
+          jq -c '{entries: (.entries|length), daily: (.daily|length), directives: (.directives|length), comments: (.comments|length), daily_comments: (.daily_comments|length)}' "$RUNNER_TEMP/data.json"
+          mkdir -p out
+          openssl cms -encrypt -binary -aes256 -outform DER -in "$RUNNER_TEMP/data.json" -out out/data.json.cms report-system/supabase/export-cert.pem
+          shred -u "$RUNNER_TEMP/data.json" "$RUNNER_TEMP/raw.json" || rm -f "$RUNNER_TEMP/data.json" "$RUNNER_TEMP/raw.json"
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: export
+          path: out/data.json.cms
+          retention-days: 1
