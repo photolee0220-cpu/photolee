@@ -49,8 +49,8 @@ export function useStore(): Store {
 export function defaultView(m: Member): View {
   if (m.isCeo || m.isExecutive) return 'dashboard';
   if (m.departmentId) {
-    // 주간보고를 쓰는 본사 직원은 '내 대시보드'부터 (부서원은 대시보드 화면이 일일보고로 돌려보낸다)
-    if (!m.isAdmin && m.weeklyEnabled !== false && (m.affiliation ?? 'hq') !== 'site') return 'home';
+    // 보고를 쓰는 직원(본사·부서원·현장)은 '내 대시보드'부터
+    if (!m.isAdmin && (m.dailyEnabled !== false || m.weeklyEnabled !== false)) return 'home';
     if (m.dailyEnabled !== false) return 'daily';
     // 보고를 안 쓰는 직원(채팅·공지만)은 소통부터
     return m.weeklyEnabled === false ? 'talk' : 'mine';

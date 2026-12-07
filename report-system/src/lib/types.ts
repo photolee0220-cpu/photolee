@@ -102,7 +102,7 @@ export interface Member {
 export type Affiliation = 'hq' | 'site';
 
 /** 직원 '내 대시보드' 카드 */
-export type DashCardId = 'todo' | 'progress' | 'due' | 'issues' | 'calendar' | 'memo';
+export type DashCardId = 'todo' | 'mysite' | 'team' | 'progress' | 'due' | 'issues' | 'calendar' | 'memo';
 export interface DashboardPrefs {
   /** 보여 줄 순서 (없는 카드는 기본 순서대로 뒤에 붙는다) */
   order: DashCardId[];

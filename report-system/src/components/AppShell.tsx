@@ -41,8 +41,8 @@ export function navItems(me: ReturnType<typeof useStore>['me'], hasShared: boole
     items.push({ id: 'peopleDaily', label: '일일 보고', icon: <ClipboardList size={18} /> });
   }
   if (writer) {
-    // 주간보고를 쓰는 직원: 내 대시보드 (공정률·준공·이슈·일정·할 일)
-    if (!dailyOnly && !all) items.push({ id: 'home', label: '대시보드', icon: <LayoutDashboard size={18} /> });
+    // 보고를 쓰는 직원(본사·부서원·현장): 내 대시보드 (할 일·공정률·준공·이슈·일정)
+    if (!all && (writesDaily(me) || writesWeekly(me, departments) || writesTeamWeekly(me, departments))) items.push({ id: 'home', label: '대시보드', icon: <LayoutDashboard size={18} /> });
     if (!dailyOnly) {
       items.push({ id: 'mine', label: '이번 주 작성', icon: <PenLine size={18} /> });
       items.push({ id: 'report', label: '내 보고', icon: <FileText size={18} /> });
