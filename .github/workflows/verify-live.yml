@@ -247,12 +247,24 @@ jobs:
             'last_backup', (select max(created_at) from public.backups),
             'daily_reports', (select count(*) from public.daily_reports),
             'entries', (select count(*) from public.entries),
-            'chat_messages', (select count(*) from public.chat_messages)
+            'chat_messages', (select count(*) from public.chat_messages),
+            'site_docs', (select json_build_object('total', count(*), 'from_chat', count(*) filter (where message_id is not null),
+                          'by_category', (select coalesce(json_object_agg(category, n), '{}'::json) from (select category, count(*) n from public.site_docs group by category) c),
+                          'chat_files_missing', (select count(*) from public.chat_messages m join public.chat_rooms r on r.id = m.room_id and r.kind = 'site' and r.site_id is not null
+                                                  cross join lateral jsonb_array_elements(m.attachments) a
+                                                  where not m.deleted and m.hidden_at is null and coalesce(a->>'path', '') <> ''
+                                                    and not exists (select 1 from public.site_docs x where x.storage_path = a->>'path'))) from public.site_docs),
+            'doc_deletions', (select count(*) from public.site_doc_deletions),
+            'data_exports', (select count(*) from public.data_exports)
           ) as u;
           SQL
           uq=$(curl -sS -X POST "https://api.supabase.com/v1/projects/$REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" -d "$(jq -n --arg q "$UQ" '{query:$q}')")
           ud=$(echo "$uq" | jq -c '.[-1].u // .' | head -c 700)
           echo "$uq" | jq -e '.[-1].u.db_mb' >/dev/null && rec "저장 용량" 1 "$ud" || rec "저장 용량" 0 "$ud"
+          # 현장 자료 내려받기: 관리자가 현장 채팅방 파일 목록을 읽을 수 있는지 (읽기만)
+          sid=$(curl -sS "$URL/rest/v1/sites?select=id&archived=eq.false&limit=1" "${H[@]}" | jq -r '.[0].id // empty')
+          ac=$(curl -sS -X POST "$URL/rest/v1/rpc/admin_site_chat" "${H[@]}" -H "Content-Type: application/json" -d "{\"p_site\":\"$sid\",\"p_from\":null,\"p_to\":null}")
+          echo "$ac" | jq -e 'type == "array"' >/dev/null && rec "현장 자료 내려받기: 현장 채팅 파일 읽기" 1 "파일 붙은 메시지 $(echo "$ac" | jq 'length')건" || rec "현장 자료 내려받기: 현장 채팅 파일 읽기" 0 "$(echo "$ac" | head -c 150)"
           # 내 대시보드 설정 저장 (관리자 본인 설정에 저장했다가 바로 비운다)
           sd=$(curl -sS -o /dev/null -w "%{http_code}" -X POST "$URL/rest/v1/rpc/save_my_dashboard" "${H[@]}" -H "Content-Type: application/json" -d '{"p":{"order":["calendar"],"hidden":["memo"]}}')
           sv=$(curl -sS "$URL/rest/v1/members?select=dashboard&username=eq.admin" "${H[@]}" | jq -c '.[0].dashboard' 2>/dev/null)
