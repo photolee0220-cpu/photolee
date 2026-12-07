@@ -155,10 +155,11 @@ function visibleDirectives(m: Member, list: Directive[]) {
   return list.filter((d) => canViewDirective(m, d));
 }
 
-/** 일일보고 열람: 부서원(부서 안 보고) 보고는 그 부서 안과 관리자만, 나머지는 부서 열람 규칙대로 */
+/** 일일보고 열람: 부서장은 맡은 부서(다른 부서 소속이어도), 부서원(부서 안 보고) 보고는 그 부서 안과 관리자만, 나머지는 부서 열람 규칙대로 */
 function canSeeDailyOf(m: Member, target: Member | undefined): boolean {
   if (!target) return false;
   if (target.id === m.id) return true;
+  if (state.departments.some((d) => d.id === target.departmentId && d.headId === m.id)) return true;
   if (isInternalMember(target, state.departments)) return m.isAdmin || m.departmentId === target.departmentId;
   return canViewDept(m, target.departmentId, state.grants);
 }
