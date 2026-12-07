@@ -243,7 +243,7 @@ jobs:
                        select bucket_id, count(*) n, round(sum(coalesce((metadata->>'size')::bigint, 0)) / 1048576.0, 1) mb
                        from storage.objects group by bucket_id) b),
             'files_mb', (select round(coalesce(sum((metadata->>'size')::bigint), 0) / 1048576.0, 1) from storage.objects),
-            'backups', (select count(*) from public.backups),
+            'backups', (select json_build_object('auto', count(*) filter (where kind = 'auto'), 'manual', count(*) filter (where kind = 'manual'), 'auto_oldest', min(created_at) filter (where kind = 'auto')) from public.backups),
             'last_backup', (select max(created_at) from public.backups),
             'daily_reports', (select count(*) from public.daily_reports),
             'entries', (select count(*) from public.entries),
