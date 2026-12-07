@@ -207,11 +207,11 @@ jobs:
           rec "긴급 공지 현황" 1 "$(echo "$un" | jq -r 'if type == "array" then "긴급 공지 \(length)건 · 최근 다시 알림 \([.[]|select(.urgent_reminded_at != null)]|length)건 · 최근 것 \((map(.created_at)|max) // "-")" else tostring end' | head -c 200)"
           # 부서 안 보고: 부서장(다른 부서 소속 포함)이 부서원 일일보고를 볼 수 있는지 (읽기만, 개수만)
           read -r -d '' DQ <<'SQL' || true
-          create or replace function pg_temp.head_check() returns table(depts int, cross_heads int, total int, seen int, mismatch int)
+          create or replace function pg_temp.head_check() returns table(depts int, cross_heads int, total int, seen int, mismatch int, wdepts int, wtotal int, wseen int)
           language plpgsql as $f$
           declare d record; begin
-            depts := 0; cross_heads := 0; total := 0; seen := 0; mismatch := 0;
-            for d in select x.id, x.head_id, (select m.department_id from public.members m where m.id = x.head_id) as head_dept
+            depts := 0; cross_heads := 0; total := 0; seen := 0; mismatch := 0; wdepts := 0; wtotal := 0; wseen := 0;
+            for d in select x.id, x.head_id, x.internal_weekly, (select m.department_id from public.members m where m.id = x.head_id) as head_dept
                      from public.departments x where x.active and x.internal_report and x.head_id is not null loop
               depts := depts + 1;
               if d.head_dept is distinct from d.id then cross_heads := cross_heads + 1; end if;
@@ -221,14 +221,20 @@ jobs:
                               and public.can_see_daily(r.author_id, r.department_id, r.internal));
               mismatch := mismatch + (select count(*) from public.daily_reports r where r.department_id = d.id and r.date = public.today_kst()
                               and r.internal is distinct from public.is_internal_member(r.author_id));
+              if d.internal_weekly then
+                wdepts := wdepts + 1;
+                wtotal := wtotal + (select count(*) from public.entries e where e.department_id = d.id and e.kind = 'dept' and e.internal and e.week_id >= public.current_week() - 14);
+                wseen := wseen + (select count(*) from public.entries e where e.department_id = d.id and e.kind = 'dept' and e.internal and e.week_id >= public.current_week() - 14
+                                  and public.can_see_entry(e.department_id, e.author_id, e.internal));
+              end if;
             end loop;
             return next;
           end $f$;
           select * from pg_temp.head_check();
           SQL
           hc=$(curl -sS -X POST "https://api.supabase.com/v1/projects/$REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" -d "$(jq -n --arg q "$DQ" '{query:$q}')")
-          hd=$(echo "$hc" | jq -r 'if type == "array" and length > 0 then .[-1] | "부서 안 보고 부서 \(.depts)곳(다른 부서 부서장 \(.cross_heads)곳) · 최근 7일 부서원 보고 \(.total)건 중 부서장에게 보임 \(.seen)건 · 오늘 표시 어긋남 \(.mismatch)건" else tostring end' | head -c 300)
-          echo "$hc" | jq -e 'type == "array" and length > 0 and (.[-1] | .seen == .total and .mismatch == 0)' >/dev/null && rec "부서 안 보고: 부서장 열람" 1 "$hd" || rec "부서 안 보고: 부서장 열람" 0 "$hd"
+          hd=$(echo "$hc" | jq -r 'if type == "array" and length > 0 then .[-1] | "부서 안 보고 부서 \(.depts)곳(다른 부서 부서장 \(.cross_heads)곳) · 최근 7일 부서원 보고 \(.total)건 중 부서장에게 보임 \(.seen)건 · 오늘 표시 어긋남 \(.mismatch)건 · 부서원 주간보고 켠 부서 \(.wdepts)곳, 최근 3주 부서원 주간보고 \(.wtotal)건 중 부서장에게 보임 \(.wseen)건" else tostring end' | head -c 300)
+          echo "$hc" | jq -e 'type == "array" and length > 0 and (.[-1] | .seen == .total and .mismatch == 0 and .wseen == .wtotal)' >/dev/null && rec "부서 안 보고: 부서장 열람" 1 "$hd" || rec "부서 안 보고: 부서장 열람" 0 "$hd"
           # 예전 점검에서 남은 '점검' 공지 정리 (제목 '점검'·본문 없음만)
           for id in $(curl -sS "$URL/rest/v1/notices?title=eq.%EC%A0%90%EA%B2%80&body=eq.&select=id" "${H[@]}" | jq -r '.[].id' 2>/dev/null); do
             curl -sS -X POST "$URL/rest/v1/rpc/delete_notice" "${H[@]}" -H "Content-Type: application/json" -d "{\"p_id\":\"$id\"}" >/dev/null
