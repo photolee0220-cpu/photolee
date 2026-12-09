@@ -1,0 +1,36 @@
+# 법제처 국가법령정보 OPEN API 조회 시험: 사업성 계산이 기대는 법령·조례의 최신 시행일을 확인한다
+# 로그에는 법령명·시행일·공포일만 (인증키는 가림, 회사 데이터 없음)
+name: law-check
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/pouch-design-handdrawn-CSzwC]
+    paths: [report-system/supabase/law-request.txt]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      OC: ${{ secrets.LAW_OC }}
+    steps:
+      - name: Query
+        run: |
+          set +e
+          echo "::add-mask::$OC"
+          [ -z "$OC" ] && { echo "LAW_OC 비밀값 없음"; exit 1; }
+          q() { # $1 target(law|ordin) $2 검색어
+            enc=$(jq -rn --arg s "$2" '$s|@uri')
+            body=$(curl -sS --max-time 30 "https://www.law.go.kr/DRF/lawSearch.do?OC=$OC&target=$1&type=JSON&display=5&query=$enc")
+            echo "=== [$1] $2"
+            echo "$body" | jq -c '(.LawSearch // .OrdinSearch // .) as $r
+              | ($r.law // $r.ordin // []) | (if type=="array" then . else [.] end) | .[:5][]
+              | {name:(.법령명한글 // .자치법규명 // .법령명), 시행:(.시행일자), 공포:(.공포일자), 번호:(.공포번호), 구분:(.제개정구분명 // .제개정구분)}' 2>/dev/null \
+              || echo "응답 해석 실패: $(echo "$body" | head -c 300)"
+          }
+          q law "건축법"
+          q law "주차장법"
+          q law "국토의 계획 및 이용에 관한 법률"
+          q ordin "서울특별시 도시계획 조례"
+          q ordin "서울특별시 건축 조례"
+          q ordin "서울특별시 주차장 설치 및 관리 조례"
