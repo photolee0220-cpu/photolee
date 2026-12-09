@@ -13,7 +13,6 @@ jobs:
       - run: |
           for id in 15126467; do
             echo "===== $id"
-            curl -sS --max-time 30 -A "Mozilla/5.0" "https://www.data.go.kr/data/$id/openapi.do?format=md" > p.md
-            grep -m1 '^# ' p.md; grep -niE 'RHTrade|오퍼레이션|operation|요청주소|서비스URL|End Point|상세기능' p.md | head -30
-            grep -oE 'apis\.data\.go\.kr/[A-Za-z0-9/_]+' p.md | sort -u | head -5; grep -oiE '(get[A-Za-z0-9_]+|오퍼레이션[^|]{0,60})' p.md | sort -u | head -8
+            curl -sS --max-time 30 -A "Mozilla/5.0" "https://www.data.go.kr/catalog/$id/openapi.json" > p.json
+            jq -c '{host, basePath, paths: (.paths|keys)}' p.json || head -c 400 p.json
           done
