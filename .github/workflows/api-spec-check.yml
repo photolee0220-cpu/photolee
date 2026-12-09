@@ -1,0 +1,19 @@
+# 공공데이터포털 API 명세 페이지에서 서비스 주소만 읽어 온다 (키 사용 안 함)
+name: api-spec-check
+on:
+  push:
+    branches: [claude/pouch-design-handdrawn-CSzwC]
+    paths: [report-system/supabase/spec-request.txt]
+permissions:
+  contents: read
+jobs:
+  spec:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for id in 15126466 15126467 15126468 15126469 15126470 15126471 15126472 15126474 15126475; do
+            echo "===== $id"
+            curl -sS --max-time 30 -A "Mozilla/5.0" "https://www.data.go.kr/data/$id/openapi.do?format=md" > p.md
+            grep -m1 '^# ' p.md
+            grep -oE 'apis\.data\.go\.kr/[A-Za-z0-9/_]+' p.md | sort -u | head -5
+          done
