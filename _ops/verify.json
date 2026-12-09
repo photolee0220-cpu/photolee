@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-09T07:57:11Z",
+  "at": "2026-12-09T08:02:03Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -414,7 +414,7 @@
     {
       "check": "저장 용량",
       "ok": true,
-      "detail": "{\"db_mb\":33.1,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":74,\"mb\":22}},\"files_mb\":39.4,\"backups\":{\"auto\":1,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-09T07:55:08.346297+00:00\",\"daily_reports\":309,\"entries\":336,\"chat_messages\":33,\"site_docs\":{\"total\":1,\"from_chat\":1,\"by_category\":{\"공사일보\":1},\"chat_files_missing\":0},\"doc_deletions\":0,\"data_exports\":0}"
+      "detail": "{\"db_mb\":30.4,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":74,\"mb\":22}},\"files_mb\":39.4,\"backups\":{\"auto\":1,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-09T08:00:43.109354+00:00\",\"daily_reports\":309,\"entries\":336,\"chat_messages\":33,\"site_docs\":{\"total\":1,\"from_chat\":1,\"by_category\":{\"공사일보\":1},\"chat_files_missing\":0},\"doc_deletions\":0,\"data_exports\":0}"
     },
     {
       "check": "현장 자료 내려받기: 현장 채팅 파일 읽기",
@@ -714,7 +714,7 @@
     {
       "check": "사업성: 실거래가(공공데이터포털)",
       "ok": true,
-      "detail": "2026-10~2026-12 · 토지 0 · 오피스텔 13 · 연립 0 · 상업 10 · 면적·금액 채워짐 23 · 위치 19 · 3개 달 자료를 아직 못 받았습니다 (연립·다세대: 실거래가 조회 오류: 해당 오픈API 서비스가 없거나 폐기됨). 잠시 뒤 [다시 불러오기]를 눌러 주세요."
+      "detail": "2026-10~2026-12 · 토지 0 · 오피스텔 13 · 연립 27 · 상업 10 · 면적·금액 채워짐 50 · 위치 46 · 토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다."
     },
     {
       "check": "사업성: 지도 키",
@@ -724,22 +724,22 @@
     {
       "check": "사업성: 시장 동향 모으기",
       "ok": true,
-      "detail": "{\"fetched\":6,\"failed\":2,\"skipped\":0,\"remaining\":4472,\"error\":\"rowhouse: 실거래가 조회 오류: 해당 오픈API 서비스가 없거나 폐기됨\"}"
+      "detail": "{\"fetched\":8,\"failed\":0,\"skipped\":0,\"remaining\":4470}"
     },
     {
       "check": "사업성: 시장 동향 통계(admin 읽기)",
       "ok": true,
-      "detail": "543칸"
+      "detail": "545칸"
     },
     {
       "check": "사업성: 뉴스·법령 모으기",
-      "ok": false,
-      "detail": "{\"queries\":17,\"found\":0,\"added\":0,\"failed\":0}"
+      "ok": true,
+      "detail": "{\"queries\":17,\"found\":150,\"added\":15,\"failed\":0}"
     },
     {
       "check": "사업성: 뉴스·법령 표(admin 읽기)",
       "ok": true,
-      "detail": "\"뉴스 374 · 법령 79 · 공고 49\""
+      "detail": "\"뉴스 381 · 법령 84 · 공고 52\""
     },
     {
       "check": "사업성: 카카오맵 키(사이트 설정)",
@@ -784,7 +784,7 @@
     {
       "check": "업무 분석: 지난주 컨설팅 분석(Opus 배치)",
       "ok": false,
-      "detail": "start={\"error\":\"Anthropic 충전 잔액이 바닥나 AI를 쓸 수 없습니다. Claud status=none saved=\"뉴스 374 · 법령 79 · 공고 49\""
+      "detail": "start={\"error\":\"Anthropic 충전 잔액이 바닥나 AI를 쓸 수 없습니다. Claud status=none saved=\"뉴스 381 · 법령 84 · 공고 52\""
     }
   ]
 }
