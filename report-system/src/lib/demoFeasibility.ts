@@ -4,6 +4,7 @@ import { fillData, productScale } from './feasibilityAuto';
 import { referenceValues } from './market';
 import type { Member } from './types';
 import type { LandInfo } from './siteScale';
+import type { LawWatchState, WatchItem } from './lawRules';
 import { DEMO_BUILDINGS, DEMO_CENTER, demoMarket, demoNews, demoTrades } from './demoMarket';
 
 /** 체험판 사업성 검토 (이 브라우저에만 저장). 견본 사업은 가상의 숫자다 */
@@ -15,7 +16,7 @@ export function createDemoFeasibility(ctx: { me(): Member; key: string; today: s
   const write = (s: Store) => { try { localStorage.setItem(K, JSON.stringify(s)); } catch { throw new ApiError('체험판 저장 공간이 가득 찼습니다.'); } };
   const read = (): Store => {
     try { const s = JSON.parse(localStorage.getItem(K) ?? '') as Store; if (s?.settings) return s; } catch { /* 처음 */ }
-    const s: Store = { settings: { memberIds: ['m_c'], good: 7, low: 3, template: null }, projects: samples(ctx.today) };
+    const s: Store = { settings: { memberIds: ['m_c'], good: 7, low: 3, template: null, target: 2 }, projects: samples(ctx.today) };
     write(s);
     return s;
   };
@@ -54,8 +55,22 @@ export function createDemoFeasibility(ctx: { me(): Member; key: string; today: s
     async market(kind) { guard(); return delay(demoMarket(kind, ctx.today)); },
     async buildings(pnu) { guard(); return delay(DEMO_BUILDINGS[pnu.replace(/^demo:/, '')] ?? []); },
     async mapKey() { return null; },
+    async lawWatch() { return delay(demoLawWatch(ctx.today)); },
     async news() { guard(); return delay(demoNews(ctx.today)); },
   };
+}
+
+/** 체험판 개정 감시: 2026-12-09 원문 대조 기준 그대로 (개정 감지 없음) */
+function demoLawWatch(today: string): LawWatchState {
+  const it = (key: string, name: string, promulgated: string, effective: string, org?: string): WatchItem => ({ key, name, org, promulgated, effective, no: '', kind: '' });
+  const items = [
+    it('law:건축법', '건축법', '20260811', '20261112'),
+    it('law:건축법 시행령', '건축법 시행령', '20261110', '20261112'),
+    it('law:주택건설기준 등에 관한 규정', '주택건설기준 등에 관한 규정', '20260506', '20261107'),
+    it('ordin:서울특별시|서울특별시 도시계획 조례', '서울특별시 도시계획 조례', '20260713', '20260713', '서울특별시'),
+    it('ordin:서울특별시|서울특별시 건축 조례', '서울특별시 건축 조례', '20261001', '20261112', '서울특별시'),
+  ];
+  return { checkedAt: `${today}T08:10:00+09:00`, items: Object.fromEntries(items.map((x) => [x.key, x])) };
 }
 
 /** 체험판 예시 필지 (가상의 값) */
@@ -88,22 +103,20 @@ function samples(today: string): FeasibilityProject[] {
   const at = `${today}T09:00:00.000Z`;
   const setKey = (d: FeasibilityData, key: string, patch: Partial<CostItem>) => { const it = d.groups.flatMap((g) => g.items).find((i) => i.key === key); if (it) Object.assign(it, patch); };
   const parcel = (i: number) => ({ ...DEMO_PARCELS[i].land, fetchedAt: at });
-  const trades = (i: number) => demoTrades({ lawdCd: DEMO_PARCELS[i].land.lawdCd!, dong: DEMO_PARCELS[i].land.dong!, addrPrefix: '', kinds: ['land', 'officetel', 'rowhouse', 'commercial'], months: 24 }, today);
+  const trades = (i: number) => demoTrades({ lawdCd: DEMO_PARCELS[i].land.lawdCd!, dong: DEMO_PARCELS[i].land.dong!, addrPrefix: '', kinds: ['land', 'officetel', 'rowhouse', 'apt', 'presale', 'commercial'], months: 24 }, today);
 
-  // ① LH 신축매입약정 (○○동 100-1): 주소 → 규모 → 시세로 채운 뒤 토지가는 협상가로
-  const s0 = { ...productScale(parcel(0), 'lh'), widthEW: DEMO_PARCELS[0].dims[0], depthNS: DEMO_PARCELS[0].dims[1] };
+  // ① LH 매입 (○○동 100-1, 서울 3종 → 한시 완화 용적률 300%): 주소 → 규모 → 시세로 채운 뒤 토지가·대출은 담당자 입력 (예시)
+  const s0 = { ...productScale(parcel(0), 'lh'), widthEW: DEMO_PARCELS[0].dims[0], depthNS: DEMO_PARCELS[0].dims[1], basements: 1 };
   const a = fillData({ product: 'lh', settings: null, land: parcel(0), scale: s0, buildings: DEMO_BUILDINGS['100-1'], trades: trades(0) });
   setKey(a, 'land_price', { value: 9_000_000, src: 'input' }); a.landSrc = 'input';
-  setKey(a, 'acq_tax', { apply: 30, note: '취득세 70% 감면 적용 (예시)' });
-  a.revenueOverride = 20_000_000; a.overrideSrc = 'input'; // 담당자가 넣은 예상 감정가 (예시)
-  const altB = structuredClone(a); delete altB.alts;
-  setKey(altB, 'land_price', { value: 8_400_000, src: 'input' });
-  a.alts = [{ id: fid('alt'), name: 'B안 (토지 6억 인하)', data: altB }];
+  a.finance = { ...(a.finance ?? { equityPct: 20, landSupportPct: 60, gapPct: 15 }), loan: 12_000_000, rate: 8 };
+  a.lhLandAppraisal = 11_500_000; // 담당자가 넣은 예상 토지 감정가 (예시)
 
-  // ② 오피스텔 분양 (경기 ○○동 20)
-  const s2 = { ...productScale(parcel(2), 'officetel'), far: 800, basements: 2 }; // 경기 시 조례 용적률 가정
-  const b = fillData({ product: 'officetel', settings: null, land: parcel(2), scale: s2, buildings: DEMO_BUILDINGS['20'], trades: trades(2) });
+  // ② 일반 분양 (경기 ○○동 20, 일반상업 · 오피스텔 + 1층 근생)
+  const s2 = { ...productScale(parcel(2), 'sale'), use: 'officetel' as const, firstFloor: 'retail' as const, unitM2: 27, efficiency: 55, far: 800, basements: 2 };
+  const b = fillData({ product: 'sale', settings: null, land: parcel(2), scale: s2, buildings: DEMO_BUILDINGS['20'], trades: trades(2) });
   setKey(b, 'land_price', { value: 9_000_000, src: 'input' }); b.landSrc = 'input';
+  b.finance = { ...(b.finance ?? { equityPct: 20, landSupportPct: 60, gapPct: 15 }), loan: 25_000_000, rate: 8 };
   // 분양가: 주변 실거래 참고값을 [이 값 넣기]로 넣은 상태 (예시)
   referenceValues(b).rows.forEach((rr) => { const t = b.rows.find((x) => x.id === rr.id); if (t) { t.price = rr.perSupplyPy; t.src = 'market'; } });
 
@@ -115,7 +128,7 @@ function samples(today: string): FeasibilityProject[] {
     };
   };
   return [
-    mk('예시) ○○동 100-1 LH 신축매입약정', a, 'review', '토지비 협상 여지 확인 필요'),
+    mk('예시) ○○동 100-1 LH 매입', a, 'review', '토지비 협상 여지 확인 필요'),
     mk('예시) 경기 ○○동 20 오피스텔 분양', b, 'hold', ''),
   ];
 }

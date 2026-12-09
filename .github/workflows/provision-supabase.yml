@@ -20,6 +20,7 @@ jobs:
       VWORLD_API_KEY: ${{ secrets.VWORLD_API_KEY }}
       DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
       KAKAO_JS_KEY: ${{ secrets.KAKAO_JS_KEY }}
+      LAW_OC: ${{ secrets.LAW_OC }}
       API: https://api.supabase.com/v1
       PROJECT_NAME: sadakdari-report
       ORG_NAME: 사닥다리종합건설
@@ -160,6 +161,12 @@ jobs:
             supabase secrets set DATA_GO_KR_KEY="$DATA_GO_KR_KEY" --project-ref "$PROJECT_REF" >/dev/null && note secrets:datagokr set
           else
             note secrets:datagokr "not provided (실거래가·건축물대장은 키를 넣은 뒤 사용)"
+          fi
+          # 사업성 검토 법령·조례 개정 감시 (법제처 국가법령정보 OPEN API 인증키 OC)
+          if [ -n "$LAW_OC" ]; then
+            supabase secrets set LAW_OC="$LAW_OC" --project-ref "$PROJECT_REF" >/dev/null && note secrets:lawoc set
+          else
+            note secrets:lawoc "not provided (법령 개정 감시는 키를 넣은 뒤 사용)"
           fi
 
       - name: Public key

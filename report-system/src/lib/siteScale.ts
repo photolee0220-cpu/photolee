@@ -1,4 +1,5 @@
 import { ordinanceLimit } from './ordinance';
+import { ruleActive, ruleBasis, ruleParams, rp } from './lawRules';
 /**
  * 사업성 검토 2단계: 주소 → 토지 정보 → 개략 규모 검토 (짓다·플렉시티 같은 '사전 규모 검토'의 간단판)
  *  · 계산은 정해진 공식만 (AI 없음). 모든 값에 '어디서 나온 값인지'(출처)를 붙인다
@@ -48,7 +49,7 @@ export interface LandInfo {
 /* ───────────── 용도지역별 건폐율·용적률 ───────────── */
 
 interface Zone { name: string; lawCov: number; lawFar: number; seoulCov: number; seoulFar: number; residential: boolean }
-/** 법정 상한: 국토계획법 시행령 §84(건폐율)·§85(용적률) / 서울: 서울특별시 도시계획 조례 §54·§55 */
+/** 법정 상한: 국토계획법 시행령 §84(건폐율)·§85(용적률) / 서울: 서울특별시 도시계획 조례 §44(건폐율)·§48(용적률) */
 export const ZONES: Zone[] = [
   { name: '제1종전용주거지역', lawCov: 50, lawFar: 100, seoulCov: 50, seoulFar: 100, residential: true },
   { name: '제2종전용주거지역', lawCov: 50, lawFar: 150, seoulCov: 40, seoulFar: 120, residential: true },
@@ -74,19 +75,30 @@ const norm = (s: string) => s.replace(/\s/g, '');
 export const zoneOf = (zoning: string) => ZONES.find((z) => norm(zoning).includes(norm(z.name))) ?? null;
 
 /** 지역 기준 한도와 근거: 시·군 조례(시군구 코드로 찾음) → 없으면 법정 상한 + 확인 필요 */
-export function zoneLimit(zoning: string, region: Region, lawdCd?: string | null): { cov: number; far: number; source: Source; rule: string; note?: string } | null {
+export interface ZoneLimit { cov: number; far: number; source: Source; rule: string; note?: string; city?: string; temp?: { baseFar: number; until: string; rule: string } }
+export function zoneLimit(zoning: string, region: Region, lawdCd?: string | null, tempFar = true): ZoneLimit | null {
   const z = zoneOf(zoning);
   if (!z) return null;
   const ord = ordinanceLimit(lawdCd, z.name);
-  if (ord) return { cov: ord.cov, far: ord.far, source: 'ordinance', rule: ord.rule, note: ord.note };
-  if (region === 'seoul') return { cov: z.seoulCov, far: z.seoulFar, source: 'ordinance', rule: '서울특별시 도시계획 조례 제44조(건폐율)·제48조(용적률)' };
-  return { cov: z.lawCov, far: z.lawFar, source: 'check', rule: '국토계획법 시행령 제84조·제85조 법정 상한 — 이 지역 조례 값을 찾지 못함 (확인 필요)' };
+  const base: ZoneLimit = ord ? { cov: ord.cov, far: ord.far, source: 'ordinance', rule: ord.rule, note: ord.note, city: ord.city }
+    : region === 'seoul' ? { cov: z.seoulCov, far: z.seoulFar, source: 'ordinance', rule: '서울특별시 도시계획 조례 제44조(건폐율)·제48조(용적률)', city: '서울특별시' }
+      : { cov: z.lawCov, far: z.lawFar, source: 'check', rule: '국토계획법 시행령 제84조·제85조 법정 상한 — 이 지역 조례 값을 찾지 못함 (확인 필요)' };
+  // 서울 2·3종일반주거 한시 완화 (2028-05-18까지 허가·신고분)
+  const seoul = region === 'seoul' || base.city === '서울특별시';
+  const key = z.name === '제2종일반주거지역' ? 'far2' : z.name === '제3종일반주거지역' ? 'far3' : null;
+  if (tempFar && seoul && key && ruleActive('seoul_far_temp')) {
+    const far = rp('seoul_far_temp', key);
+    if (far > base.far) return { ...base, far, temp: { baseFar: base.far, until: '2028-05-18', rule: ruleBasis('seoul_far_temp') } };
+  }
+  return base;
 }
 
 /* ───────────── 규모 검토 입력 ───────────── */
 
-export type BuildingUse = 'dosi' | 'officetel' | 'multi' | 'retail';
-export const USE_LABEL: Record<BuildingUse, string> = { dosi: '도시형생활주택', officetel: '오피스텔', multi: '다세대·연립', retail: '근린생활시설' };
+export type BuildingUse = 'dosi' | 'officetel' | 'apartment' | 'multi' | 'retail';
+export const USE_LABEL: Record<BuildingUse, string> = { dosi: '도시형생활주택', officetel: '오피스텔', apartment: '아파트', multi: '다세대·연립', retail: '근린생활시설' };
+/** 주거(세대) 용도인지 */
+export const isHousing = (u: BuildingUse) => u !== 'retail';
 export type FirstFloor = 'piloti' | 'retail' | 'residential';
 export const FIRST_FLOOR_LABEL: Record<FirstFloor, string> = { piloti: '필로티 주차', retail: '근린생활시설', residential: '주거' };
 
@@ -112,9 +124,13 @@ export interface ScaleInput {
   /** 지하 층수 · 지하 한 층 면적 비율(대지 대비 %) */
   basements: number;
   basementRatio: number;
-  /** 세대당 주차 대수 · 근생 몇 ㎡당 1대 */
+  /** 주차를 법정 기준으로 자동 계산 (false면 아래 두 값을 직접 씀). 없으면 자동 */
+  parkingAuto?: boolean;
+  /** (직접 입력일 때) 세대당 주차 대수 · 근생 몇 ㎡당 1대 */
   parkingPerUnit: number;
   retailPerCar: number;
+  /** 서울 2·3종일반주거 한시 용적률 완화 적용 (없으면 적용) */
+  tempFar?: boolean;
   /** 정북 일조 사선 (전용·일반주거지역) — 대지 치수(m)가 있어야 반영 */
   sunlight: boolean;
   depthNS: number;
@@ -153,6 +169,10 @@ export interface FloorRow {
   /** 용적률 산정에 들어가는지 */
   counted: boolean;
   units: number;
+  /** 전용면적 합계 (㎡, 전용률 가정) */
+  exclM2: number;
+  /** 층고 (m) */
+  height: number;
   /** 이 층 윗면 높이 (m) */
   top: number;
   /** 정북 이격 거리 (m, 일조 사선 반영 시) */
@@ -160,7 +180,7 @@ export interface FloorRow {
 }
 export interface Check { item: string; value: string; rule: string; source: Source; status: 'ok' | 'warn' | 'note' }
 export interface ScaleResult {
-  limit: { cov: number; far: number; source: Source; rule: string } | null;
+  limit: ZoneLimit | null;
   appliedCov: number; appliedFar: number;
   netLandM2: number;
   maxFootprintM2: number;
@@ -181,17 +201,64 @@ export interface ScaleResult {
   usedSunlight: boolean;
   /** 계산을 멈춘 이유 */
   stop: string;
+  /** 주차 산정 근거 한 줄 */
+  parkingRule: string;
+  /** 승강기 의무 · 조경 면적(㎡) */
+  elevator: boolean;
+  landscapeM2: number;
+  /** 한 줄 결론 */
+  headline: string;
 }
 
 const MIN_FLOOR_M2 = 30;
 const CAR_M2 = 30; // 자주식 1대 + 통로 개략
 const CORE_M2 = 25; // 계단·승강기 개략
+const RETAIL_EFF = 0.8; // 근생 전용률 가정
 
-export const northGapAt = (h: number) => (h <= 10 ? 1.5 : h / 2);
+/** 정북 일조: 이 높이에서 정북 인접대지 경계로부터 띄울 거리 (서울은 2026.11.12 개정 조례, 다른 곳은 조례 개정 전 기준) */
+export function northGapAt(h: number, region: Region = 'seoul'): number {
+  const p = ruleParams('sunlight');
+  const gap2 = region === 'seoul' ? p.seoulGap2 : p.otherGap2;
+  if (h <= p.h1) return p.gap1;
+  if (gap2 > 0 && h <= p.h2) return gap2;
+  return h / 2;
+}
+export const sunlightText = (region: Region) => {
+  const p = ruleParams('sunlight');
+  const gap2 = region === 'seoul' ? p.seoulGap2 : p.otherGap2;
+  return gap2 > 0 ? `높이 ${p.h1}m 이하 ${p.gap1}m · ${p.h1}~${p.h2}m ${gap2}m · ${p.h2}m 초과 높이의 1/2` : `높이 ${p.h1}m 이하 ${p.gap1}m · 넘으면 높이의 1/2 (이 지역 조례 개정 전)`;
+};
+
+/** 법정 주차 대수 (주거 세대 + 근생·업무) */
+export function legalParking(s: Pick<ScaleInput, 'use' | 'unitM2' | 'region'>, units: number, retailM2: number): { need: number; rule: string } {
+  const u = Number(s.unitM2) || 0;
+  let res = 0, rule = '';
+  if (units > 0) {
+    if (s.use === 'dosi') {
+      const p = ruleParams('parking_house');
+      const per = u < 30 ? p.dosiS : u <= 60 ? p.dosiM : p.dosiL;
+      res = units * per; rule = `도시형 전용 ${u}㎡ → 세대당 ${per}대 (주택건설기준 §27①2)`;
+    } else if (s.use === 'officetel') {
+      const p = ruleParams('parking_officetel');
+      const per = u <= 30 ? p.s : u <= 60 ? p.m : p.l;
+      res = Math.max(units * u / p.perM2, units * per); rule = `오피스텔 전용 합계 ÷ ${p.perM2}㎡와 호실당 ${per}대 중 큰 값 (서울 주차장 조례 별표2)`;
+    } else {
+      const p = ruleParams('parking_house');
+      const div = s.region === 'seoul' ? p.aptSeoul : s.region === 'other' ? p.aptOther : p.aptMetro;
+      const min = u <= 60 ? p.aptMin60 : p.aptMin;
+      res = Math.max(units * u / div, units * min); rule = `전용 합계 ÷ ${div}㎡, 세대당 최소 ${min}대 (주택건설기준 §27①1)`;
+    }
+  }
+  const pr = ruleParams('parking_retail');
+  const per = s.region === 'seoul' ? pr.seoul : pr.other;
+  const ret = retailM2 > 0 ? retailM2 / per : 0;
+  if (retailM2 > 0) rule = [rule, `근생 ${per}㎡당 1대 (${s.region === 'seoul' ? '서울 주차장 조례' : '주차장법 시행령 별표1 — 조례 확인'})`].filter(Boolean).join(' + ');
+  return { need: Math.ceil(res + ret - 1e-9), rule };
+}
 
 export function computeScale(s: ScaleInput): ScaleResult {
   const n = (v: unknown) => (Number.isFinite(Number(v)) ? Math.max(0, Number(v)) : 0);
-  const limit = zoneLimit(s.zoning, s.region, s.lawdCd);
+  const limit = zoneLimit(s.zoning, s.region, s.lawdCd, s.tempFar !== false);
   const cov = s.coverage ?? limit?.cov ?? 0;
   const far = s.far ?? limit?.far ?? 0;
   const net = Math.max(0, n(s.landM2) - n(s.lossM2));
@@ -203,7 +270,7 @@ export function computeScale(s: ScaleInput): ScaleResult {
 
   const footAt = (top: number): { area: number; gap: number | null } => {
     if (!usedSunlight) return { area: maxFoot, gap: null };
-    const gap = northGapAt(top);
+    const gap = northGapAt(top, s.region);
     const depth = Math.max(0, n(s.depthNS) - n(s.southGap) - gap);
     return { area: Math.min(maxFoot, width * depth), gap };
   };
@@ -218,7 +285,7 @@ export function computeScale(s: ScaleInput): ScaleResult {
     const { area: foot, gap } = footAt(t);
     if (foot < MIN_FLOOR_M2) { stop = usedSunlight ? `${lv}층부터 일조 사선으로 바닥이 ${MIN_FLOOR_M2}㎡ 미만` : '건축 가능 면적이 너무 작음'; break; }
     if (lv === 1 && s.firstFloor === 'piloti') {
-      floors.push({ label: '1F', level: 1, use: '필로티 주차 · 로비', areaM2: Math.min(foot, CORE_M2 + 10), counted: false, units: 0, top: t, northGap: gap });
+      floors.push({ label: '1F', level: 1, use: '필로티 주차 · 로비', areaM2: Math.min(foot, CORE_M2 + 10), counted: false, units: 0, exclM2: 0, height: h, top: t, northGap: gap });
       top = t;
       continue;
     }
@@ -227,18 +294,22 @@ export function computeScale(s: ScaleInput): ScaleResult {
     const area = Math.min(foot, remain);
     const retail = s.use === 'retail' || (lv === 1 && s.firstFloor === 'retail');
     const units = retail ? 0 : Math.floor((area * n(s.efficiency) / 100) / (n(s.unitM2) || 1));
-    floors.push({ label: `${lv}F`, level: lv, use: retail ? '근린생활시설' : USE_LABEL[s.use], areaM2: area, counted: true, units, top: t, northGap: gap });
+    const excl = retail ? area * RETAIL_EFF : area * n(s.efficiency) / 100;
+    floors.push({ label: `${lv}F`, level: lv, use: retail ? '근린생활시설' : USE_LABEL[s.use], areaM2: area, counted: true, units, exclM2: excl, height: h, top: t, northGap: gap });
     farUsed += area;
     top = t;
     if (lv === 40) stop = '40층에서 멈춤';
   }
   const below = n(s.basements) * net * n(s.basementRatio) / 100;
-  for (let b = 1; b <= n(s.basements); b++) floors.unshift({ label: `B${b}`, level: -b, use: '주차·기계실', areaM2: net * n(s.basementRatio) / 100, counted: false, units: 0, top: 0, northGap: null });
+  for (let b = 1; b <= n(s.basements); b++) floors.unshift({ label: `B${b}`, level: -b, use: '주차·기계실', areaM2: net * n(s.basementRatio) / 100, counted: false, units: 0, exclM2: 0, height: 3.5, top: 0, northGap: null });
 
   const above = floors.filter((f) => f.level > 0);
   const units = above.reduce((a, f) => a + f.units, 0);
   const retailM2 = above.filter((f) => f.use === '근린생활시설').reduce((a, f) => a + f.areaM2, 0);
-  const parkingNeed = Math.ceil(units * n(s.parkingPerUnit) + (s.retailPerCar > 0 ? retailM2 / s.retailPerCar : 0));
+  const auto = s.parkingAuto !== false;
+  const lp = legalParking(s, units, retailM2);
+  const parkingNeed = auto ? lp.need : Math.ceil(units * n(s.parkingPerUnit) + (s.retailPerCar > 0 ? retailM2 / s.retailPerCar : 0));
+  const parkingRule = auto ? lp.rule : `세대당 ${s.parkingPerUnit}대${retailM2 ? ` + 근생 ${s.retailPerCar}㎡당 1대` : ''} (직접 입력)`;
   const pilotiFoot = s.firstFloor === 'piloti' ? footAt(n(s.firstHeight) || 3).area : 0;
   const parkingSupply = Math.floor(Math.max(0, pilotiFoot - CORE_M2) / CAR_M2) + Math.floor(Math.max(0, below - n(s.basements) * CORE_M2) / CAR_M2);
   const buildingM2 = Math.max(0, ...above.map((f) => (f.level === 1 && s.firstFloor === 'piloti' ? pilotiFoot : f.areaM2)));
@@ -254,20 +325,31 @@ export function computeScale(s: ScaleInput): ScaleResult {
   checks.push(limit
     ? { item: '용적률', value: `한도 ${limit.far}% · 적용 ${appliedFar.toFixed(1)}%`, rule: limit.rule, source: s.far != null ? 'input' : limit.source, status: appliedFar <= far + 0.01 ? 'ok' : 'warn' }
     : { item: '용적률', value: s.far != null ? `${s.far}% (직접 입력)` : '용도지역을 알 수 없음', rule: '용도지역 확인 필요', source: s.far != null ? 'input' : 'check', status: 'warn' });
+  if (limit?.temp && s.far == null) checks.push({ item: '용적률 한시 완화', value: `조례 ${limit.temp.baseFar}% → ${limit.far}% (${limit.temp.until}까지 허가·신고분)`, rule: `${limit.temp.rule} — 주택 세대당·오피스텔 호당 전용 85㎡ 이하 조건`, source: 'ordinance', status: 'note' });
   if (limit?.note && s.coverage == null && s.far == null) checks.push({ item: '조례 단서', value: limit.note, rule: '해당하면 [검토 조건]의 건폐율·용적률 칸에 그 값을 넣으세요', source: 'ordinance', status: 'note' });
   if (appliedFar < far - 1) checks.push({ item: '용적률 미달', value: `${(far - appliedFar).toFixed(1)}%p 덜 씀`, rule: stop, source: 'calc', status: 'note' });
   if (z?.residential) {
     checks.push(usedSunlight
-      ? { item: '정북 일조 사선', value: `반영 (높이 10m까지 1.5m, 넘으면 높이의 1/2 띄움)`, rule: '건축법 §61 ①, 시행령 §86 ①', source: 'law', status: 'ok' }
+      ? { item: '정북 일조 사선', value: `반영 (${sunlightText(s.region)})`, rule: s.region === 'seoul' ? '건축법 §61① · 서울 건축 조례 §35① (2026.11.12 시행)' : '건축법 §61① · 이 지역 건축 조례 (개정 전 기준) — 조례 확인', source: 'law', status: 'ok' }
       : { item: '정북 일조 사선', value: s.sunlight ? '대지 치수(남북·동서)를 넣으면 반영' : '끔', rule: '건축법 §61 ① — 주거지역은 적용 대상', source: 'check', status: 'warn' });
   }
   checks.push({ item: '용적률 산정 제외', value: s.firstFloor === 'piloti' ? '1층 필로티 주차 · 지하층' : '지하층', rule: '건축법 시행령 §119 ① (지하층·필로티 주차 부분)', source: 'law', status: 'ok' });
-  checks.push({ item: '주차', value: `필요 ${parkingNeed}대 · 개략 배치 ${parkingSupply}대`, rule: `세대당 ${s.parkingPerUnit}대${retailM2 ? ` + 근생 ${s.retailPerCar}㎡당 1대` : ''} — 주차장 조례·주택건설기준 규정 확인 필요`, source: 'assume', status: parkingSupply >= parkingNeed ? 'ok' : 'warn' });
+  checks.push({ item: '주차', value: `법정 ${parkingNeed}대 · 개략 배치 ${parkingSupply}대${parkingSupply < parkingNeed ? ' — 부족 (지하 주차 추가 검토)' : ''}`, rule: parkingRule, source: auto ? 'law' : 'input', status: parkingSupply >= parkingNeed ? 'ok' : 'warn' });
+  const totalM2 = aboveM2 + below;
+  const ep = ruleParams('elevator');
+  const elevator = above.length >= ep.floors && totalM2 >= ep.gfa;
+  checks.push({ item: '승강기', value: elevator ? `설치 의무 (${above.length}층 · 연면적 ${Math.round(totalM2).toLocaleString()}㎡)` : `의무 아님 (${ep.floors}층 이상 · ${ep.gfa.toLocaleString()}㎡ 이상일 때)`, rule: '건축법 §64①', source: 'law', status: elevator ? 'note' : 'ok' });
+  const lsp = ruleParams('landscape');
+  const lsRate = net < lsp.minLand ? 0 : totalM2 >= lsp.t2 ? lsp.r3 : totalM2 >= lsp.t1 ? lsp.r2 : lsp.r1;
+  const landscapeM2 = net * lsRate / 100;
+  checks.push({ item: '조경', value: lsRate ? `대지의 ${lsRate}% 이상 · 약 ${Math.round(landscapeM2).toLocaleString()}㎡` : `대지 ${lsp.minLand}㎡ 미만 — 의무 없음`, rule: s.region === 'seoul' ? '건축법 §42 · 서울 건축 조례 §24①' : '건축법 §42 · 서울 기준으로 계산 (이 지역 건축 조례 확인)', source: s.region === 'seoul' ? 'ordinance' : 'check', status: s.region === 'seoul' ? 'ok' : 'note' });
   checks.push({ item: '세대수', value: `${units}세대 (평균 전용 ${s.unitM2}㎡ · 전용률 ${s.efficiency}%)`, rule: '전용률·평면은 설계 단계에서 확정', source: 'assume', status: 'note' });
   checks.push({ item: '높이', value: `${height.toFixed(1)}m (1층 ${s.firstHeight}m · 기준층 ${s.floorHeight}m)`, rule: '최고높이·고도지구·가로구역 높이 제한은 토지이용계획에서 확인', source: 'check', status: 'note' });
 
+  const headline = above.length ? `최대 지상 ${above.length}층 · 연면적 ${Math.round(totalM2).toLocaleString()}㎡ (${Math.round(totalM2 / 3.305785).toLocaleString()}평) · 예상 ${units ? `${units}세대` : USE_LABEL[s.use]}` : '용도지역·대지면적을 넣으면 계산합니다';
   return {
     limit, appliedCov, appliedFar, netLandM2: net, maxFootprintM2: maxFoot, buildingM2, farGfaM2: farUsed, aboveM2, belowM2: below,
-    totalM2: aboveM2 + below, floorsAbove: above.length, height, units, retailM2, parkingNeed, parkingSupply, floors, checks, usedSunlight, stop,
+    totalM2, floorsAbove: above.length, height, units, retailM2, parkingNeed, parkingSupply, floors, checks, usedSunlight, stop,
+    parkingRule, elevator, landscapeM2, headline,
   };
 }

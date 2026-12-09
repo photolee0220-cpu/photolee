@@ -5,13 +5,15 @@ import { Badge, Button, Card, cx, Empty, Field, IconButton, Input, Modal, Segmen
 import { api } from '../lib/client';
 import { memberOrder } from '../lib/derive';
 import {
-  COST_BASIS, DEFAULT_FINANCE, DEFAULT_NEWS_KEYWORDS, PRODUCTS, PROJECT_STATUS, REVENUE_MODE, STD_GROUPS, VALUE_SOURCE_LABEL, calc, canFeasibility, fid, maxLandFor, productOf, rowRevenue, rowTaxable, sensitivity, stdDefault, stdItemsFor, toPy,
+  COST_BASIS, DEFAULT_FINANCE, DEFAULT_NEWS_KEYWORDS, DEFAULT_TARGET, PRODUCTS, PROJECT_STATUS, STD_GROUPS, VALUE_SOURCE_LABEL, calc, canFeasibility, fid, maxLandFor, productLabel, productOf, rowIsRetail, rowRevenue, rowTaxable, stdDefault, stdItemsFor, toPy,
   type CostBasis, type CostItem, type ProductType, type ValueSource, type FeasibilityData, type FeasibilityProject, type FeasibilitySettings, type Result, type RevenueRow,
 } from '../lib/feasibility';
+import { setLawOverrides } from '../lib/lawRules';
+import { LawRulesTab } from './FeasibilityLaw';
 import { judge } from '../lib/feasibilityExport';
 import { settingsChanged, useAppSettings } from '../lib/settings';
 import { useStore } from '../state/store';
-import { dateLabel, eok, Kpi, NumInput, pct, smallInput, STEPS, stepLabel, TONE_TEXT, won } from './feasibilityUi';
+import { dateLabel, eok, Kpi, NumInput, pct, smallInput, TONE_TEXT, won } from './feasibilityUi';
 import { TrendsView } from './FeasibilityTrends';
 import { ReportView } from './FeasibilityReport';
 import { StartCard } from './FeasibilityStart';
@@ -38,6 +40,7 @@ export function FeasibilityPage() {
   const load = useCallback(async () => {
     try {
       const st = await api.feasibility.settings();
+      setLawOverrides(st.lawRules);
       setS(st);
       if (!canFeasibility(me, st)) { setDenied(true); return; }
       setList(await api.feasibility.list());
@@ -79,7 +82,7 @@ export function FeasibilityPage() {
             </>
           )}
       </>)}
-      {settingsOpen && <SettingsModal s={s} onClose={() => setSettingsOpen(false)} onSaved={(n) => { setS(n); setSettingsOpen(false); }} />}
+      {settingsOpen && <SettingsModal s={s} onClose={() => setSettingsOpen(false)} onSaved={(n) => { setLawOverrides(n.lawRules); setS(n); setSettingsOpen(false); }} />}
     </div>
   );
 }
@@ -95,8 +98,7 @@ function ProjectCard({ p, s, onOpen }: { p: FeasibilityProject; s: FeasibilitySe
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-[16px] font-bold">{p.name}</h3>
             {st && <Badge tone={st.tone}>{st.label}</Badge>}
-            <Badge>{PRODUCTS.find((m) => m.id === productOf(p.data))?.label}</Badge>
-            {(p.data.alts?.length ?? 0) > 0 && <Badge tone="note">비교안 {p.data.alts!.length + 1}개</Badge>}
+            <Badge>{productLabel(productOf(p.data))}</Badge>
           </div>
           <p className="mt-1 text-[13px] text-ink-3">{p.data.address || '주소 미입력'} · {p.data.zoning || '용도지역 미입력'} · {r.units}세대 · 연면적 {r.gfaPy.toFixed(0)}평</p>
           {p.memo && <p className="mt-1 text-[13px] text-ink-2">{p.memo}</p>}
@@ -169,14 +171,10 @@ export function OverviewTab({ p, r, setData, setMeta }: { p: FeasibilityProject;
 export function RevenueTab({ d, r, setData }: { d: FeasibilityData; r: Result; setData(f: (d: FeasibilityData) => void): void }) {
   const setRow = (id: string, patch: Partial<RevenueRow>) => setData((x) => { x.rows = x.rows.map((row) => (row.id === id ? { ...row, ...patch, ...('price' in patch ? { src: 'input' as const } : {}) } : row)); });
   const overrideOn = d.revenueOverride != null;
+  const lhAuto = !!r.lh;
   return (
     <div className="grid gap-4">
-      <Card className="p-4 sm:p-5">
-        <div className="flex flex-wrap items-center gap-3">
-          <Segmented value={d.mode} onChange={(v) => setData((x) => { x.mode = v; })} options={REVENUE_MODE.map((m) => ({ id: m.id, label: m.label }))} />
-          <span className="text-[12.5px] text-ink-3">{d.mode === 'lh' ? 'LH 감정평가형은 감정가 총액을 아래 [매출 합계 직접 입력]에 넣으면 됩니다.' : '분양평당 단가 × 공급면적(평) × 세대수, 또는 호당 금액 × 세대수로 계산합니다.'}</span>
-        </div>
-      </Card>
+      <p className="text-[12.5px] text-ink-3">{lhAuto ? 'LH 매입은 위 자동 계산을 씁니다. 아래 표의 주거 줄은 세대수·면적만 쓰고, 상가·근생 줄은 분양가로 따로 더합니다.' : '분양평당 단가 × 공급면적(평) × 세대수, 또는 호당 금액 × 세대수로 계산합니다. 상가는 따로 한 줄로 넣습니다.'}</p>
 
       <Card className="p-0">
         <div className="hidden grid-cols-[1.1fr_.8fr_.7fr_.7fr_.6fr_.9fr_1fr_1fr_.8fr_32px] gap-2 border-b border-line px-4 py-2 text-[12px] font-semibold text-ink-3 md:grid">
@@ -195,7 +193,7 @@ export function RevenueTab({ d, r, setData }: { d: FeasibilityData; r: Result; s
               </select>
             </LabeledMobile>
             <LabeledMobile label="단가(천원)"><NumInput value={row.price} onChange={(v) => setRow(row.id, { price: v })} /></LabeledMobile>
-            <div className="flex flex-col items-end justify-center text-sm font-semibold tabular-nums md:text-right">{won(rowRevenue(row))}{row.src && row.src !== 'default' && <SrcTag src={row.src} />}</div>
+            <div className={cx('flex flex-col items-end justify-center text-sm font-semibold tabular-nums md:text-right', lhAuto && !rowIsRetail(row) && 'text-ink-3 line-through')}>{won(rowRevenue(row))}{row.src && row.src !== 'default' && <SrcTag src={row.src} />}</div>
             <LabeledMobile label="부가세">
               <select className={smallInput} value={row.vat ?? 'auto'} aria-label="부가세" onChange={(e) => setRow(row.id, { vat: e.target.value as RevenueRow['vat'] })}>
                 <option value="auto">자동 ({rowTaxable({ ...row, vat: 'auto' }) ? '과세' : '면세'})</option><option value="yes">과세</option><option value="no">면세</option>
@@ -212,15 +210,15 @@ export function RevenueTab({ d, r, setData }: { d: FeasibilityData; r: Result; s
         </div>
       </Card>
 
-      <Card className="p-4 sm:p-5">
-        <Toggle checked={overrideOn} onChange={(v) => setData((x) => { x.revenueOverride = v ? (x.revenueOverride ?? r.rowRevenue) : null; })} label="매출 합계 직접 입력 (LH 감정가 총액 등)" />
+      {!lhAuto && <Card className="p-4 sm:p-5">
+        <Toggle checked={overrideOn} onChange={(v) => setData((x) => { x.revenueOverride = v ? (x.revenueOverride ?? r.rowRevenue) : null; })} label="매출 합계 직접 입력 (감정가 총액 등)" />
         {overrideOn && (
           <div className="mt-3 max-w-[320px]">
             <NumInput value={d.revenueOverride} onChange={(v) => setData((x) => { x.revenueOverride = v; })} suffix="천원" />
             <p className="mt-1 text-[12px] text-ink-3">{eok(d.revenueOverride ?? 0)} · 이 금액이 매출로 쓰입니다 (위 표 합계 대신)</p>
           </div>
         )}
-      </Card>
+      </Card>}
     </div>
   );
 }
@@ -283,6 +281,7 @@ export function CostTab({ d, r, setData }: { d: FeasibilityData; r: Result; setD
 
 export function CostRow({ it, amount, formula, r, onChange, onRemove }: { it: CostItem; amount: number; formula: string; r: Result; onChange(p: Partial<CostItem>): void; onRemove(): void }) {
   const rate = it.basis === 'land' || it.basis === 'revenue' || it.basis === 'construction';
+  const simplePct = it.basis === 'loanPct' || it.basis === 'pfLoan';
   const auto = COST_BASIS.find((b) => b.id === it.basis)?.auto;
   const off = it.on === false;
   // 숫자를 고치면 '직접 입력'으로 표시
@@ -297,7 +296,7 @@ export function CostRow({ it, amount, formula, r, onChange, onRemove }: { it: Co
       <select className={cx(smallInput, off && 'opacity-50')} value={it.basis} aria-label="계산 기준" onChange={(e) => onChange({ basis: e.target.value as CostBasis, ...(e.target.value === 'loan' ? { months: it.months ?? 14, draw: it.draw ?? 60 } : {}), ...(e.target.value === 'pf' ? { draw: it.draw ?? 60 } : {}) })}>
         {COST_BASIS.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
       </select>
-      <div className={cx('grid min-w-0 gap-2', off && 'pointer-events-none opacity-40', it.basis === 'loan' ? 'grid-cols-2 sm:grid-cols-[1.7fr_1fr_1fr_1fr]' : rate || it.basis === 'pf' ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4')}>
+      <div className={cx('grid min-w-0 gap-2', off && 'pointer-events-none opacity-40', it.basis === 'loan' ? 'grid-cols-2 sm:grid-cols-[1.7fr_1fr_1fr_1fr]' : rate || it.basis === 'pf' || it.basis === 'agent' || simplePct ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4')}>
         {it.basis === 'amount' && <div className="col-span-2"><NumInput value={it.value} suffix="천원" onChange={(v) => edit({ value: v })} /></div>}
         {it.basis === 'gfa' && <><div className="col-span-2"><NumInput value={it.value} suffix="천원/평" onChange={(v) => edit({ value: v })} /></div><Hint>{r.gfaPy.toFixed(1)}평</Hint></>}
         {it.basis === 'units' && <><div className="col-span-2"><NumInput value={it.value} suffix="천원/세대" onChange={(v) => edit({ value: v })} /></div><Hint>{r.units}세대</Hint></>}
@@ -309,7 +308,9 @@ export function CostRow({ it, amount, formula, r, onChange, onRemove }: { it: Co
           <NumInput value={it.months} suffix="개월" onChange={(v) => edit({ months: v })} />
           <NumInput value={it.draw ?? 100} suffix="인출%" onChange={(v) => edit({ draw: v })} />
         </>}
-        {auto && it.basis !== 'pf' && <div className="col-span-2 sm:col-span-1"><NumInput value={it.value} suffix="연%" onChange={(v) => edit({ value: v })} /></div>}
+        {simplePct && <div className="col-span-2"><NumInput value={it.value} suffix={it.basis === 'pfLoan' ? '인출%' : '%'} onChange={(v) => edit({ value: v })} /></div>}
+        {it.basis === 'agent' && <><NumInput value={it.value} suffix="천원/세대" onChange={(v) => edit({ value: v })} /><NumInput value={it.apply ?? 6} suffix="상가%" onChange={(v) => edit({ apply: v })} /></>}
+        {auto && !simplePct && it.basis !== 'pf' && <div className="col-span-2 sm:col-span-1"><NumInput value={it.value} suffix="연%" onChange={(v) => edit({ value: v })} /></div>}
         {it.basis === 'pf' && <><NumInput value={it.value} suffix="연%" onChange={(v) => edit({ value: v })} /><NumInput value={it.draw ?? 60} suffix="인출%" onChange={(v) => edit({ draw: v })} /></>}
       </div>
       <div className="text-right">
@@ -340,12 +341,10 @@ const SEG = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac'];
 const SEG_OTHER = '#8a8f98';
 
 export function ResultTab({ d, r, settings }: { d: FeasibilityData; r: Result; settings: FeasibilitySettings }) {
-  const [target, setTarget] = useState(settings.good);
+  const [target, setTarget] = useState(settings.target ?? DEFAULT_TARGET);
   const ml = useMemo(() => maxLandFor(d, target / 100), [d, target]);
-  const grid = useMemo(() => sensitivity(d, STEPS), [d]);
   const sorted = [...r.groups].filter((g) => g.total > 0).sort((a, b) => b.total - a.total);
   const comp = sorted.length > 6 ? [...sorted.slice(0, 5), { id: 'etc', name: `기타 (${sorted.slice(5).map((g) => g.name).join('·')})`, total: sorted.slice(5).reduce((a, g) => a + g.total, 0), items: [] }] : sorted;
-  const cellTone = (m: number | null) => (m == null ? '' : m * 100 >= settings.good ? 'bg-ok-soft text-ok font-semibold' : m * 100 >= settings.low ? 'bg-warn-soft text-warn' : 'bg-danger-soft text-danger');
   return (
     <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
       <Card className="p-4 sm:p-5">
@@ -384,28 +383,9 @@ export function ResultTab({ d, r, settings }: { d: FeasibilityData; r: Result; s
             {ml >= r.land ? `지금 가격보다 ${won(ml - r.land)} (${eok(ml - r.land)}) 더 줘도 목표 수익률이 나옵니다.` : `목표 수익률을 맞추려면 토지가를 ${won(r.land - ml)} (${eok(r.land - ml)}) 낮춰야 합니다.`}
           </p>
         )}
-        {r.landPy > 0 && ml != null && <p className="mt-1 text-[12px] text-ink-3">대지 평당: 지금 {won(r.land / r.landPy)} → 최대 {won(ml / r.landPy)}</p>}
+        {r.landPy > 0 && ml != null && <p className="mt-1 text-[12px] text-ink-3">대지 평당: 지금 {Math.round(r.land / r.landPy / 10).toLocaleString()}만원 → 최대 {Math.round(ml / r.landPy / 10).toLocaleString()}만원</p>}
       </Card>
 
-      <Card className="p-4 sm:p-5 lg:col-span-2">
-        <h3 className="mb-1 text-[15px] font-bold">민감도: 토지비 · 공사비가 바뀌면 수익률은?</h3>
-        <p className="mb-3 text-[12.5px] text-ink-3">초록 {settings.good}% 이상 · 노랑 {settings.low}~{settings.good}% · 빨강 {settings.low}% 미만</p>
-        <div className="overflow-x-auto scrollbar-thin">
-          <table className="w-full min-w-[520px] border-separate border-spacing-1 text-sm">
-            <thead>
-              <tr><th className="text-left text-[12px] font-semibold text-ink-3">공사비 ↓ / 토지비 →</th>{STEPS.map((s) => <th key={s} className="text-right text-[12px] font-semibold text-ink-3">{stepLabel(s)}</th>)}</tr>
-            </thead>
-            <tbody>
-              {grid.map((row, i) => (
-                <tr key={i}>
-                  <th className="text-left text-[12.5px] font-semibold">{stepLabel(STEPS[i])}</th>
-                  {row.map((m, k) => <td key={k} className={cx('rounded-md px-2 py-1.5 text-right tabular-nums', cellTone(m), i === 2 && k === 2 && 'ring-2 ring-ink/30')}>{pct(m)}</td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
     </div>
   );
 }
@@ -458,25 +438,26 @@ export function SnapshotModal({ onClose, onSave, r }: { onClose(): void; onSave(
   );
 }
 
-export function PrintModal({ html, onClose }: { html: string; onClose(): void }) {
+export function PrintModal({ html, onClose, title = '1장 요약 (대표님 보고용)' }: { html: string; onClose(): void; title?: string }) {
   const print = () => {
     const w = window.open('', '_blank');
     if (!w) return;
     w.document.write(html);
     w.document.close();
-    setTimeout(() => w.print(), 300);
+    // 글꼴·로고를 다 받은 뒤 인쇄 창을 연다
+    setTimeout(() => { void (w.document.fonts?.ready ?? Promise.resolve()).catch(() => undefined).then(() => w.print()); }, 500);
   };
   return (
-    <Modal open onClose={onClose} title="1장 요약 (대표님 보고용)" width={860}
-      footer={<><Button onClick={onClose}>닫기</Button><Button tone="primary" onClick={print}><Printer size={15} />인쇄·PDF로 저장</Button></>}>
-      <iframe title="1장 요약" srcDoc={html} className="h-[65vh] w-full rounded-lg border border-line bg-white" />
+    <Modal open onClose={onClose} title={title} width={1000}
+      footer={<><span className="mr-auto hidden text-[12px] text-ink-3 sm:block">인쇄 창에서 대상(프린터)을 'PDF로 저장'으로 고르면 파일로 받습니다.</span><Button onClick={onClose}>닫기</Button><Button tone="primary" onClick={print}><Printer size={15} />PDF로 저장·인쇄</Button></>}>
+      <iframe title={title} srcDoc={html} className="h-[70vh] w-full rounded-lg border border-line bg-white" />
     </Modal>
   );
 }
 
 /* ───────────── 설정 ───────────── */
 
-type SetTab = 'basic' | 'items' | 'news' | 'people';
+type SetTab = 'basic' | 'items' | 'law' | 'news' | 'people';
 
 function SettingsModal({ s, onClose, onSaved }: { s: FeasibilitySettings; onClose(): void; onSaved(s: FeasibilitySettings): void }) {
   const { me, snap, toast } = useStore();
@@ -507,7 +488,7 @@ function SettingsModal({ s, onClose, onSaved }: { s: FeasibilitySettings; onClos
     <Modal open onClose={onClose} title="사업성 검토 설정" width={720}
       footer={<><Button onClick={onClose}>취소</Button><Button tone="primary" disabled={busy} onClick={() => void save()}>저장</Button></>}>
       <div className="mb-4 overflow-x-auto scrollbar-thin">
-        <Segmented<SetTab> value={tab} onChange={setTab} options={[{ id: 'basic', label: '판정·자금' }, { id: 'items', label: '항목 기본값' }, { id: 'news', label: '뉴스 키워드' }, { id: 'people', label: '볼 수 있는 사람' }]} />
+        <Segmented<SetTab> value={tab} onChange={setTab} options={[{ id: 'basic', label: '판정·목표' }, { id: 'items', label: '항목 기본값' }, { id: 'law', label: '법규 기준표' }, { id: 'news', label: '뉴스 키워드' }, { id: 'people', label: '볼 수 있는 사람' }]} />
       </div>
       {tab === 'basic' && (
         <div className="grid gap-5">
@@ -520,11 +501,14 @@ function SettingsModal({ s, onClose, onSaved }: { s: FeasibilitySettings; onClos
             <p className="mt-1 text-[12px] text-ink-3">공식 기준은 없습니다. 업계에서는 흔히 매출 대비 10%를 이야기합니다.</p>
           </div>
           <div>
-            <p className="mb-2 text-[13px] font-semibold text-ink-2">자금 구조 기본값 (새 사업)</p>
+            <p className="mb-2 text-[13px] font-semibold text-ink-2">목표 수익률 (토지가 역산)</p>
+            <div className="max-w-[220px]"><NumInput value={v.target ?? DEFAULT_TARGET} onChange={(x) => setV({ ...v, target: x })} suffix="%" /></div>
+            <p className="mt-1 text-[12px] text-ink-3">이 수익률이 나오려면 땅을 평당 얼마 이하로 사야 하는지 계산합니다. 기본 2%.</p>
+          </div>
+          <div>
+            <p className="mb-2 text-[13px] font-semibold text-ink-2">새 사업 기본값</p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <Field label="자기자본 (토지비의)"><NumInput value={fin.equityPct} onChange={(x) => setFin('equityPct', x)} suffix="%" /></Field>
-              <Field label="LH 토지확보지원금"><NumInput value={fin.landSupportPct} onChange={(x) => setFin('landSupportPct', x)} suffix="%" /></Field>
-              <Field label="LH 공사 중 부족자금"><NumInput value={fin.gapPct} onChange={(x) => setFin('gapPct', x)} suffix="%" /></Field>
+              <Field label="대출금리"><NumInput value={fin.rate ?? 8} onChange={(x) => setFin('rate', x)} suffix="%" /></Field>
               <Field label="착공 전 기간"><NumInput value={fin.preMonths} onChange={(x) => setFin('preMonths', x)} suffix="개월" /></Field>
             </div>
           </div>
@@ -563,6 +547,7 @@ function SettingsModal({ s, onClose, onSaved }: { s: FeasibilitySettings; onClos
           </div>
         </div>
       )}
+      {tab === 'law' && <LawRulesTab v={v} setV={setV} admin={me.isAdmin} />}
       {tab === 'news' && (
         <div>
           <p className="mb-2 text-[12.5px] text-ink-3">평일 아침 이 키워드로 뉴스를 모아 [뉴스·법령]에 올리고, 새 소식이 있는 날 8시 30분에 알림을 보냅니다.</p>

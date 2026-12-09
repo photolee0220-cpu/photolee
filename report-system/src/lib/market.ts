@@ -7,15 +7,19 @@ import { calc, rowRevenue, toPy, type FeasibilityData } from './feasibility';
  *  · 금액: 실거래 원자료는 만원. 화면의 시세는 '평당 만원'으로 보여 준다
  */
 
-export type TradeKind = 'land' | 'officetel' | 'rowhouse' | 'commercial';
+export type TradeKind = 'land' | 'officetel' | 'rowhouse' | 'commercial' | 'apt' | 'presale';
 export const TRADE_KINDS: { id: TradeKind; label: string; area: string }[] = [
   { id: 'land', label: '토지', area: '거래면적' },
   { id: 'officetel', label: '오피스텔', area: '전용면적' },
   { id: 'rowhouse', label: '연립·다세대', area: '전용면적' },
+  { id: 'apt', label: '아파트', area: '전용면적' },
+  { id: 'presale', label: '분양권', area: '전용면적' },
   { id: 'commercial', label: '상업·업무', area: '건물면적' },
 ];
+/** 시장 동향(지역별 통계)에 쓰는 종류 */
+export const MARKET_TRADE_KINDS = TRADE_KINDS.filter((k) => k.id !== 'apt' && k.id !== 'presale');
 /** 지도·범례 색 (종류별 고정 순서, 색 대비가 낮은 칸은 범례·표로 보완) */
-export const KIND_COLOR: Record<TradeKind, string> = { land: '#257de0', officetel: '#f47230', rowhouse: '#00b894', commercial: '#f2a600' };
+export const KIND_COLOR: Record<TradeKind, string> = { land: '#257de0', officetel: '#f47230', rowhouse: '#00b894', commercial: '#f2a600', apt: '#ee7fac', presale: '#8a5cd6' };
 export const kindLabel = (k: TradeKind) => TRADE_KINDS.find((x) => x.id === k)?.label ?? k;
 
 export interface Trade {
@@ -35,6 +39,8 @@ export interface Trade {
   buildYear: number | null;
   /** 토지: 지목·용도지역 / 상업: 건물 용도 */
   use: string;
+  /** 토지 지분거래 (서버가 표시, 예전 자료는 없음) */
+  share?: boolean;
   lat: number | null;
   lng: number | null;
 }
@@ -51,10 +57,44 @@ export function quantile(xs: number[], q: number): number | null {
 }
 export const median = (xs: number[]) => quantile(xs, 0.5);
 
-export interface KindSummary { kind: TradeKind; count: number; median: number | null; p25: number | null; p75: number | null }
-export function summarize(trades: Trade[], kind: TradeKind): KindSummary {
-  const xs = trades.filter((t) => t.kind === kind).map(pyManwon);
-  return { kind, count: xs.length, median: median(xs), p25: quantile(xs, 0.25), p75: quantile(xs, 0.75) };
+export interface KindSummary {
+  kind: TradeKind; count: number; median: number | null; p25: number | null; p75: number | null;
+  /** 평균 · 최근 1년 최고가 · 가장 최근 거래 (평당 만원) */
+  mean?: number | null; max12?: number | null; max12Ym?: string | null; recent?: number | null; recentYm?: string | null;
+  /** 토지: 비교 조건(지목 대 · 같은 용도지역 · 지분 제외)으로 빠진 거래 수 */
+  excluded?: number;
+}
+
+/** 토지 거래의 지목 · 용도지역 */
+export const landJimok = (t: Pick<Trade, 'use'>) => t.use.split(' · ')[0]?.trim() ?? '';
+export const landZone = (t: Pick<Trade, 'use'>) => t.use.split(' · ')[1]?.trim() ?? '';
+const zkey = (z: string) => z.replace(/\s|지역$/g, '').replace(/지역/g, '');
+/** 우리 땅과 비교할 만한 토지 거래인지: 지목 '대' · 같은 용도지역 · 지분거래 아님 */
+export function landComparable(t: Trade, zoning?: string | null): boolean {
+  if (t.kind !== 'land') return true;
+  if (landJimok(t) !== '대') return false;
+  if (t.share) return false;
+  if (zoning) { const a = zkey(landZone(t)), b = zkey(zoning); if (a && b && !(a.includes(b) || b.includes(a))) return false; }
+  return true;
+}
+/** 오늘 기준 n개월 전 YYYY-MM */
+const monthsAgo = (n: number, today = new Date()) => { const d = new Date(today.getFullYear(), today.getMonth() - n + 1, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+
+/** 종류별 요약. 토지는 zoning을 주면 비교 조건으로 걸러서 계산한다 */
+export function summarize(trades: Trade[], kind: TradeKind, zoning?: string | null): KindSummary {
+  const all = trades.filter((t) => t.kind === kind);
+  const list = kind === 'land' && zoning !== undefined ? all.filter((t) => landComparable(t, zoning)) : all;
+  const xs = list.map(pyManwon);
+  const since = monthsAgo(12);
+  const last12 = list.filter((t) => t.ym >= since);
+  const top = last12.reduce<Trade | null>((a, t) => (!a || pyManwon(t) > pyManwon(a) ? t : a), null);
+  const newest = [...list].sort((a, b) => b.ym.localeCompare(a.ym) || (b.day ?? 0) - (a.day ?? 0))[0] ?? null;
+  const mean = xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : null;
+  return {
+    kind, count: xs.length, median: median(xs), p25: quantile(xs, 0.25), p75: quantile(xs, 0.75),
+    mean, max12: top ? pyManwon(top) : null, max12Ym: top?.ym ?? null, recent: newest ? pyManwon(newest) : null, recentYm: newest?.ym ?? null,
+    excluded: all.length - list.length,
+  };
 }
 
 export interface TradesQuery {
@@ -92,6 +132,7 @@ export const gapText = (g: number | null) => (g == null ? '-' : `${g > 0 ? '+' :
 /** 매출 표의 구분 → 비교할 실거래 종류 */
 export function kindForRow(kind: string): TradeKind | null {
   if (/오피스텔/.test(kind)) return 'officetel';
+  if (/아파트/.test(kind)) return 'apt';
   if (/도시형|다세대|연립|빌라|주택/.test(kind)) return 'rowhouse';
   if (/상가|근생|근린|업무|사무/.test(kind)) return 'commercial';
   return null;
@@ -157,18 +198,21 @@ export function marketGaps(d: FeasibilityData, snap: MarketSnapshot | null): Gap
   const rows: GapRow[] = [];
   const land = sum('land');
   const ourLand = r.land > 0 && r.landPy > 0 ? r.land / r.landPy / 10 : null;
-  rows.push({ key: 'land', label: '토지 매입가 (대지 평당)', ours: ourLand, market: land.median, count: land.count, gap: gapOf(ourLand, land.median), note: ourLand ? '' : '지출 탭의 부지매입비를 넣으면 비교합니다' });
+  const landRef = land.max12 ?? land.median;
+  rows.push({ key: 'land', label: '토지 매입가 (대지 평당) vs 최근 1년 최고가', ours: ourLand, market: landRef, count: land.count, gap: gapOf(ourLand, landRef), note: ourLand ? (land.max12 == null && land.median != null ? '최근 1년 거래가 없어 중위값과 비교' : '') : '토지 매입가를 넣으면 비교합니다' });
   // 매출: 타입별 전용 평당가 (LH 감정가 총액을 직접 넣었으면 전용면적 비율로 나눈다)
   const exclPyTotal = d.rows.reduce((a, x) => a + toPy(x.exclusiveM2) * (Number(x.count) || 0), 0);
+  const exclPyTotalRes = d.rows.filter((x) => kindForRow(x.kind) !== 'commercial').reduce((a, x) => a + toPy(x.exclusiveM2) * (Number(x.count) || 0), 0);
   const override = d.revenueOverride != null && d.revenueOverride > 0 ? d.revenueOverride : null;
   for (const row of d.rows) {
     const k = kindForRow(row.kind);
     if (!k || !row.count || !row.exclusiveM2) continue;
     const m = sum(k);
-    const perExcl = override && exclPyTotal ? override / exclPyTotal / 10 : rowRevenue(row) / row.count / toPy(row.exclusiveM2) / 10;
+    const lhRes = r.lh && kindForRow(row.kind) !== 'commercial' ? exclPyTotalRes : 0;
+    const perExcl = r.lh ? (lhRes ? (r.lh.total - r.lh.retail) / lhRes / 10 : 0) : override && exclPyTotal ? override / exclPyTotal / 10 : rowRevenue(row) / row.count / toPy(row.exclusiveM2) / 10;
     rows.push({
       key: row.id, label: `${row.kind} ${row.type} (전용 평당)`, ours: perExcl || null, market: m.median, count: m.count, gap: gapOf(perExcl || null, m.median),
-      note: !perExcl ? '매출 단가를 넣으면 비교합니다' : k === 'commercial' ? '상가 실거래는 건물면적 기준이라 참고용' : override ? '매출 합계(직접 입력)를 전용면적 비율로 나눈 값' : '',
+      note: !perExcl ? '매출 단가를 넣으면 비교합니다' : k === 'commercial' ? '상가 실거래는 건물면적 기준이라 참고용' : r.lh ? 'LH 매입가(감정가+건물값)를 전용면적으로 나눈 값' : override ? '매출 합계(직접 입력)를 전용면적 비율로 나눈 값' : '',
     });
   }
   return rows;
@@ -181,6 +225,9 @@ export interface RefValues {
   landOfficial: number | null;
   /** 주변 토지 거래 평당 중위 × 대지 평 (천원) */
   landMarket: { value: number; median: number; count: number } | null;
+  /** 최근 1년 최고가 · 평균 (평당 만원 · 대지 전체 천원) */
+  landMax: { perPy: number; value: number; ym: string | null; count: number } | null;
+  landMean: { perPy: number; value: number; count: number } | null;
   /** 매출 줄별: 주변 실거래 전용평당 중위를 공급평당(천원)으로 바꾼 값 */
   rows: { id: string; perSupplyPy: number; median: number; count: number; kindLabel: string }[];
   /** LH: 주변 연립·다세대(없으면 오피스텔) 전용평당 중위 × 전용 평 합계 (천원) */
@@ -193,16 +240,20 @@ export function referenceValues(d: FeasibilityData): RefValues {
   const landPy = toPy(d.landM2);
   const lk = k('land');
   const rows = d.rows.flatMap((r) => {
-    const kind = kindForRow(r.kind);
+    const kind0 = kindForRow(r.kind);
+    const kind = kind0 === 'apt' && k('presale') ? 'presale' : kind0;
     const m = kind ? k(kind) : null;
     if (!m || !r.exclusiveM2 || !r.supplyM2) return [];
     return [{ id: r.id, perSupplyPy: Math.round(m.median! * 10 * (r.exclusiveM2 / r.supplyM2)), median: Math.round(m.median!), count: m.count, kindLabel: kindLabel(kind!) }];
   });
   const lhKind = k('rowhouse') ? 'rowhouse' : k('officetel') ? 'officetel' : null;
+  const lm = snap?.kinds.find((y) => y.kind === 'land') ?? null;
   const exclPy = d.rows.reduce((a, r) => a + toPy(r.exclusiveM2) * (Number(r.count) || 0), 0);
   return {
     landOfficial: land?.officialPrice && d.landM2 > 0 ? Math.round(land.officialPrice * d.landM2 / 1000) : null,
     landMarket: lk && landPy > 0 ? { value: Math.round(lk.median! * 10 * landPy), median: Math.round(lk.median!), count: lk.count } : null,
+    landMax: lm?.max12 != null && landPy > 0 ? { perPy: Math.round(lm.max12), value: Math.round(lm.max12 * 10 * landPy), ym: lm.max12Ym ?? null, count: lm.count } : null,
+    landMean: lm?.mean != null && landPy > 0 ? { perPy: Math.round(lm.mean), value: Math.round(lm.mean * 10 * landPy), count: lm.count } : null,
     rows,
     lhTotal: lhKind && exclPy > 0 ? { value: Math.round(k(lhKind)!.median! * 10 * exclPy), median: Math.round(k(lhKind)!.median!), count: k(lhKind)!.count, kindLabel: kindLabel(lhKind) } : null,
   };

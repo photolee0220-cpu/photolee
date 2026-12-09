@@ -5,7 +5,7 @@ import { api } from '../lib/client';
 import { DEMO_PARCELS } from '../lib/demoFeasibility';
 import { fid, toPy, type FeasibilityData } from '../lib/feasibility';
 import {
-  FIRST_FLOOR_LABEL, REGION_LABEL, SOURCE_LABEL, USE_LABEL, ZONES, computeScale, defaultScale, northGapAt, zoneLimit, zoneOf, zoningOfLand,
+  FIRST_FLOOR_LABEL, REGION_LABEL, SOURCE_LABEL, USE_LABEL, ZONES, computeScale, defaultScale, isHousing, northGapAt, sunlightText, zoneLimit, zoneOf, zoningOfLand,
   type BuildingUse, type FirstFloor, type LandInfo, type Region, type ScaleInput, type ScaleResult, type Source,
 } from '../lib/siteScale';
 import { useStore } from '../state/store';
@@ -58,7 +58,7 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
           scale: {
             ...defaultScale(found),
             // 이미 고친 설계 조건은 그대로 두고, 땅에서 나온 값만 바꾼다
-            ...(prev ? { use: prev.use, firstFloor: prev.firstFloor, firstHeight: prev.firstHeight, floorHeight: prev.floorHeight, unitM2: prev.unitM2, efficiency: prev.efficiency, basements: prev.basements, basementRatio: prev.basementRatio, parkingPerUnit: prev.parkingPerUnit, retailPerCar: prev.retailPerCar } : {}),
+            ...(prev ? { use: prev.use, firstFloor: prev.firstFloor, firstHeight: prev.firstHeight, floorHeight: prev.floorHeight, unitM2: prev.unitM2, efficiency: prev.efficiency, basements: prev.basements, basementRatio: prev.basementRatio, parkingAuto: prev.parkingAuto, parkingPerUnit: prev.parkingPerUnit, retailPerCar: prev.retailPerCar, tempFar: prev.tempFar } : {}),
             ...(demo ? { widthEW: demo.dims[0], depthNS: demo.dims[1] } : {}),
           },
         };
@@ -84,9 +84,10 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
       x.coverage = r1(r.appliedCov); x.far = r1(r.appliedFar); x.buildingM2 = r1(r.buildingM2);
       x.aboveM2 = r1(r.aboveM2); x.belowM2 = r1(r.belowM2);
       x.scale = `지하${s.basements} / 지상${r.floorsAbove}`; x.parking = r.parkingNeed;
+      x.retailM2 = r1(r.retailM2);
       if (replaceRows) {
         const first = x.rows[0];
-        x.rows = [{ id: fid('rv'), kind: USE_LABEL[s.use], type: `${s.unitM2}㎡`, exclusiveM2: s.unitM2, supplyM2: r1(s.unitM2 / ((s.efficiency || 100) / 100)), count: r.units, priceMode: first?.priceMode ?? (x.mode === 'sale' ? 'pyeong' : 'unit'), price: first?.price ?? 0 }];
+        x.rows = r.units > 0 ? [{ id: fid('rv'), kind: x.mode === 'lh' ? `${USE_LABEL[s.use]} (LH 매입)` : USE_LABEL[s.use], type: `${s.unitM2}㎡`, exclusiveM2: s.unitM2, supplyM2: r1(s.unitM2 / ((s.efficiency || 100) / 100)), count: r.units, priceMode: first?.priceMode ?? (x.mode === 'sale' ? 'pyeong' : 'unit'), price: first?.price ?? 0 }] : [];
         if (r.retailM2 > 0) x.rows.push({ id: fid('rv'), kind: '근린생활시설', type: '1층', exclusiveM2: r1(r.retailM2 * 0.8), supplyM2: r1(r.retailM2), count: 1, priceMode: 'pyeong', price: 0 });
       }
     });
@@ -94,8 +95,10 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
     onApplied();
   };
 
-  const limit = zoneLimit(s.zoning, s.region, s.lawdCd);
+  const limit = zoneLimit(s.zoning, s.region, s.lawdCd, s.tempFar !== false);
   const zone = zoneOf(s.zoning);
+  const baseLimit = zoneLimit(s.zoning, s.region, s.lawdCd, false);
+  const counts = { ok: r.checks.filter((c) => c.status === 'ok').length, note: r.checks.filter((c) => c.status === 'note').length, warn: r.checks.filter((c) => c.status === 'warn').length + ((land?.plans ?? []).length ? 1 : 0) };
 
   return (
     <div className="grid gap-4">
@@ -155,6 +158,9 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
               <Field label={`건폐율${limit ? ` (기준 ${limit.cov}%)` : ''}`} hint="비우면 기준값"><NumInput value={s.coverage} placeholder={limit ? String(limit.cov) : ''} onChange={(v) => setS({ coverage: v })} onEmpty={() => setS({ coverage: null })} suffix="%" /></Field>
               <Field label={`용적률${limit ? ` (기준 ${limit.far}%)` : ''}`} hint="지구단위계획 완화 등"><NumInput value={s.far} placeholder={limit ? String(limit.far) : ''} onChange={(v) => setS({ far: v })} onEmpty={() => setS({ far: null })} suffix="%" /></Field>
             </div>
+            {(limit?.temp || (s.tempFar === false && baseLimit && zoneLimit(s.zoning, s.region, s.lawdCd, true)?.temp)) && (
+              <Toggle checked={s.tempFar !== false} onChange={(v) => setS({ tempFar: v })} label={<>서울 용적률 한시 완화 적용 <span className="text-ink-3">(2028-05-18까지 허가·신고 · 전용 85㎡ 이하)</span></>} />
+            )}
             <div className="border-t border-line pt-3" />
             <Field label="건물 용도">
               <Select value={s.use} onChange={(e) => setS({ use: e.target.value as BuildingUse })} className="!h-9">
@@ -171,9 +177,23 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
               <Field label="전용률"><NumInput value={s.efficiency} onChange={(v) => setS({ efficiency: v })} suffix="%" /></Field>
               <Field label="지하 층수"><NumInput value={s.basements} onChange={(v) => setS({ basements: Math.min(6, Math.round(v)) })} suffix="층" /></Field>
               <Field label="지하 한 층 (대지 대비)"><NumInput value={s.basementRatio} onChange={(v) => setS({ basementRatio: v })} suffix="%" /></Field>
-              <Field label="세대당 주차"><NumInput value={s.parkingPerUnit} onChange={(v) => setS({ parkingPerUnit: v })} suffix="대" /></Field>
-              <Field label="근생 주차 (㎡당 1대)"><NumInput value={s.retailPerCar} onChange={(v) => setS({ retailPerCar: v })} suffix="㎡" /></Field>
             </div>
+            <Toggle checked={s.parkingAuto !== false} onChange={(v) => setS({ parkingAuto: v })} label="주차 대수를 법정 기준으로 계산" />
+            {s.parkingAuto === false && (
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="세대당 주차"><NumInput value={s.parkingPerUnit} onChange={(v) => setS({ parkingPerUnit: v })} suffix="대" /></Field>
+                <Field label="근생·업무 주차 기준">
+                  <Select value={[134, 100, 150, 200].includes(s.retailPerCar) ? String(s.retailPerCar) : 'x'} onChange={(e) => { if (e.target.value !== 'x') setS({ retailPerCar: Number(e.target.value) }); }} className="!h-9">
+                    <option value="134">서울 근생·숙박 134㎡당 1대</option>
+                    <option value="100">서울 업무 100㎡당 1대</option>
+                    <option value="150">조례 150㎡당 1대</option>
+                    <option value="200">주차장법 근생 200㎡당 1대</option>
+                    <option value="x">직접 입력</option>
+                  </Select>
+                </Field>
+                <Field label="근생 ㎡당 1대 (직접)"><NumInput value={s.retailPerCar} onChange={(v) => setS({ retailPerCar: v })} suffix="㎡" /></Field>
+              </div>
+            )}
             <div className="border-t border-line pt-3" />
             <Toggle checked={s.sunlight} onChange={(v) => setS({ sunlight: v })} label="정북 일조 사선 반영 (주거지역)" disabled={!zone?.residential} />
             {s.sunlight && zone?.residential && (
@@ -191,11 +211,23 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
         {/* 결과 */}
         <div className="grid content-start gap-4 [&>*]:min-w-0">
           <Card className="p-4 sm:p-5">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <Kpi label="규모" v={`지상 ${r.floorsAbove}층`} sub={s.basements ? `지하 ${s.basements}층 · 높이 ${r.height.toFixed(1)}m` : `높이 ${r.height.toFixed(1)}m`} />
-              <Kpi label="연면적" v={m2(r.totalM2)} sub={py(r.totalM2)} />
-              <Kpi label="세대수" v={`${r.units}세대`} sub={r.retailM2 ? `근생 ${m2(r.retailM2)}` : USE_LABEL[s.use]} />
-              <Kpi label="주차 (필요/개략 배치)" v={`${r.parkingNeed} / ${r.parkingSupply}대`} sub={r.parkingSupply >= r.parkingNeed ? '배치 가능' : '자리 부족 — 지하 추가 검토'} tone={r.parkingSupply >= r.parkingNeed ? 'ok' : 'danger'} />
+            <p className="text-[12.5px] font-semibold text-brand">검토 결과</p>
+            <p className="mt-0.5 text-[18px] font-extrabold leading-snug tracking-[-0.02em] sm:text-[20px]">{r.headline}</p>
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Kpi label="대지면적" v={m2(s.landM2)} sub={py(s.landM2)} />
+              <Kpi label="용도지역" v={zone?.name.replace('지역', '') ?? '확인 필요'} sub={limit?.city ?? REGION_LABEL[s.region]} />
+              <Kpi label="연면적 (지상+지하)" v={m2(r.totalM2)} sub={`${py(r.totalM2)} · 용적률용 ${m2(r.farGfaM2)}`} />
+              <Kpi label="층수" v={`지상 ${r.floorsAbove}층`} sub={s.basements ? `지하 ${s.basements}층 · 높이 ${r.height.toFixed(1)}m` : `높이 ${r.height.toFixed(1)}m`} />
+            </div>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              <LimitCard label="건폐율" limit={s.coverage ?? limit?.cov ?? null} applied={r.appliedCov} rule={s.coverage != null ? '직접 입력' : limit?.rule ?? '용도지역 확인 필요'} />
+              <LimitCard label="용적률" limit={s.far ?? limit?.far ?? null} applied={r.appliedFar} rule={s.far != null ? '직접 입력' : limit?.temp ? `${limit.rule} → 한시 완화 ${limit.far}% (${limit.temp.rule})` : limit?.rule ?? '용도지역 확인 필요'} badge={s.far == null && limit?.temp ? `조례 ${limit.temp.baseFar}% → ${limit.far}%` : undefined} />
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Kpi label={isHousing(s.use) ? '예상 세대수' : '근생 면적'} v={isHousing(s.use) ? `${r.units}세대` : m2(r.retailM2)} sub={isHousing(s.use) ? `평균 전용 ${s.unitM2}㎡ · ${USE_LABEL[s.use]}` : py(r.retailM2)} />
+              <Kpi label="주차 (법정/개략 배치)" v={`${r.parkingNeed} / ${r.parkingSupply}대`} sub={r.parkingSupply >= r.parkingNeed ? '배치 가능' : '자리 부족 — 지하 추가'} tone={r.parkingSupply >= r.parkingNeed ? 'ok' : 'danger'} />
+              <Kpi label="조경" v={r.landscapeM2 ? m2(r.landscapeM2) : '—'} sub={r.landscapeM2 ? `대지의 ${Math.round((r.landscapeM2 / (r.netLandM2 || 1)) * 100)}%` : '의무 없음'} />
+              <Kpi label="승강기" v={r.elevator ? '설치 의무' : '의무 아님'} sub="건축법 §64" />
             </div>
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
               <p className="text-[12.5px] text-ink-3">용적률 {r.appliedFar.toFixed(1)}% · 건폐율 {r.appliedCov.toFixed(1)}% · {r.stop}</p>
@@ -224,24 +256,26 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
           </Card>
 
           <Card className="p-0">
-            <h3 className="px-4 pt-4 text-[15px] font-bold sm:px-5">층별 면적</h3>
+            <h3 className="px-4 pt-4 text-[15px] font-bold sm:px-5">층별 면적 <span className="text-[12px] font-normal text-ink-3">전용은 전용률 {s.efficiency}% 가정 (근생 80%)</span></h3>
             <div className="overflow-x-auto px-4 pb-4 pt-2 scrollbar-thin sm:px-5">
-              <table className="w-full min-w-[460px] text-sm">
+              <table className="w-full min-w-[600px] text-sm">
                 <thead><tr className="border-b border-line text-left text-[12px] text-ink-3">
-                  <th className="py-1.5 font-semibold">층</th><th className="font-semibold">용도</th><th className="text-right font-semibold">면적(평)</th><th className="text-right font-semibold">면적(㎡)</th><th className="text-right font-semibold">세대</th><th className="text-right font-semibold">정북 띄움</th>
+                  <th className="py-1.5 font-semibold">층</th><th className="font-semibold">용도</th><th className="text-right font-semibold">면적(㎡)</th><th className="text-right font-semibold">면적(평)</th><th className="text-right font-semibold">전용(㎡)</th><th className="text-right font-semibold">세대·호실</th><th className="text-right font-semibold">층고</th><th className="text-right font-semibold">정북 띄움</th>
                 </tr></thead>
                 <tbody>
                   {[...r.floors].reverse().map((f) => (
                     <tr key={f.label} className="border-b border-line last:border-0">
                       <td className="py-1.5 font-semibold">{f.label}</td>
                       <td>{f.use}{!f.counted && f.level > 0 && <span className="ml-1 text-[11.5px] text-ink-3">(용적률 제외)</span>}</td>
-                      <td className="text-right tabular-nums">{toPy(f.areaM2).toFixed(1)}</td>
                       <td className="text-right tabular-nums">{f.areaM2.toFixed(1)}</td>
-                      <td className="text-right tabular-nums">{f.units || '—'}</td>
+                      <td className="text-right tabular-nums">{toPy(f.areaM2).toFixed(1)}</td>
+                      <td className="text-right tabular-nums text-ink-2">{f.exclM2 ? f.exclM2.toFixed(1) : '—'}</td>
+                      <td className="text-right tabular-nums">{f.units || (f.use === '근린생활시설' ? '1' : '—')}</td>
+                      <td className="text-right tabular-nums text-ink-3">{f.level > 0 ? `${f.height.toFixed(1)}m` : '—'}</td>
                       <td className="text-right tabular-nums text-ink-3">{f.northGap != null ? `${f.northGap.toFixed(1)}m` : '—'}</td>
                     </tr>
                   ))}
-                  <tr className="bg-sunken font-semibold"><td className="py-1.5 pl-1">합계</td><td /><td className="text-right tabular-nums">{toPy(r.totalM2).toFixed(1)}</td><td className="text-right tabular-nums">{r.totalM2.toFixed(1)}</td><td className="text-right tabular-nums">{r.units}</td><td /></tr>
+                  <tr className="bg-sunken font-semibold"><td className="py-1.5 pl-1">합계</td><td /><td className="text-right tabular-nums">{r.totalM2.toFixed(1)}</td><td className="text-right tabular-nums">{toPy(r.totalM2).toFixed(1)}</td><td className="text-right tabular-nums">{r.floors.reduce((a, f) => a + f.exclM2, 0).toFixed(1)}</td><td className="text-right tabular-nums">{r.units}</td><td /><td /></tr>
                 </tbody>
               </table>
             </div>
@@ -250,8 +284,13 @@ export function ScaleTab({ d, setData, onApplied }: { d: FeasibilityData; setDat
           {r.usedSunlight && <Drawings s={s} r={r} />}
 
           <Card className="p-4 sm:p-5">
-            <h3 className="mb-1 text-[15px] font-bold">법규 검토</h3>
-            <p className="mb-3 text-[12.5px] text-ink-3">값마다 출처를 붙였습니다. <b>가정</b>·<b>확인 필요</b>는 설계 단계에서 다시 봐야 하는 값입니다.</p>
+            <div className="mb-1 flex flex-wrap items-center gap-2">
+              <h3 className="text-[15px] font-bold">법규 검토 · 별도 검토</h3>
+              <span className="rounded-full bg-ok-soft px-2 py-0.5 text-[11.5px] font-bold text-ok">✓ 충족 {counts.ok}</span>
+              <span className="rounded-full bg-sunken px-2 py-0.5 text-[11.5px] font-bold text-ink-2">ⓘ 확인 {counts.note}</span>
+              <span className="rounded-full bg-warn-soft px-2 py-0.5 text-[11.5px] font-bold text-warn">⚠ 주의 {counts.warn}</span>
+            </div>
+            <p className="mb-3 text-[12.5px] text-ink-3">값마다 출처를 붙였습니다. 법·조례 숫자는 [설정 → 법규 기준표]에서 근거와 확인일을 볼 수 있습니다.</p>
             <ul className="grid gap-2">
               {r.checks.map((c) => (
                 <li key={c.item} className="flex items-start gap-2.5 rounded-lg bg-sunken px-3 py-2">
@@ -295,6 +334,20 @@ export function explainLookup(raw: string, query: string): { msg: string; tips: 
     return { msg: '브이월드에 이 주소가 없습니다.', tips };
   }
   return { msg: base || raw, tips };
+}
+
+function LimitCard({ label, limit, applied, rule, badge }: { label: string; limit: number | null; applied: number; rule: string; badge?: string }) {
+  return (
+    <div className="min-w-0 rounded-xl border border-line px-3 py-2">
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <span className="text-[12px] text-ink-3">{label}</span>
+        <b className="text-[18px] tabular-nums">{limit == null ? '—' : `${limit}%`}</b>
+        <span className="text-[12px] text-ink-3">적용 {applied.toFixed(1)}%</span>
+        {badge && <span className="rounded bg-brand-soft px-1.5 text-[11px] font-semibold text-brand-ink">{badge}</span>}
+      </div>
+      <div className="mt-0.5 text-[11.5px] leading-snug text-ink-3">{rule}</div>
+    </div>
+  );
 }
 
 const Group = ({ label, children }: { label: string; children: ReactNode }) => (
@@ -428,7 +481,9 @@ function Drawings({ s, r }: { s: ScaleInput; r: ScaleResult }) {
     bottom = f.top;
     return b;
   });
-  const env: string[] = [`${X(D - 1.5)},${Y(0)}`, `${X(D - 1.5)},${Y(10)}`, `${X(D - 5)},${Y(10)}`, `${X(D - H / 2)},${Y(H)}`];
+  // 정북 사선: 높이를 조금씩 올리며 띄움 거리를 따라 그린다 (구간이 바뀌는 곳에서 꺾임)
+  const env: string[] = [];
+  for (let h = 0; h <= H + 0.01; h += 0.25) env.push(`${X(Math.max(0, D - northGapAt(Math.max(h, 0.01), s.region)))},${Y(h)}`);
   // 배치: 가장 넓은 층 바닥
   const typical = blocks.reduce((a, b) => (b.w > a.w ? b : a), blocks[0] ?? { x: 0, w: 0 } as never);
   const pw = 220, ph = 260, pk = Math.min((pw - 40) / W, (ph - 50) / D);
@@ -436,7 +491,7 @@ function Drawings({ s, r }: { s: ScaleInput; r: ScaleResult }) {
   return (
     <Card className="p-4 sm:p-5">
       <h3 className="mb-1 text-[15px] font-bold">단면 · 배치 (개략)</h3>
-      <p className="mb-3 text-[12.5px] text-ink-3">점선은 정북 일조 사선 (높이 10m까지 1.5m, 그 위는 높이의 1/2 띄움). 층마다 북쪽이 물러납니다.</p>
+      <p className="mb-3 text-[12.5px] text-ink-3">점선은 정북 일조 사선 ({sunlightText(s.region)}). 층마다 북쪽이 물러납니다.</p>
       <div className="grid gap-4 sm:grid-cols-[1fr_220px]">
         <svg viewBox={`0 0 ${sw} ${sh}`} className="w-full rounded-lg border border-line bg-surface" role="img" aria-label="단면도">
           <line x1={X(0)} y1={Y(0)} x2={X(D)} y2={Y(0)} stroke="currentColor" className="text-ink-3" />
@@ -460,7 +515,7 @@ function Drawings({ s, r }: { s: ScaleInput; r: ScaleResult }) {
           <text x={PX(W) - 2} y={PY(0) + 10} textAnchor="end" className="fill-ink-3 text-[9px]">{W}×{D}m</text>
         </svg>
       </div>
-      <p className="mt-2 text-[12px] text-ink-3">정북 띄움: 높이 {above.length ? above[above.length - 1].top.toFixed(1) : 0}m에서 {northGapAt(above.length ? above[above.length - 1].top : 0).toFixed(1)}m</p>
+      <p className="mt-2 text-[12px] text-ink-3">정북 띄움: 높이 {above.length ? above[above.length - 1].top.toFixed(1) : 0}m에서 {northGapAt(above.length ? above[above.length - 1].top : 0, s.region).toFixed(1)}m</p>
     </Card>
   );
 }

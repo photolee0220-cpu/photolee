@@ -10,7 +10,9 @@ function rng(seed: string) {
 }
 
 /** 평당 만원 기준값 (지역 시드로 조금씩 다르게) */
-const BASE: Record<TradeKind, number> = { land: 2600, officetel: 4300, rowhouse: 3800, commercial: 4800 };
+const BASE: Record<TradeKind, number> = { land: 2600, officetel: 4300, rowhouse: 3800, commercial: 4800, apt: 5200, presale: 5900 };
+/** 체험판 필지별 용도지역 (토지 거래 예시를 섞을 때 씀) */
+const DEMO_ZONE: Record<string, string> = { '11000': '제3종일반주거', '11001': '제2종일반주거', '41000': '일반상업', '41001': '제2종일반주거' };
 
 /** 체험판 필지 위치 (배경지도 없이 상대 위치만 쓴다) */
 export const DEMO_CENTER: Record<string, { lat: number; lng: number }> = {
@@ -28,20 +30,21 @@ export function demoTrades(q: TradesQuery, today: string): TradesResult {
   const trades: Trade[] = [];
   let n = 0;
   for (const kind of q.kinds) {
-    const per = kind === 'land' ? 0.6 : kind === 'commercial' ? 0.5 : 1.6;
+    const per = kind === 'land' ? 0.9 : kind === 'commercial' || kind === 'presale' ? 0.5 : kind === 'apt' ? 1.2 : 1.6;
     months.forEach((ym, mi) => {
       const k = Math.floor(per + r() * per * 1.5);
       for (let i = 0; i < k; i++) {
         const trend = 1 + (mi - months.length) * 0.003;
         const unitPy = BASE[kind] * scale * trend * (0.8 + r() * 0.4);
-        const area = kind === 'land' ? 120 + r() * 380 : kind === 'commercial' ? 60 + r() * 240 : 18 + r() * 40;
+        const area = kind === 'land' ? 120 + r() * 380 : kind === 'commercial' ? 60 + r() * 240 : kind === 'apt' || kind === 'presale' ? 59 + r() * 26 : 18 + r() * 40;
         const jibun = kind === 'land' ? `${Math.floor(1 + r() * 9)}**` : `${Math.floor(10 + r() * 600)}-${Math.floor(1 + r() * 30)}`;
         trades.push({
           id: `dt${n++}`, kind, ym, day: Math.floor(1 + r() * 27), dong: q.dong, jibun,
-          name: kind === 'officetel' ? `예시오피스텔${Math.floor(1 + r() * 6)}` : kind === 'rowhouse' ? `예시빌라${Math.floor(1 + r() * 9)}` : '',
+          name: kind === 'officetel' ? `예시오피스텔${Math.floor(1 + r() * 6)}` : kind === 'rowhouse' ? `예시빌라${Math.floor(1 + r() * 9)}` : kind === 'apt' || kind === 'presale' ? `예시아파트${Math.floor(1 + r() * 4)}` : '',
           areaM2: Math.round(area * 10) / 10, priceManwon: Math.round(unitPy * toPy(area) / 10) * 10,
           floor: kind === 'land' ? null : Math.floor(1 + r() * 12), buildYear: kind === 'land' ? null : Math.floor(1995 + r() * 30),
-          use: kind === 'land' ? (r() > 0.3 ? '대 · 제2종일반주거' : '대 · 제3종일반주거') : kind === 'commercial' ? (r() > 0.5 ? '제2종근린생활' : '업무') : '',
+          use: kind === 'land' ? demoLandUse(r, DEMO_ZONE[q.lawdCd] ?? '제2종일반주거') : kind === 'commercial' ? (r() > 0.5 ? '제2종근린생활' : '업무') : '',
+          ...(kind === 'land' ? { share: r() < 0.15 } : {}),
           lat: kind === 'land' ? null : center.lat + (r() - 0.5) * 0.012, lng: kind === 'land' ? null : center.lng + (r() - 0.5) * 0.015,
         });
       }
@@ -52,6 +55,14 @@ export function demoTrades(q: TradesQuery, today: string): TradesResult {
     from: months[0], to: months[months.length - 1], site: center, source: 'demo',
     note: '체험판: 가상의 거래입니다. 토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다.', fetchedAt: new Date().toISOString(),
   };
+}
+
+/** 체험판 토지 거래: 대지가 대부분이지만 전·답·임야와 다른 용도지역도 섞는다 (비교 조건 거르기를 보여 주려고) */
+function demoLandUse(r: () => number, zone: string): string {
+  const j = r();
+  const jimok = j < 0.72 ? '대' : j < 0.84 ? '전' : j < 0.92 ? '답' : '임야';
+  const z = r() < 0.7 ? zone : ['제1종일반주거', '제2종일반주거', '제3종일반주거', '자연녹지'][Math.floor(r() * 4)];
+  return `${jimok} · ${z}`;
 }
 
 export function demoMarket(kind: TradeKind, today: string): MarketResult {

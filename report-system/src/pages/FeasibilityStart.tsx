@@ -16,7 +16,7 @@ import { smallInput } from './feasibilityUi';
  */
 
 const ICON: Record<ProductType, ReactNode> = {
-  lh: <Landmark size={20} />, officetel: <Building2 size={20} />, dosi: <Home size={20} />, retail: <Store size={20} />,
+  lh: <Landmark size={20} />, sale: <Building2 size={20} />, officetel: <Building2 size={20} />, dosi: <Home size={20} />, retail: <Store size={20} />,
 };
 
 export function StartCard({ settings, onCreated }: { settings: FeasibilitySettings; onCreated(p: FeasibilityProject): void }) {
@@ -57,11 +57,11 @@ export function StartCard({ settings, onCreated }: { settings: FeasibilitySettin
         <h2 className="text-center text-[24px] font-extrabold leading-tight tracking-[-0.03em] sm:text-[30px]">
           주소만 넣으면, <span className="text-brand">사업수지 초안</span>이 나옵니다.
         </h2>
-        <p className="mt-2 text-center text-[13.5px] text-ink-3">공공데이터(토지·건물·실거래)와 법규로 계산할 수 있는 칸을 채웁니다. 토지 매입가와 분양가·감정가는 참고값을 보고 직접 넣습니다.</p>
+        <p className="mt-2 text-center text-[13.5px] text-ink-3">공공데이터(토지·건물·실거래)와 법규로 계산할 수 있는 칸을 채웁니다. 건물 용도(도시형·오피스텔·아파트·근생)와 층수는 다음 [규모·토지]에서 고릅니다.</p>
 
         <div className="mx-auto mt-6 max-w-[760px]">
           <p className="mb-2 text-[12.5px] font-semibold text-ink-3">사업 유형</p>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="사업 유형">
+          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="사업 유형">
             {PRODUCTS.map((p) => (
               <button key={p.id} type="button" role="radio" aria-checked={product === p.id} onClick={() => setProduct(p.id)}
                 className={cx('relative rounded-xl border px-3 py-3 text-left transition-colors',

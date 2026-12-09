@@ -43,6 +43,8 @@ export function createSupabaseFeasibility(sb: SupabaseClient): FeasibilityApi {
         rates: v.rates ?? undefined, itemsOn: v.itemsOn ?? undefined, finance: v.finance ?? undefined,
         constructionMarginPct: v.constructionMarginPct == null || v.constructionMarginPct === '' ? null : Number(v.constructionMarginPct),
         newsKeywords: Array.isArray(v.newsKeywords) ? v.newsKeywords : undefined,
+        target: v.target == null || v.target === '' ? undefined : Number(v.target),
+        lawRules: v.lawRules && typeof v.lawRules === 'object' ? v.lawRules : undefined,
       };
     },
     async saveSettings(s: FeasibilitySettings) {
@@ -95,6 +97,12 @@ export function createSupabaseFeasibility(sb: SupabaseClient): FeasibilityApi {
         items: rows.map((r) => ({ id: r.id, kind: r.kind, title: r.title, url: r.url, source: r.source ?? '', publishedAt: r.published_at, keyword: r.keyword ?? '' })),
         updatedAt: ((st.data as Row | null)?.value?.updatedAt as string) ?? null, source: 'public' as const,
       };
+    },
+    // 법령·조례 개정 감시: 서버가 매주 법제처 API로 확인해 기록해 둔 것
+    async lawWatch() {
+      const { data } = await sb.from('app_settings').select('value').eq('key', 'law_watch').maybeSingle();
+      const v = (data as Row | null)?.value as Row | undefined;
+      return v ? { checkedAt: v.checkedAt ?? null, items: v.items ?? {}, error: v.error ?? null } : null;
     },
     async mapKey() {
       try { return ((await fn({ mode: 'map-key' }, '')).key as string) || null; } catch { return null; }

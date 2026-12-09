@@ -1,6 +1,6 @@
 import { blankData, fid, toPy, type FeasibilityData, type FeasibilitySettings, type ProductType, type RevenueRow } from './feasibility';
 import { TRADE_KINDS, summarize, type BuildingInfo, type MarketSnapshot, type TradesResult } from './market';
-import { computeScale, defaultScale, type BuildingUse, type FirstFloor, type LandInfo, type ScaleInput } from './siteScale';
+import { USE_LABEL, computeScale, defaultScale, type BuildingUse, type FirstFloor, type LandInfo, type ScaleInput } from './siteScale';
 
 /**
  * 짓다처럼: 주소 + 상품만 고르면 → 토지 정보 → 규모 → 주변 시세 → 수지표를 한 번에 채운다
@@ -21,6 +21,7 @@ export type StepState = 'wait' | 'run' | 'ok' | 'skip';
 /** 상품별 규모 검토 가정 */
 const PRODUCT_SCALE: Record<ProductType, { use: BuildingUse; firstFloor: FirstFloor; unitM2: number; efficiency: number }> = {
   lh: { use: 'dosi', firstFloor: 'piloti', unitM2: 30, efficiency: 65 },
+  sale: { use: 'dosi', firstFloor: 'piloti', unitM2: 27, efficiency: 65 },
   officetel: { use: 'officetel', firstFloor: 'retail', unitM2: 27, efficiency: 55 },
   dosi: { use: 'dosi', firstFloor: 'piloti', unitM2: 27, efficiency: 65 },
   retail: { use: 'retail', firstFloor: 'retail', unitM2: 50, efficiency: 80 },
@@ -42,20 +43,21 @@ export function fillData(o: {
   d.coverage = r1(sc.appliedCov); d.far = r1(sc.appliedFar); d.buildingM2 = r1(sc.buildingM2);
   d.aboveM2 = r1(sc.aboveM2); d.belowM2 = r1(sc.belowM2);
   d.scale = `지하${s.basements} / 지상${sc.floorsAbove}`; d.parking = sc.parkingNeed;
+  d.retailM2 = r1(sc.retailM2);
   d.site = { land: o.land, scale: s };
 
   // 시세 요약
-  const kinds = o.trades ? TRADE_KINDS.map((k) => summarize(o.trades!.trades, k.id)) : [];
+  const kinds = o.trades ? TRADE_KINDS.map((k) => summarize(o.trades!.trades, k.id, k.id === 'land' ? s.zoning : undefined)) : [];
   if (o.trades) d.market = { at: o.trades.fetchedAt, months: 24, dong: o.land?.dong ?? '', kinds, source: o.trades.source } satisfies MarketSnapshot;
 
   // 매출 표: 규모 검토의 세대수·면적만 채운다. 분양가·감정가는 사람이 넣는다 (주변 실거래는 참고값으로 화면에 보여 줌)
   const supply = s.efficiency > 0 ? r1(s.unitM2 / (s.efficiency / 100)) : s.unitM2;
   const rows: RevenueRow[] = [];
-  const resLabel = o.product === 'officetel' ? '오피스텔' : o.product === 'lh' ? '도시형생활주택 (LH 매입)' : '도시형생활주택';
+  const resLabel = o.product === 'lh' ? `${USE_LABEL[s.use]} (LH 매입)` : USE_LABEL[s.use];
   if (sc.units > 0) rows.push({ id: fid('rv'), kind: resLabel, type: `${s.unitM2}㎡`, exclusiveM2: s.unitM2, supplyM2: supply, count: sc.units, priceMode: o.product === 'lh' ? 'unit' : 'pyeong', price: 0, src: o.product === 'lh' ? 'scale' : 'need' });
   if (sc.retailM2 > 0) rows.push({ id: fid('rv'), kind: '근린생활시설', type: '상가', exclusiveM2: r1(sc.retailM2 * 0.8), supplyM2: r1(sc.retailM2), count: 1, priceMode: 'pyeong', price: 0, src: 'need' });
   if (rows.length) d.rows = rows;
-  if (o.product === 'lh') d.overrideSrc = 'need';
+
 
   // 지출: 토지 매입가는 사람이 넣는다 (공시지가·주변 토지 거래는 참고값으로 화면에 보여 줌)
   const landItem = d.groups.flatMap((g) => g.items).find((i) => i.isLand);

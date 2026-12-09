@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, BarChart3 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Badge, Card, cx, Empty, Segmented, Spinner } from '../components/ui';
 import { api } from '../lib/client';
-import { REGIONS, TRADE_KINDS, prevQuarter, quarterLabel, quarterOf, type MarketResult, type MarketStat, type TradeKind } from '../lib/market';
+import { REGIONS, MARKET_TRADE_KINDS as TRADE_KINDS, prevQuarter, quarterLabel, quarterOf, type MarketResult, type MarketStat, type TradeKind } from '../lib/market';
 import { todayIso } from '../lib/week';
 import { useStore } from '../state/store';
 

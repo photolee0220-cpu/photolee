@@ -1172,15 +1172,20 @@ async function land(body: Record<string, unknown>, authHeader: string): Promise<
 // 키: DATA_GO_KR_KEY (공공데이터포털 일반 인증키, Decoding 키). 실거래가 원자료는 만원 단위
 // 한 번 받은 '시군구 × 종류 × 달' 자료는 market_trades에 보관한다 (지난 달은 다시 안 받고, 최근 석 달은 7일마다 새로)
 
-type TradeKind = 'land' | 'officetel' | 'rowhouse' | 'commercial';
+type TradeKind = 'land' | 'officetel' | 'rowhouse' | 'commercial' | 'apt' | 'presale';
 const RTMS: Record<TradeKind, string> = {
   land: 'RTMSDataSvcLandTrade/getRTMSDataSvcLandTrade',
   officetel: 'RTMSDataSvcOffiTrade/getRTMSDataSvcOffiTrade',
   // 연립다세대만 서비스 주소 끝에 2가 붙는다 (공공데이터포털 15126467 명세)
   rowhouse: 'RTMSDataSvcRHTrade2/getRTMSDataSvcRHTrade2',
   commercial: 'RTMSDataSvcNrgTrade/getRTMSDataSvcNrgTrade',
+  apt: 'RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade',
+  presale: 'RTMSDataSvcSilvTrade/getRTMSDataSvcSilvTrade',
 };
+/** 사업지 주변 거래로 보는 종류 */
 const KINDS = Object.keys(RTMS) as TradeKind[];
+/** 지역별 시장 동향(매일 모으기)에 쓰는 종류: 아파트·분양권은 양이 많아 빼고 사업지 주변 조회에서만 본다 */
+const MARKET_KINDS: TradeKind[] = ['land', 'officetel', 'rowhouse', 'commercial'];
 /** 시장 동향에서 모으는 지역 (화면의 REGIONS와 같은 목록) */
 const MARKET_REGIONS = ['11110', '11140', '11170', '11200', '11215', '11230', '11260', '11290', '11305', '11320', '11350', '11380', '11410', '11440', '11470', '11500', '11530', '11545', '11560', '11590', '11620', '11650', '11680', '11710', '11740',
   '41111', '41113', '41115', '41117', '41131', '41133', '41135', '41150', '41171', '41173', '41210', '41220', '41271', '41273', '41281', '41285', '41287', '41290', '41310', '41360', '41370', '41390', '41410', '41430', '41450', '41461', '41463', '41465', '41480', '41500', '41570', '41610'];
@@ -1209,7 +1214,8 @@ async function rtmsMonth(kind: TradeKind, lawdCd: string, ym: string): Promise<R
       const area = kind === 'land' ? num(it.dealArea) : kind === 'commercial' ? num(it.buildingAr) : num(it.excluUseAr);
       out.push({
         ym, day: num(it.dealDay) || null, dong: (it.umdNm ?? '').trim(), jibun: (it.jibun ?? '').trim(),
-        name: (it.offiNm ?? it.mhouseNm ?? '').trim(), areaM2: area, priceManwon: num(it.dealAmount),
+        name: (it.offiNm ?? it.mhouseNm ?? it.aptNm ?? '').trim(), areaM2: area, priceManwon: num(it.dealAmount),
+        ...(kind === 'land' ? { share: /지분/.test(it.shareDealingType ?? '') } : {}),
         floor: it.floor ? num(it.floor) : null, buildYear: it.buildYear ? num(it.buildYear) : null,
         use: kind === 'land' ? [it.jimok, it.landUse].filter(Boolean).join(' · ') : kind === 'commercial' ? (it.buildingUse ?? '') : '',
       });
@@ -1224,7 +1230,9 @@ async function rtmsMonth(kind: TradeKind, lawdCd: string, ym: string): Promise<R
 async function rtmsCached(service: Db, kind: TradeKind, lawdCd: string, ym: string, force = false): Promise<Record<string, unknown>[]> {
   const { data } = await service.from('market_trades').select('rows, fetched_at').eq('lawd_cd', lawdCd).eq('kind', kind).eq('ym', ym).maybeSingle();
   const recent = ym >= kstYm(2);
-  const stale = !data || force || (recent && Date.now() - new Date(data.fetched_at).getTime() > 7 * 86400_000);
+  // 토지는 지분거래 표시(share)가 없던 예전 보관분을 한 번 다시 받는다
+  const oldLand = kind === 'land' && Array.isArray(data?.rows) && (data!.rows as Record<string, unknown>[]).length > 0 && !('share' in (data!.rows as Record<string, unknown>[])[0]);
+  const stale = !data || force || oldLand || (recent && Date.now() - new Date(data.fetched_at).getTime() > 7 * 86400_000);
   if (!stale) return (data!.rows ?? []) as Record<string, unknown>[];
   const rows = await rtmsMonth(kind, lawdCd, ym);
   await service.from('market_trades').upsert({ lawd_cd: lawdCd, kind, ym, rows, fetched_at: new Date().toISOString() });
@@ -1267,7 +1275,7 @@ async function trades(service: Db, body: Record<string, unknown>, authHeader: st
     try { (await rtmsCached(service, kind, lawdCd, ym)).forEach((r) => { if (String(r.dong) === dong) got.push({ ...r, kind }); }); }
     catch (e) { failed++; lastErr = e instanceof Error ? e.message : ''; errs.set(kind, lastErr.slice(0, 120)); }
   });
-  const KLABEL: Record<TradeKind, string> = { land: '토지', officetel: '오피스텔', rowhouse: '연립·다세대', commercial: '상업·업무' };
+  const KLABEL: Record<TradeKind, string> = { land: '토지', officetel: '오피스텔', rowhouse: '연립·다세대', commercial: '상업·업무', apt: '아파트', presale: '분양권' };
   if (failed === jobs.length) return json({ error: lastErr || '실거래가를 가져오지 못했습니다.' }, 502);
 
   // 위치: 지번이 다 나온 거래만 (토지는 일부 가려져 나와 뺀다), 한 번 찾은 위치는 보관
@@ -1351,13 +1359,13 @@ async function marketStep(service: Db, body: Record<string, unknown>): Promise<R
   const { data: have } = await service.from('market_trades').select('lawd_cd, kind, ym, fetched_at').in('lawd_cd', MARKET_REGIONS).gte('ym', yms[0]);
   const seen = new Map((have ?? []).map((h) => [`${h.lawd_cd}|${h.kind}|${h.ym}`, new Date(h.fetched_at).getTime()]));
   const todo: { lawdCd: string; kind: TradeKind; ym: string }[] = [];
-  for (const ym of [...yms].reverse()) for (const kind of KINDS) for (const lawdCd of MARKET_REGIONS) {
+  for (const ym of [...yms].reverse()) for (const kind of MARKET_KINDS) for (const lawdCd of MARKET_REGIONS) {
     const t = seen.get(`${lawdCd}|${kind}|${ym}`);
     if (t == null || (ym >= kstYm(2) && Date.now() - t > 7 * 86400_000)) todo.push({ lawdCd, kind, ym });
   }
-  const total = MARKET_REGIONS.length * KINDS.length * yms.length;
+  const total = MARKET_REGIONS.length * MARKET_KINDS.length * yms.length;
   // 종류별로 번갈아 (한 종류가 막혀도 다른 종류는 계속 모인다)
-  const byKind = KINDS.map((k) => todo.filter((t) => t.kind === k));
+  const byKind = MARKET_KINDS.map((k) => todo.filter((t) => t.kind === k));
   const mixed: typeof todo = [];
   for (let i = 0; mixed.length < todo.length; i++) for (const q of byKind) if (q[i]) mixed.push(q[i]);
   const batch = mixed.slice(0, Number(body.limit) || 120);
@@ -1447,6 +1455,62 @@ async function newsCollect(service: Db, body: Record<string, unknown>): Promise<
   return json({ queries: queries.length, found: uniq.length, added, failed });
 }
 
+/* ───────────── 사업성 검토: 법령·조례 개정 감시 (예약 작업, 매주 월요일 아침) ───────────── */
+// 법제처 국가법령정보 OPEN API(LAW_OC)로 사업성 계산이 기대는 법령·조례의 최신 공포일·시행일을 확인한다
+// 지난번과 공포번호·공포일이 달라졌으면 '개정 감지'로 기록하고, 뉴스·법령 목록에 올려 08:30 알림으로 알린다
+const LAW_WATCH_LAWS = ['건축법', '건축법 시행령', '국토의 계획 및 이용에 관한 법률 시행령', '주차장법 시행령', '주택건설기준 등에 관한 규정', '농지법 시행령', '지방세법'];
+const GG_CITIES = ['수원시', '성남시', '고양시', '용인시', '부천시', '안산시', '안양시', '남양주시', '화성시', '평택시', '의정부시', '시흥시', '파주시', '김포시', '광명시', '광주시', '군포시', '하남시', '오산시', '이천시', '안성시', '의왕시', '양주시', '구리시', '포천시', '여주시', '동두천시', '과천시', '가평군', '양평군', '연천군'];
+function lawWatchList(): { key: string; target: 'law' | 'ordin'; name: string; org?: string }[] {
+  const out: { key: string; target: 'law' | 'ordin'; name: string; org?: string }[] = LAW_WATCH_LAWS.map((name) => ({ key: `law:${name}`, target: 'law', name }));
+  const ord = (org: string, name: string) => out.push({ key: `ordin:${org}|${name}`, target: 'ordin', name, org });
+  ord('서울특별시', '서울특별시 도시계획 조례'); ord('서울특별시', '서울특별시 건축 조례'); ord('서울특별시', '서울특별시 주차장 설치 및 관리 조례');
+  ord('인천광역시', '인천광역시 도시계획 조례'); ord('인천광역시', '인천광역시 건축 조례');
+  for (const c of GG_CITIES) {
+    ord(`경기도 ${c}`, c === '가평군' || c === '연천군' ? `${c} 군계획 조례` : `${c} 도시계획 조례`);
+    ord(`경기도 ${c}`, `${c} 건축 조례`);
+  }
+  return out;
+}
+async function lawWatch(service: Db, body: Record<string, unknown>): Promise<Response> {
+  const { data: sec } = await service.from('app_secrets').select('value').eq('key', 'cron_secret').maybeSingle();
+  if (!sec?.value || body.secret !== sec.value) return json({ error: 'forbidden' }, 403);
+  const oc = (Deno.env.get('LAW_OC') ?? '').trim();
+  const { data: prevRow } = await service.from('app_settings').select('value').eq('key', 'law_watch').maybeSingle();
+  const prev = (prevRow?.value ?? {}) as { items?: Record<string, Record<string, unknown>> };
+  const items: Record<string, Record<string, unknown>> = { ...(prev.items ?? {}) };
+  const save = (extra: Record<string, unknown>) => service.from('app_settings').upsert({ key: 'law_watch', value: { checkedAt: new Date().toISOString(), items, ...extra }, updated_at: new Date().toISOString() });
+  if (!oc) { await save({ error: '법제처 인증키(LAW_OC)가 서버에 없습니다.' }); return json({ error: 'LAW_OC 없음' }, 503); }
+  const list = lawWatchList();
+  const missing: string[] = [];
+  const news: Record<string, unknown>[] = [];
+  let changed = 0, failed = 0, lastErr = '';
+  await pool(list, 3, async (w) => {
+    try {
+      const u = new URL('https://www.law.go.kr/DRF/lawSearch.do');
+      Object.entries({ OC: oc, target: w.target, type: 'JSON', query: w.name, display: '100' }).forEach(([k, v]) => u.searchParams.set(k, v));
+      const res = await fetch(u.toString(), { signal: AbortSignal.timeout(20_000) });
+      const j = await res.json();
+      const box = j?.LawSearch ?? j?.OrdinSearch ?? {};
+      const raw = box.law ?? box.ordin ?? [];
+      const rows = (Array.isArray(raw) ? raw : [raw]) as Record<string, string>[];
+      const hit = rows.find((r) => (r['법령명한글'] ?? r['자치법규명']) === w.name && (!w.org || r['지자체기관명'] === w.org));
+      if (!hit) { missing.push(w.name); return; }
+      const now = { key: w.key, name: w.name, org: w.org ?? null, promulgated: String(hit['공포일자'] ?? ''), effective: String(hit['시행일자'] ?? ''), no: String(hit['공포번호'] ?? ''), kind: String(hit['제개정구분명'] ?? '') };
+      const old = items[w.key];
+      const isChange = !!old && (old.promulgated !== now.promulgated || old.no !== now.no);
+      items[w.key] = { ...now, changedAt: isChange ? new Date().toISOString() : (old?.changedAt ?? null) };
+      if (isChange) {
+        changed++;
+        const fmt = (x: string) => (/^\d{8}$/.test(x) ? `${x.slice(0, 4)}.${Number(x.slice(4, 6))}.${Number(x.slice(6))}` : x);
+        news.push({ kind: 'law', title: `[개정 감지] ${w.name} — ${fmt(now.promulgated)} 공포 · ${fmt(now.effective)} 시행 (${now.kind}). 법규 기준표 확인 필요`, url: `https://www.law.go.kr/${w.target === 'law' ? '법령' : '자치법규'}/${encodeURIComponent(w.name.replace(w.target === 'ordin' ? /\s/g : /^$/, ''))}?v=${now.no}-${now.promulgated}`, source: '법제처 국가법령정보', keyword: '법규 기준표', published_at: new Date().toISOString() });
+      }
+    } catch (e) { failed++; lastErr = e instanceof Error ? e.message : String(e); }
+  });
+  if (news.length) await service.from('feasibility_news').upsert(news, { onConflict: 'url', ignoreDuplicates: true });
+  await save({ error: failed ? `${failed}건 조회 실패 (${lastErr.slice(0, 80)})` : null, missing });
+  return json({ watched: list.length, found: list.length - missing.length - failed, changed, failed, missing: missing.length });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
 
@@ -1468,6 +1532,7 @@ Deno.serve(async (req) => {
   if (body.mode === 'map-key') return mapKey(req.headers.get('Authorization') ?? '');
   if (body.mode === 'market-step') return marketStep(service, body);
   if (body.mode === 'news-collect') return newsCollect(service, body);
+  if (body.mode === 'law-watch') return lawWatch(service, body);
   const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
     global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } },
   });

@@ -2,6 +2,7 @@ import type { Member } from './types';
 import type { LandInfo, ScaleInput } from './siteScale';
 import type { BuildingInfo, MarketResult, MarketSnapshot, TradeKind, TradesQuery, TradesResult } from './market';
 import type { NewsResult } from './news';
+import { rp, type LawWatchState, type RuleOverride } from './lawRules';
 
 /**
  * 사업성 검토 (시행): 매출 · 지출 · 손익 개략
@@ -40,7 +41,7 @@ export interface RevenueRow {
 }
 
 /** 지출 항목의 계산 기준 */
-export type CostBasis = 'amount' | 'gfa' | 'units' | 'qty' | 'land' | 'revenue' | 'construction' | 'loan' | 'bridge' | 'pf' | 'lhLand' | 'lhGap';
+export type CostBasis = 'amount' | 'gfa' | 'units' | 'qty' | 'land' | 'revenue' | 'construction' | 'loanPct' | 'pfLoan' | 'agent' | 'loan' | 'bridge' | 'pf' | 'lhLand' | 'lhGap';
 export const COST_BASIS: { id: CostBasis; label: string; hint: string; auto?: boolean }[] = [
   { id: 'amount', label: '금액 직접', hint: '금액(천원)' },
   { id: 'gfa', label: '연면적(평) × 단가', hint: '평당 단가(천원)' },
@@ -49,11 +50,14 @@ export const COST_BASIS: { id: CostBasis; label: string; hint: string; auto?: bo
   { id: 'land', label: '토지매입비 × 요율', hint: '요율(%)' },
   { id: 'revenue', label: '매출 × 요율', hint: '요율(%)' },
   { id: 'construction', label: '공사비 소계 × 요율', hint: '요율(%)' },
-  { id: 'loan', label: '대출 이자 (원금·금리·기간·인출률)', hint: '원금 · 연이율(%) · 개월 · 평균 인출률(%)' },
-  { id: 'bridge', label: '브릿지 이자 (자동: 토지 대출)', hint: '연이율(%)', auto: true },
-  { id: 'pf', label: '본PF 이자 (자동: 사업비 − 자기자본)', hint: '연이율(%) · 평균 인출률(%)', auto: true },
-  { id: 'lhLand', label: 'LH 토지 대출 이자 (자동: 지원금 반영)', hint: '연이율(%)', auto: true },
-  { id: 'lhGap', label: 'LH 공사 중 부족자금 이자 (자동)', hint: '연이율(%)', auto: true },
+  { id: 'loanPct', label: '대출금 × 요율', hint: '요율(%)', auto: true },
+  { id: 'pfLoan', label: 'PF 이자 (대출금 × 금리 × 공사기간 × 인출%)', hint: '평균 인출률(%)', auto: true },
+  { id: 'agent', label: '분양대행 (주거 세대 × 단가 + 상가 매출 × %)', hint: '세대당(천원) · 상가(%)' },
+  { id: 'loan', label: '(예전) 대출 이자 직접', hint: '원금 · 연이율(%) · 개월 · 평균 인출률(%)' },
+  { id: 'bridge', label: '(예전) 브릿지 이자', hint: '연이율(%)', auto: true },
+  { id: 'pf', label: '(예전) 본PF 이자', hint: '연이율(%) · 평균 인출률(%)', auto: true },
+  { id: 'lhLand', label: '(예전) LH 토지 대출 이자', hint: '연이율(%)', auto: true },
+  { id: 'lhGap', label: '(예전) LH 공사 중 부족자금 이자', hint: '연이율(%)', auto: true },
 ];
 
 /** 값이 어디서 왔는지 (화면에 작은 표시) */
@@ -124,7 +128,13 @@ export interface FeasibilityData {
   overrideSrc?: ValueSource;
   /** 부지매입비가 주변 시세 추정값인지 */
   landSrc?: ValueSource;
-  /** 비교안 (B안·C안 …). 기본안(A안)은 이 data 자체 */
+  /** LH: 토지 감정가 (천원). 비우면 토지 매입가와 같다고 본다 */
+  lhLandAppraisal?: number | null;
+  /** LH: 매출을 '토지 감정가 + 건물값'으로 자동 계산 (예전 자료는 매출 합계 직접 입력) */
+  lhAuto?: boolean;
+  /** 근린생활시설 면적 (㎡) — LH 매입에서 빠지는 면적 */
+  retailM2?: number;
+  /** (예전) 비교안. 새 화면에서는 쓰지 않는다 */
   alts?: { id: string; name: string; data: FeasibilityData }[];
   /** 기본안 이름 (기본 'A안') */
   altName?: string;
@@ -138,18 +148,24 @@ export interface FinanceInput {
   landSupportPct: number;
   /** LH 공사 중 부족자금: 공사비의 % */
   gapPct: number;
+  /** 대출금액 (천원) · 대출금리 (연 %) */
+  loan?: number;
+  rate?: number;
 }
 
 /* ───────────── 상품 틀 ───────────── */
 
-export type ProductType = 'lh' | 'officetel' | 'dosi' | 'retail';
+/** 사업 유형: LH 매입 · 일반 분양 (건물 용도·층수는 규모 단계에서 고른다). officetel·dosi·retail은 예전 자료 */
+export type ProductType = 'lh' | 'sale' | 'officetel' | 'dosi' | 'retail';
 export const PRODUCTS: { id: ProductType; label: string; desc: string; mode: RevenueMode }[] = [
-  { id: 'lh', label: 'LH 신축매입약정', desc: '준공 후 LH가 감정가로 매입', mode: 'lh' },
-  { id: 'officetel', label: '오피스텔 분양', desc: '1층 근생 + 오피스텔', mode: 'sale' },
-  { id: 'dosi', label: '도시형생활주택 분양', desc: '1층 필로티 + 소형 주택', mode: 'sale' },
-  { id: 'retail', label: '근린생활시설·상가', desc: '상가·근생 분양', mode: 'sale' },
+  { id: 'lh', label: 'LH 매입', desc: 'LH 신축매입약정 — 토지 감정가 + 건물값으로 매입', mode: 'lh' },
+  { id: 'sale', label: '일반 분양', desc: '도시형·오피스텔·아파트·근생 분양', mode: 'sale' },
 ];
+const OLD_LABEL: Partial<Record<ProductType, string>> = { officetel: '일반 분양 (오피스텔)', dosi: '일반 분양 (도시형)', retail: '일반 분양 (상가)' };
+export const productLabel = (p: ProductType) => PRODUCTS.find((x) => x.id === p)?.label ?? OLD_LABEL[p] ?? '일반 분양';
 export const productOf = (d: Pick<FeasibilityData, 'product' | 'mode'>): ProductType => d.product ?? (d.mode === 'lh' ? 'lh' : 'officetel');
+/** 매출 줄이 상가·근생인지 */
+export const rowIsRetail = (r: Pick<RevenueRow, 'kind'>) => /상가|근생|근린|업무|사무/.test(r.kind);
 
 export type ProjectStatus = 'review' | 'go' | 'hold' | 'drop';
 export const PROJECT_STATUS: { id: ProjectStatus; label: string; tone: 'brand' | 'ok' | 'warn' | 'neutral' }[] = [
@@ -191,9 +207,17 @@ export interface FeasibilitySettings {
   constructionMarginPct?: number | null;
   /** 뉴스 키워드 */
   newsKeywords?: string[];
+  /** 목표 수익률 (토지가 역산, %). 기본 2 */
+  target?: number;
+  /** 법규 기준표에서 관리자가 고친 값 */
+  lawRules?: Record<string, RuleOverride>;
 }
 
-export const DEFAULT_FINANCE: FinanceInput & { preMonths: number } = { equityPct: 20, landSupportPct: 60, gapPct: 15, preMonths: 6 };
+export const DEFAULT_FINANCE: FinanceInput & { preMonths: number } = { equityPct: 20, landSupportPct: 60, gapPct: 15, loan: 0, rate: 8, preMonths: 6 };
+export const DEFAULT_TARGET = 2;
+export const DEFAULT_MONTHS = 24;
+/** 공사비 평당 기본 (천원) · 실무 범위 안내 */
+export const DEFAULT_BUILD_PY = 8000;
 export const DEFAULT_NEWS_KEYWORDS = ['신축매입약정', 'LH 매입임대', '부동산 PF', '시행사', '도시형생활주택', '오피스텔 분양', '주택공급', '분양가'];
 
 export interface FeasibilityApi {
@@ -213,6 +237,8 @@ export interface FeasibilityApi {
   buildings(pnu: string): Promise<BuildingInfo[]>;
   /** 배경지도 키 (브이월드, 없으면 배경 없이) */
   mapKey(): Promise<string | null>;
+  /** 법령·조례 개정 감시 결과 (서버가 매주 기록) */
+  lawWatch(): Promise<LawWatchState | null>;
   /** 뉴스·법령·공고 (최근 것부터) */
   news(): Promise<NewsResult>;
 }
@@ -226,11 +252,11 @@ const item = (name: string, basis: CostBasis, value: number, extra: Partial<Cost
 
 /* ───────────── 표준 항목 (실무 수지표 순서) ───────────── */
 
-type GroupKey = 'land' | 'build' | 'design' | 'levy' | 'sales' | 'tax' | 'trust' | 'finance' | 'admin' | 'contingency';
+type GroupKey = 'land' | 'build' | 'design' | 'levy' | 'sales' | 'tax' | 'trust' | 'finance' | 'contingency';
 export const STD_GROUPS: { key: GroupKey; name: string; isConstruction?: boolean }[] = [
   { key: 'land', name: '토지비' }, { key: 'build', name: '공사비', isConstruction: true }, { key: 'design', name: '설계·감리' },
   { key: 'levy', name: '부담금' }, { key: 'sales', name: '분양경비' }, { key: 'tax', name: '제세공과금' }, { key: 'trust', name: '신탁·보증' },
-  { key: 'finance', name: '금융비' }, { key: 'admin', name: '일반관리비' }, { key: 'contingency', name: '예비비' },
+  { key: 'finance', name: '금융비' }, { key: 'contingency', name: '예비비' },
 ];
 export interface StdItem {
   key: string; group: GroupKey; name: string; basis: CostBasis; value: number; extra?: Partial<CostItem>;
@@ -242,40 +268,44 @@ export interface StdItem {
   per?: Partial<Record<ProductType, number>>;
   note?: string;
 }
-const ALL: ProductType[] = ['lh', 'officetel', 'dosi', 'retail'];
-const SALE: ProductType[] = ['officetel', 'dosi', 'retail'];
+const ALL: ProductType[] = ['lh', 'sale', 'officetel', 'dosi', 'retail'];
+const SALE: ProductType[] = ['sale', 'officetel', 'dosi', 'retail'];
+/** 표준 항목 (2026-12 백이사님 검토 반영). 법·세율 값은 법규 기준표에서 가져온다 */
 export const STD_ITEMS: StdItem[] = [
   { key: 'land_price', group: 'land', name: '부지매입비', basis: 'amount', value: 0, extra: { isLand: true } },
-  { key: 'acq_tax', group: 'land', name: '취득세 (토지)', basis: 'land', value: 4.6, extra: { apply: 100 }, note: '취득세 4% + 농특세 0.2% + 교육세 0.4%. 감면이면 적용 비율을 낮추세요 (70% 감면 → 30%)' },
+  { key: 'acq_tax', group: 'land', name: '취득세 (토지)', basis: 'land', value: 4.6, extra: { apply: 100 }, note: '취득세 4% + 농특세 0.2% + 지방교육세 0.4% (법규 기준표). 감면이면 적용 비율을 낮추세요 (70% 감면 → 30%)' },
   { key: 'broker', group: 'land', name: '중개·법무비', basis: 'land', value: 1.1 },
   { key: 'rights', group: 'land', name: '사업권 인수비', basis: 'amount', value: 0, off: ALL },
-  { key: 'build', group: 'build', name: '직접공사비', basis: 'gfa', value: 7000, note: '도급 금액 (부가세 별도). 시공 이익이 포함된 금액' },
+  { key: 'build', group: 'build', name: '직접공사비', basis: 'gfa', value: DEFAULT_BUILD_PY, note: '평당 공사비 × 연면적(지상+지하). 실무 범위 750~800만원/평' },
   { key: 'utility', group: 'build', name: '인입공사비', basis: 'gfa', value: 100 },
   { key: 'demolish', group: 'build', name: '철거비', basis: 'qty', value: 600, extra: { qty: 0 }, note: '철거 면적(평) × 평당 단가. 건축물대장으로 면적을 채울 수 있음' },
   { key: 'extra', group: 'build', name: '기타 부대공사', basis: 'gfa', value: 100 },
   { key: 'design', group: 'design', name: '설계비', basis: 'gfa', value: 150 },
   { key: 'supervise', group: 'design', name: '감리비', basis: 'gfa', value: 150 },
-  { key: 'water', group: 'levy', name: '상하수도 원인자부담금', basis: 'units', value: 600 },
-  { key: 'gas', group: 'levy', name: '도시가스 시설부담금', basis: 'units', value: 600 },
-  { key: 'power', group: 'levy', name: '전기 시설부담금', basis: 'units', value: 600 },
-  { key: 'agent', group: 'sales', name: '분양대행 수수료', basis: 'revenue', value: 1.5, per: { retail: 3 }, off: ['lh'], note: '실무 범위: 주택 약 1.5%, 상가 3~6%' },
-  { key: 'ad', group: 'sales', name: '광고·홍보비', basis: 'revenue', value: 1, off: ['lh'], note: '실무 범위: 매출의 0.5~2%' },
-  { key: 'model', group: 'sales', name: '모델하우스', basis: 'amount', value: 0, off: ALL },
-  { key: 'preserve', group: 'tax', name: '보존등기비', basis: 'construction', value: 3.16, note: '원시취득 2.8% + 농특세 0.2% + 교육세 0.16%' },
-  { key: 'property', group: 'tax', name: '재산세 등', basis: 'amount', value: 0, note: '공시지가 × 면적 × 공정시장가액비율 × 세율 × 연수' },
-  { key: 'trust', group: 'trust', name: '신탁수수료', basis: 'revenue', value: 1, per: { lh: 0.3 }, note: '관리형 1~1.5%, 차입형 약 3.5%' },
+  { key: 'infra', group: 'levy', name: '기반시설 부담금', basis: 'units', value: 500, note: '주거 세대수 × 세대당 50만원 (회사 기준)' },
+  { key: 'traffic', group: 'levy', name: '교통시설 부담금 (규모)', basis: 'amount', value: 0, note: '광역교통시설부담금 등 규모에 따른 부담금. 대상이면 금액을 넣으세요 (설정에서 기본값)' },
+  { key: 'devlevy', group: 'levy', name: '개발부담금 (용도변경)', basis: 'amount', value: 0, note: '용도변경·지목변경으로 땅값이 오르면 부과. 대상이면 금액을 넣으세요' },
+  { key: 'water', group: 'levy', name: '상하수도 원인자부담금', basis: 'units', value: 600, off: ALL, note: '기반시설 부담금에 포함해 보는 경우 빼 둠. 따로 고지되면 켜세요' },
+  { key: 'gas', group: 'levy', name: '도시가스 시설부담금', basis: 'units', value: 600, off: ALL },
+  { key: 'power', group: 'levy', name: '전기 시설부담금', basis: 'units', value: 600, off: ALL },
+  { key: 'agent', group: 'sales', name: '분양대행 수수료', basis: 'agent', value: 10000, extra: { apply: 6 }, only: SALE, note: '주거(도시형·오피스텔·아파트) 세대당 1,000만원 + 상가 판매가의 6%' },
+  { key: 'ad', group: 'sales', name: '광고·홍보비', basis: 'revenue', value: 2, only: SALE, note: '매출의 2%' },
+  { key: 'model', group: 'sales', name: '홍보관', basis: 'qty', value: 2500, extra: { qty: 200 }, only: SALE, off: SALE, note: '평당 250만원 × 200평. 필요할 때 켜세요' },
+  { key: 'preserve', group: 'tax', name: '보존등기비', basis: 'construction', value: 3.16, note: '원시취득 2.8% + 농특세 0.2% + 지방교육세 0.16% (법규 기준표)' },
+  { key: 'property', group: 'tax', name: '재산세·도시계획분', basis: 'amount', value: 0, note: '공시지가 × 면적 × 공정시장가액비율 × 세율 × 보유 연수' },
+  { key: 'jongbu', group: 'tax', name: '종합부동산세', basis: 'land', value: 0.5, note: '토지가의 0.5% (회사 기준, 늘 넣음)' },
+  { key: 'trust', group: 'trust', name: '신탁수수료', basis: 'revenue', value: 0.3, note: '매출의 0.3%' },
   { key: 'hug', group: 'trust', name: '분양보증 수수료', basis: 'revenue', value: 0.3, only: SALE, off: SALE, note: '주택 30세대 이상 분양 시' },
-  { key: 'lh_land', group: 'finance', name: 'LH 토지 대출 이자', basis: 'lhLand', value: 6, only: ['lh'], note: '토지비 − 토지확보지원금 − 자기자본을 빌린다고 보고, 착공 전 + 공사 기간 동안' },
-  { key: 'lh_gap', group: 'finance', name: 'LH 공사 중 부족자금 이자', basis: 'lhGap', value: 6, only: ['lh'], note: 'LH 대금이 3개월마다 들어와 공사비의 일부만 잠깐 빌린다고 봄' },
-  { key: 'bridge', group: 'finance', name: '브릿지 이자', basis: 'bridge', value: 8, only: SALE, note: '토지비 − 자기자본을 착공 전 기간 동안' },
-  { key: 'pf', group: 'finance', name: '본PF 이자', basis: 'pf', value: 6, extra: { draw: 60 }, only: SALE, note: '(토지비 + 공사비 − 자기자본) × 평균 인출률 × 공사 기간' },
-  { key: 'fin_fee', group: 'finance', name: '금융 수수료', basis: 'amount', value: 0 },
-  { key: 'admin', group: 'admin', name: '일반관리비', basis: 'revenue', value: 1 },
-  { key: 'contingency', group: 'contingency', name: '예비비', basis: 'construction', value: 2, note: '실무 범위: 공사비의 2% 또는 매출의 1%' },
+  { key: 'loan_fee', group: 'finance', name: '취급수수료', basis: 'loanPct', value: 1, note: '대출금의 1%' },
+  { key: 'arrange_fee', group: 'finance', name: '주관수수료', basis: 'loanPct', value: 1, note: '대출금의 1%' },
+  { key: 'pf_interest', group: 'finance', name: 'PF 이자', basis: 'pfLoan', value: 60, note: '대출금 × 금리 × 공사기간 × 60% (기성에 따라 나눠 쓰므로 평균 60%만 이자가 붙는다고 봄)' },
+  { key: 'contingency', group: 'contingency', name: '예비비', basis: 'revenue', value: 1, note: '매출의 1%' },
 ];
+/** 법규 기준표 값을 기본값으로 쓰는 항목 */
+const LAW_DEFAULT: Record<string, () => number> = { acq_tax: () => rp('acq_tax', 'rate'), preserve: () => rp('preserve_tax', 'rate') };
 export const stdItemsFor = (product: ProductType) => STD_ITEMS.filter((i) => !i.only || i.only.includes(product));
 export const stdDefault = (it: StdItem, product: ProductType, s?: FeasibilitySettings | null) => ({
-  value: s?.rates?.[`${product}.${it.key}`] ?? it.per?.[product] ?? it.value,
+  value: s?.rates?.[`${product}.${it.key}`] ?? it.per?.[product] ?? LAW_DEFAULT[it.key]?.() ?? it.value,
   on: s?.itemsOn?.[product]?.[it.key] ?? !it.off?.includes(product),
 });
 
@@ -294,14 +324,15 @@ export function buildGroups(product: ProductType, s?: FeasibilitySettings | null
 export function defaultGroups(): CostGroup[] { return buildGroups('lh'); }
 
 export function financeDefaults(s?: FeasibilitySettings | null): FinanceInput {
-  return { equityPct: s?.finance?.equityPct ?? DEFAULT_FINANCE.equityPct, landSupportPct: s?.finance?.landSupportPct ?? DEFAULT_FINANCE.landSupportPct, gapPct: s?.finance?.gapPct ?? DEFAULT_FINANCE.gapPct };
+  return { equityPct: s?.finance?.equityPct ?? DEFAULT_FINANCE.equityPct, landSupportPct: s?.finance?.landSupportPct ?? DEFAULT_FINANCE.landSupportPct, gapPct: s?.finance?.gapPct ?? DEFAULT_FINANCE.gapPct, loan: 0, rate: s?.finance?.rate ?? DEFAULT_FINANCE.rate };
 }
 
 export function blankData(template?: CostGroup[] | null, product: ProductType = 'lh', s?: FeasibilitySettings | null): FeasibilityData {
-  const mode = PRODUCTS.find((x) => x.id === product)?.mode ?? 'lh';
+  const mode = product === 'lh' ? 'lh' : 'sale';
   return {
-    address: '', zoning: '', landM2: 0, donationM2: 0, coverage: 0, far: 0, buildingM2: 0, aboveM2: 0, belowM2: 0, scale: '', parking: 0, months: 14,
+    address: '', zoning: '', landM2: 0, donationM2: 0, coverage: 0, far: 0, buildingM2: 0, aboveM2: 0, belowM2: 0, scale: '', parking: 0, months: DEFAULT_MONTHS,
     mode, product, preMonths: s?.finance?.preMonths ?? DEFAULT_FINANCE.preMonths, finance: financeDefaults(s), vatOn: product !== 'lh',
+    ...(product === 'lh' ? { lhAuto: true, lhLandAppraisal: null } : {}),
     rows: [{ id: fid('rv'), kind: '', type: '', exclusiveM2: 0, supplyM2: 0, count: 0, priceMode: mode === 'sale' ? 'pyeong' : 'unit', price: 0 }], revenueOverride: null,
     groups: template ? structuredClone(template).map((g) => ({ ...g, id: fid('cg'), items: g.items.map((i) => ({ ...i, id: fid('ci') })) })) : buildGroups(product, s),
   };
@@ -335,6 +366,19 @@ export interface Result {
   /** 시공 이익 (설정의 시공 이익률이 있을 때) */
   constructionProfit: number | null;
   companyProfit: number | null;
+  /** 대출금 (천원) */
+  loan: number;
+  /** LH 매출 내역 (자동 계산일 때) */
+  lh: LhRevenue | null;
+}
+
+/** LH 매출 = 토지 감정가 + 건물값 (공사비연동형 매뉴얼 개략) */
+export interface LhRevenue {
+  appraisal: number; appraisalAuto: boolean;
+  housingPy: number; buildPerPy: number;
+  construction: number; design: number; etc: number; indirect: number; interest: number;
+  building: number; retail: number; total: number;
+  rates: { etc: number; indirect: number; rate: number; lhPay: number };
 }
 
 const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -352,15 +396,19 @@ export function calc(d: FeasibilityData, opts: CalcOpts = {}): Result {
   const landPy = toPy(d.landM2);
   const gfaM2 = n(d.aboveM2) + n(d.belowM2);
   const gfaPy = toPy(gfaM2);
-  const units = d.rows.reduce((s, r) => s + n(r.count), 0);
+  const units = d.rows.filter((r) => !rowIsRetail(r)).reduce((s, r) => s + n(r.count), 0);
   const rowRev = d.rows.reduce((s, r) => s + rowRevenue(r), 0);
-  const gross = d.revenueOverride != null && d.revenueOverride > 0 ? d.revenueOverride : rowRev;
+  const retailRev = d.rows.filter(rowIsRetail).reduce((s, r) => s + rowRevenue(r), 0);
+  const lhAuto = productOf(d) === 'lh' && !!d.lhAuto;
+  let gross = lhAuto ? 0 : d.revenueOverride != null && d.revenueOverride > 0 ? d.revenueOverride : rowRev;
   const scale = opts.constructionScale ?? 1;
   const all = d.groups.flatMap((g) => g.items);
   const landItem = all.find((i) => i.isLand);
   const land = opts.landOverride != null ? opts.landOverride : landItem && landItem.on !== false ? n(landItem.value) : 0;
   const fin = d.finance ?? { ...DEFAULT_FINANCE };
   const equity = land * n(fin.equityPct) / 100;
+  const loan = n(fin.loan);
+  const loanRate = n(fin.rate ?? DEFAULT_FINANCE.rate);
   const pre = n(d.preMonths ?? DEFAULT_FINANCE.preMonths);
   const months = n(d.months);
   let construction = 0;
@@ -379,6 +427,13 @@ export function calc(d: FeasibilityData, opts: CalcOpts = {}): Result {
       case 'land': return { id: i.id, amount: land * rate * applied, formula: `토지 ${won(land)} × ${n(i.value)}%${applied !== 1 ? ` × ${i.apply}%` : ''}` };
       case 'revenue': return { id: i.id, amount: revenue * rate * applied, formula: `매출 ${won(revenue)} × ${n(i.value)}%` };
       case 'construction': return { id: i.id, amount: construction * rate * applied, formula: `공사비 ${won(construction)} × ${n(i.value)}%` };
+      case 'loanPct': return { id: i.id, amount: loan * rate, formula: `대출 ${won(loan)} × ${n(i.value)}%` };
+      case 'pfLoan': return { id: i.id, amount: loan * loanRate / 100 * months / 12 * rate, formula: `대출 ${won(loan)} × 금리 ${loanRate}% × ${months}개월/12 × ${n(i.value)}%` };
+      case 'agent': {
+        const resUnits = units;
+        const shop = retailRev * n(i.apply ?? 6) / 100;
+        return { id: i.id, amount: resUnits * n(i.value) + shop, formula: `주거 ${resUnits}세대 × ${won(n(i.value))}${retailRev ? ` + 상가 ${won(retailRev)} × ${n(i.apply ?? 6)}%` : ''}` };
+      }
       case 'loan': {
         const amt = n(i.qty) * rate * n(i.months) / 12 * n(i.draw ?? 100) / 100;
         return { id: i.id, amount: amt, formula: `${won(n(i.qty))} × ${n(i.value)}% × ${n(i.months)}개월/12 × 인출 ${n(i.draw ?? 100)}%` };
@@ -403,14 +458,36 @@ export function calc(d: FeasibilityData, opts: CalcOpts = {}): Result {
     }
   };
   // 1차: 공사비 소계·매출에 기대지 않는 항목 → 공사비 소계 → 부가세·매출 → 2차: 나머지
-  const late = (i: CostItem) => i.basis === 'construction' || i.basis === 'revenue' || i.basis === 'pf' || i.basis === 'lhGap';
+  const late = (i: CostItem) => i.basis === 'construction' || i.basis === 'revenue' || i.basis === 'pf' || i.basis === 'lhGap' || i.basis === 'agent';
   const first = d.groups.map((g) => g.items.map((i) => (late(i) ? null : one(i, !!g.isConstruction))));
   construction = d.groups.reduce((s, g, gi) => (g.isConstruction ? s + first[gi].reduce((a, r) => a + (r?.amount ?? 0), 0) : s), 0);
+  // LH 매출: 토지 감정가 + 건물값 (근생은 빼고 따로 분양)
+  let lh: LhRevenue | null = null;
+  if (lhAuto) {
+    const retailM2 = n(d.retailM2) || d.rows.filter(rowIsRetail).reduce((a, r) => a + n(r.supplyM2) * Math.max(1, n(r.count)), 0);
+    const housingPy = Math.max(0, gfaPy - toPy(retailM2));
+    const share = gfaPy > 0 ? housingPy / gfaPy : 0;
+    const buildItem = d.groups.find((g) => g.isConstruction)?.items.find((i) => i.key === 'build' && i.on !== false);
+    const buildPerPy = buildItem ? n(buildItem.value) * scale : gfaPy > 0 ? construction / gfaPy : 0;
+    const lhConstruction = buildPerPy * housingPy;
+    const designGroup = d.groups.findIndex((g) => g.items.some((i) => i.key === 'design' || i.key === 'supervise'));
+    const design = designGroup >= 0 ? d.groups[designGroup].items.reduce((a, it, ii) => a + ((it.key === 'design' || it.key === 'supervise') ? (first[designGroup][ii]?.amount ?? 0) : 0), 0) * share : 0;
+    const rates = { etc: rp('lh_build', 'etc'), indirect: rp('lh_build', 'indirect'), rate: rp('lh_build', 'rate'), lhPay: rp('lh_build', 'lhPay') };
+    const etc = lhConstruction * rates.etc / 100;
+    const indirect = lhConstruction * rates.indirect / 100;
+    const interest = (lhConstruction + indirect) * (1 - rates.lhPay / 100) * rates.rate / 100 * months / 12 / 2;
+    const building = lhConstruction + design + etc + indirect + interest;
+    const baseLand = landItem && landItem.on !== false ? n(landItem.value) : 0;
+    const appraisalAuto = d.lhLandAppraisal == null || !(n(d.lhLandAppraisal) > 0);
+    const appraisal = appraisalAuto ? baseLand : n(d.lhLandAppraisal);
+    lh = { appraisal, appraisalAuto, housingPy, buildPerPy, construction: lhConstruction, design, etc, indirect, interest, building, retail: retailRev, total: appraisal + building + retailRev, rates };
+    gross = lh.total;
+  }
   // 부가세: 과세 분양가 × 건물분 비율 × 10/110 (건물분 비율은 공사비 ÷ (토지비 + 공사비)로 나눔)
   // 예전 자료(상품 틀 없음)는 부가세를 계산하지 않던 그대로 둔다
   const vatOn = d.vatOn ?? (d.product ? d.product !== 'lh' : false);
   const taxableRow = d.rows.filter(rowTaxable).reduce((a, r) => a + rowRevenue(r), 0);
-  const taxableRevenue = vatOn ? (rowRev > 0 ? gross * (taxableRow / rowRev) : 0) : 0;
+  const taxableRevenue = vatOn ? (lh ? taxableRow : rowRev > 0 ? gross * (taxableRow / rowRev) : 0) : 0;
   const buildingRatio = land + construction > 0 ? construction / (land + construction) : 0.5;
   const vat = taxableRevenue * buildingRatio * 10 / 110;
   revenue = gross - vat;
@@ -425,7 +502,7 @@ export function calc(d: FeasibilityData, opts: CalcOpts = {}): Result {
   return {
     landPy, gfaM2, gfaPy, units, revenue, grossRevenue: gross, rowRevenue: rowRev, vat, taxableRevenue, buildingRatio, groups, land, construction, cost, profit,
     margin: revenue > 0 ? profit / revenue : null, costReturn: cost > 0 ? profit / cost : null, roe: equity > 0 ? profit / equity : null, equity,
-    constructionProfit, companyProfit: constructionProfit != null ? profit + constructionProfit : null,
+    constructionProfit, companyProfit: constructionProfit != null ? profit + constructionProfit : null, loan, lh,
   };
 }
 
@@ -456,6 +533,7 @@ export function missingInputs(d: FeasibilityData): ('land' | 'revenue')[] {
   const out: ('land' | 'revenue')[] = [];
   const landItem = d.groups.flatMap((g) => g.items).find((i) => i.isLand);
   if (landItem && landItem.on !== false && !(Number(landItem.value) > 0)) out.push('land');
+  if (productOf(d) === 'lh' && d.lhAuto) return out; // LH 매출은 토지 감정가 + 건물값으로 자동
   const gross = d.revenueOverride != null && d.revenueOverride > 0 ? d.revenueOverride : d.rows.reduce((a, r) => a + rowRevenue(r), 0);
   if (!(gross > 0)) out.push('revenue');
   return out;
