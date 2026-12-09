@@ -11,9 +11,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          for id in 15126466 15126467 15126468 15126469 15126470 15126471 15126472 15126474 15126475; do
+          for id in 15126467 15126469 15126471 15101046; do
             echo "===== $id"
             curl -sS --max-time 30 -A "Mozilla/5.0" "https://www.data.go.kr/data/$id/openapi.do?format=md" > p.md
             grep -m1 '^# ' p.md
-            grep -oE 'apis\.data\.go\.kr/[A-Za-z0-9/_]+' p.md | sort -u | head -5
+            grep -oE 'apis\.data\.go\.kr/[A-Za-z0-9/_]+' p.md | sort -u | head -5; grep -oiE '(get[A-Za-z0-9_]+|오퍼레이션[^|]{0,60})' p.md | sort -u | head -8
           done
