@@ -1177,7 +1177,7 @@ const RTMS: Record<TradeKind, string> = {
   land: 'RTMSDataSvcLandTrade/getRTMSDataSvcLandTrade',
   officetel: 'RTMSDataSvcOffiTrade/getRTMSDataSvcOffiTrade',
   // 연립다세대만 서비스 주소 끝에 2가 붙는다 (공공데이터포털 15126467 명세)
-  rowhouse: 'RTMSDataSvcRHTrade2/getRTMSDataSvcRHTrade',
+  rowhouse: 'RTMSDataSvcRHTrade2/getRTMSDataSvcRHTrade2',
   commercial: 'RTMSDataSvcNrgTrade/getRTMSDataSvcNrgTrade',
 };
 const KINDS = Object.keys(RTMS) as TradeKind[];
