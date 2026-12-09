@@ -26,7 +26,7 @@ jobs:
             echo "$body" | jq -c '(.LawSearch // .OrdinSearch // .) as $r
               | ($r.law // $r.ordin // []) | (if type=="array" then . else [.] end) | .[:5][]
               | {name:(.법령명한글 // .자치법규명 // .법령명), 시행:(.시행일자), 공포:(.공포일자), 번호:(.공포번호), 구분:(.제개정구분명 // .제개정구분)}' 2>/dev/null \
-              || echo "응답 해석 실패: $(echo "$body" | head -c 300)"
+              || { echo "구조:"; echo "$body" | jq -c '(.LawSearch // .OrdinSearch) | with_entries(if (.value|type)=="array" then .value=(.value[:1]) else . end)' | head -c 1500; echo; }
           }
           q law "건축법"
           q law "주차장법"
