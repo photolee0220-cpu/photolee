@@ -11,8 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          for id in 15126467; do
-            echo "===== $id"
-            curl -sS --max-time 30 -A "Mozilla/5.0" "https://www.data.go.kr/catalog/$id/openapi.json" > p.json
-            jq -c '{host, basePath, paths: (.paths|keys)}' p.json || head -c 400 p.json
+          for path in RTMSDataSvcOffiTrade/getRTMSDataSvcOffiTrade RTMSDataSvcRHTrade2/getRTMSDataSvcRHTrade RTMSDataSvcRHTrade2/getRTMSDataSvcRHTrade2 RTMSDataSvcRHTrade2/getRTMSDataSvcRHTradeDev RTMSDataSvcRHTrade2/getRTMSDataSvcRHTrade2Dev RTMSDataSvcRHTrade2/getRHTrade RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade RTMSDataSvcSilvTrade/getRTMSDataSvcSilvTrade; do
+            r=$(curl -sS --max-time 20 -w ' HTTP%{http_code}' "https://apis.data.go.kr/1613000/$path?serviceKey=dummy&LAWD_CD=11110&DEAL_YMD=202610" | tr -d '\n' | head -c 220)
+            echo "== $path :: $r"
           done
