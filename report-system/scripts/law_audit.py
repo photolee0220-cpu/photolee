@@ -38,7 +38,7 @@ def strings(o):
             yield from strings(v)
 
 
-def show(target, name, pattern, org=None, limit=25):
+def show(target, name, pattern, org=None, limit=25, width=600):
     print(f'\n######## {name}')
     r = find(target, name, org)
     if not r:
@@ -53,7 +53,7 @@ def show(target, name, pattern, org=None, limit=25):
         if len(s) < 8 or s in seen or not re.search(pattern, s):
             continue
         seen.add(s)
-        print('  -', s[:600])
+        print('  -', s[:width])
         n += 1
         if n >= limit:
             print('  …')
@@ -63,13 +63,11 @@ def show(target, name, pattern, org=None, limit=25):
 if not OC:
     sys.exit('OC 없음')
 
-show('law', '건축법', r'정북|일조')
-show('law', '건축법 시행령', r'정북|일조 등의 확보|승용승강기|조경')
-show('law', '건축법', r'승강기를 설치|6층 이상')
-show('ordin', '서울특별시 도시계획 조례', r'제3종일반주거지역|제2종일반주거지역|2028|한시|소규모 건축물', org='서울특별시', limit=40)
-show('ordin', '서울특별시 건축 조례', r'정북|일조|조경|15퍼센트|100분의 15', org='서울특별시', limit=30)
-show('ordin', '서울특별시 주차장 설치 및 관리 조례', r'134|근린생활|다세대|오피스텔|세대당', org='서울특별시', limit=20)
-show('law', '주차장법 시행령', r'근린생활|134|오피스텔|다세대', limit=15)
-show('law', '주택건설기준 등에 관한 규정', r'주차장|세대당', limit=12)
-show('law', '농지법 시행령', r'농지보전부담금의 ㎡당|100분의 30|5만원', limit=8)
-show('law', '국토의 계획 및 이용에 관한 법률 시행령', r'^\d+\. 제3종일반주거지역|^\d+\. 준주거지역|건폐율의 최대한도|용적률의 최대한도', limit=12)
+show('law', '건축법', r'^\d\. 높이|미터 이하|미터 초과', limit=10, width=400)
+show('ordin', '서울특별시 도시계획 조례', r'^제51조\(용적률의 완화\)', org='서울특별시', limit=2, width=6000)
+show('law', '주택건설기준 등에 관한 규정', r'^제27조\(주차장\)|소형 주택|세대당 0', limit=12, width=2500)
+show('law', '농지법 시행령', r'^제53조|㎡당 금액|5만원', limit=6, width=1200)
+show('ordin', '인천광역시 건축 조례', r'정북|미터 초과', org='인천광역시', limit=6, width=900)
+show('ordin', '수원시 건축 조례', r'정북|미터 초과', org='경기도 수원시', limit=6, width=900)
+show('ordin', '고양시 건축 조례', r'정북|미터 초과', org='경기도 고양시', limit=6, width=900)
+show('ordin', '서울특별시 주차장 설치 및 관리 조례', r'근린생활시설|업무시설|공동주택|오피스텔', org='서울특별시', limit=30, width=300)
