@@ -63,11 +63,5 @@ def show(target, name, pattern, org=None, limit=25, width=600):
 if not OC:
     sys.exit('OC 없음')
 
-show('law', '건축법', r'^\d\. 높이|미터 이하|미터 초과', limit=10, width=400)
-show('ordin', '서울특별시 도시계획 조례', r'^제51조\(용적률의 완화\)', org='서울특별시', limit=2, width=6000)
-show('law', '주택건설기준 등에 관한 규정', r'^제27조\(주차장\)|소형 주택|세대당 0', limit=12, width=2500)
-show('law', '농지법 시행령', r'^제53조|㎡당 금액|5만원', limit=6, width=1200)
-show('ordin', '인천광역시 건축 조례', r'정북|미터 초과', org='인천광역시', limit=6, width=900)
-show('ordin', '수원시 건축 조례', r'정북|미터 초과', org='경기도 수원시', limit=6, width=900)
-show('ordin', '고양시 건축 조례', r'정북|미터 초과', org='경기도 고양시', limit=6, width=900)
-show('ordin', '서울특별시 주차장 설치 및 관리 조례', r'근린생활시설|업무시설|공동주택|오피스텔', org='서울특별시', limit=30, width=300)
+show('law', '주택건설기준 등에 관한 규정', r'(주차|대수).*(세대당|0\.[0-9]대|전용면적 30|전용면적 60|소형)|(세대당|0\.[0-9]대).*주차', limit=15, width=1500)
+show('law', '농지법 시행령', r'개별공시지가|5만원|50,000', limit=8, width=800)
