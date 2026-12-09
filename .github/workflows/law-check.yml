@@ -14,7 +14,11 @@ jobs:
     env:
       OC: ${{ secrets.LAW_OC }}
     steps:
+      - uses: actions/checkout@v4
+      - name: Audit
+        run: python3 -I report-system/scripts/law_audit.py
       - name: Query
+        if: false
         run: |
           set +e
           echo "::add-mask::$OC"
