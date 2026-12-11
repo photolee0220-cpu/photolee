@@ -8,14 +8,14 @@ import { api } from '../lib/client';
 import { byId, visibleSites } from '../lib/derive';
 import { fileKind, formatBytes } from '../lib/fileTypes';
 import { renderPdfPages } from '../lib/pdfPages';
-import { ARCHIVE_SOURCES, canSeeArchive, type ArchiveItem, type LibraryAnswer, type TalkSnapshot } from '../lib/talkTypes';
+import { canSeeArchive, type ArchiveItem, type LibraryAnswer, type TalkSnapshot } from '../lib/talkTypes';
 import { dayLabel, todayIso, toIsoDate } from '../lib/week';
 import { useStore } from '../state/store';
 import { MoveDocsModal, SafetySubChips, UploadModal, useCategories } from './talk/Docs';
 import { SAFETY, docLabel } from '../lib/talkTypes';
 import { libraryAiOn, useTalk } from './talk/useTalk';
 
-type Mode = 'date' | 'kind' | 'place';
+type Mode = 'date' | 'kind' | 'room';
 type Format = 'all' | 'pdf' | 'sheet' | 'hwp' | 'photo' | 'etc';
 const FORMATS: { id: Format; label: string }[] = [
   { id: 'all', label: '모든 형식' }, { id: 'pdf', label: 'PDF' }, { id: 'sheet', label: '엑셀' }, { id: 'hwp', label: '한글·워드' }, { id: 'photo', label: '사진' }, { id: 'etc', label: '그 밖의 파일' },
@@ -26,7 +26,6 @@ const formatOf = (x: ArchiveItem): Format => {
   return k === 'pdf' ? 'pdf' : k === 'sheet' ? 'sheet' : k === 'hwp' || k === 'doc' ? 'hwp' : k === 'image' ? 'photo' : 'etc';
 };
 const dayOf = (x: ArchiveItem) => toIsoDate(new Date(x.at));
-const sourceLabel = (x: ArchiveItem) => ARCHIVE_SOURCES.find((s) => s.id === x.source)?.label ?? '';
 
 /** 현장 서류만 보는 사람(직원)용: 자기가 볼 수 있는 현장 서류를 자료실 형식으로 */
 function docsToItems(data: TalkSnapshot): ArchiveItem[] {
@@ -60,6 +59,13 @@ export function LibraryPage() {
   const cats = useCategories(data);
   const siteNames = useMemo(() => new Map((snap?.sites ?? []).map((s) => [s.id, s.name])), [snap]);
   const members = useMemo(() => byId(snap?.members ?? []), [snap]);
+  // 현장 → 현장방 (현장 서류를 그 현장방 묶음에 넣으려고). 자료에 나온 방을 먼저, 없으면 내가 든 방 목록에서
+  const siteRoom = useMemo(() => {
+    const m = new Map<string, { id: string; name: string }>();
+    (items ?? []).forEach((x) => { if (x.source === 'chat' && x.siteId && x.roomId && !m.has(x.siteId)) m.set(x.siteId, { id: x.roomId, name: x.roomName ?? '현장방' }); });
+    (data?.rooms ?? []).forEach((r) => { if (r.room.siteId && !m.has(r.room.siteId)) m.set(r.room.siteId, { id: r.room.id, name: r.room.name }); });
+    return m;
+  }, [items, data]);
 
   useEffect(() => {
     if (!data) return;
@@ -72,8 +78,26 @@ export function LibraryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!data, full]);
 
-  if (!data || !items) return <div className="flex justify-center py-20"><Spinner /></div>;
+  if (!data || !items || !snap) return <div className="flex justify-center py-20"><Spinner /></div>;
   const placeOf = (x: ArchiveItem) => (x.siteId ? siteNames.get(x.siteId) ?? '현장' : x.roomName ?? '본사');
+  /** 올린 사람: 이름 직함 · 부서 */
+  const who = (id: string) => {
+    const m = snap?.members.find((y) => y.id === id);
+    if (!m) return '알 수 없음';
+    const dept = snap?.departments.find((d) => d.id === m.departmentId)?.name;
+    return `${m.name}${m.title ? ` ${m.title}` : ''}${dept ? ` · ${dept}` : ''}`;
+  };
+  /** 어느 채팅방에서 나온 자료인지 (카톡 채팅방 서랍처럼 묶는 기준) */
+  const bucketOf = (x: ArchiveItem): Bucket => {
+    if (x.source === 'chat') return { key: `room:${x.roomId ?? x.roomName ?? ''}`, label: x.roomName ?? '채팅방', kind: x.siteId ? 'site' : 'group' };
+    if (x.source === 'doc' && x.siteId) {
+      const r = siteRoom.get(x.siteId);
+      return r ? { key: `room:${r.id}`, label: r.name, kind: 'site' } : { key: `site:${x.siteId}`, label: `${siteNames.get(x.siteId) ?? '현장'} 서류`, kind: 'site' };
+    }
+    if (x.source === 'daily') return { key: 'daily', label: '일일보고 사진', kind: 'report' };
+    if (x.source === 'weekly') return { key: 'weekly', label: '주간보고 첨부', kind: 'report' };
+    return { key: 'etc', label: '기타 자료', kind: 'report' };
+  };
   const t = q.trim().toLowerCase();
   const hits = t ? items.filter((x) => contentHits.has(x.id) || `${x.name} ${placeOf(x)} ${x.category ?? ''} ${members.get(x.authorId)?.name ?? ''} ${x.text ?? ''}`.toLowerCase().includes(t)) : [];
   const allSites = visibleSites(snap!);
@@ -88,7 +112,7 @@ export function LibraryPage() {
     setAsk({ q: question, busy: true });
     try { setAsk({ q: question, busy: false, answer: await api.talk.library.ask(question) }); } catch (e) { setAsk(null); toast(e instanceof Error ? e.message : 'AI가 답하지 못했습니다.', 'error'); }
   };
-  const ctx = { placeOf, members, onOpen: openItem, q: t };
+  const ctx: Ctx = { placeOf, members, who, bucketOf, onOpen: openItem, q: t };
 
   return (
     <div className="mx-auto max-w-[1200px]">
@@ -116,18 +140,18 @@ export function LibraryPage() {
           </Card>
         ) : (
           <>
-            <Segmented<Mode> value={mode} onChange={setMode} className="mb-4" options={[{ id: 'date', label: '날짜별' }, { id: 'kind', label: '종류별' }, { id: 'place', label: '현장별' }]} />
+            <Segmented<Mode> value={mode} onChange={setMode} className="mb-4" options={[{ id: 'date', label: '날짜별' }, { id: 'kind', label: '종류별' }, { id: 'room', label: '채팅방별' }]} />
             {!items.length ? <Empty title="아직 올라온 자료가 없습니다" icon={<FolderOpen size={22} />} />
               : mode === 'date' ? <ByDate items={items} ctx={ctx} />
                 : mode === 'kind' ? <ByKind items={items} ctx={ctx} />
-                  : <ByPlace items={items} ctx={ctx} />}
+                  : <ByRoom items={items} ctx={ctx} />}
           </>
         )}
 
-      {open && <FileViewer item={open} place={placeOf(open)} who={members.get(open.authorId)?.name ?? ''} canAi={full && libraryAiOn()} onClose={() => setOpen(null)} />}
+      {open && <FileViewer item={open} place={bucketOf(open).label} who={who(open.authorId)} canAi={full && libraryAiOn()} onClose={() => setOpen(null)} />}
       {photos && (
         <ImageViewer urls={photos.list.map((p) => p.url)} index={photos.i} onIndex={(i) => setPhotos({ ...photos, i })} onClose={() => setPhotos(null)}
-          meta={<><b>{placeOf(photos.list[photos.i])}</b> · {members.get(photos.list[photos.i].authorId)?.name ?? ''} · {sourceLabel(photos.list[photos.i])} · {dayLabel(dayOf(photos.list[photos.i]))}
+          meta={<><b>{bucketOf(photos.list[photos.i]).label}</b> · {who(photos.list[photos.i].authorId)} · {dayLabel(dayOf(photos.list[photos.i]))}
             <a className="ml-2 rounded bg-white/15 px-2 py-0.5 font-semibold hover:bg-white/25" href={photos.list[photos.i].url} target="_blank" rel="noopener noreferrer">원본</a></>} />
       )}
       {upload && <UploadModal siteId={null} sites={uploadable} cats={cats} defaultCat={cats[0]} defaultDate={() => todayIso()} onClose={() => setUpload(false)} />}
@@ -135,7 +159,9 @@ export function LibraryPage() {
   );
 }
 
-interface Ctx { placeOf(x: ArchiveItem): string; members: Map<string, { name: string }>; onOpen(x: ArchiveItem, list?: ArchiveItem[]): void; q: string }
+interface Bucket { key: string; label: string; kind: 'site' | 'group' | 'report' }
+interface Ctx { placeOf(x: ArchiveItem): string; members: Map<string, { name: string }>; who(id: string): string; bucketOf(x: ArchiveItem): Bucket; onOpen(x: ArchiveItem, list?: ArchiveItem[]): void; q: string }
+const direct = (x: ArchiveItem) => x.source === 'doc' && !x.messageId;
 
 /* ───────────── AI 답 ───────────── */
 
@@ -185,7 +211,7 @@ function snippet(text: string | undefined, q: string) {
   return `${i > 30 ? '…' : ''}${t.slice(Math.max(0, i - 30), i + q.length + 60)}…`;
 }
 
-function ItemList({ list, ctx }: { list: ArchiveItem[]; ctx: Ctx }) {
+function ItemList({ list, ctx, hideRoom, hideDay }: { list: ArchiveItem[]; ctx: Ctx; hideRoom?: boolean; hideDay?: boolean }) {
   return (
     <ul className="divide-y divide-line">
       {list.map((x) => {
@@ -199,7 +225,7 @@ function ItemList({ list, ctx }: { list: ArchiveItem[]; ctx: Ctx }) {
                   {x.category && <Badge tone={x.category === SAFETY ? 'warn' : 'brand'}>{docLabel(x.category, x.subcategory)}</Badge>}
                   <span className="truncate text-[14px] font-semibold">{x.name}</span>
                 </span>
-                <span className="mt-0.5 block truncate text-[12.5px] text-ink-3">{ctx.placeOf(x)} · {dayLabel(dayOf(x))} · {ctx.members.get(x.authorId)?.name ?? ''} · {sourceLabel(x)}{x.size ? ` · ${formatBytes(x.size)}` : ''}</span>
+                <span className="mt-0.5 block truncate text-[12.5px] text-ink-3">{!hideRoom && <>{ctx.bucketOf(x).label}{direct(x) ? ' (자료실에 직접 올림)' : ''} · </>}<b className="font-semibold text-ink-2">{ctx.who(x.authorId)}</b>{hideDay && x.source === 'doc' ? '' : ' · '}{hideDay ? (x.source === 'doc' ? '' : new Date(x.at).toTimeString().slice(0, 5)) : dayLabel(dayOf(x))}{x.size ? ` · ${formatBytes(x.size)}` : ''}</span>
                 {s && <span className="mt-0.5 block truncate text-[12.5px] text-ink-2">{s}</span>}
               </span>
             </button>
@@ -210,25 +236,71 @@ function ItemList({ list, ctx }: { list: ArchiveItem[]; ctx: Ctx }) {
   );
 }
 
-function DayItems({ list, ctx }: { list: ArchiveItem[]; ctx: Ctx }) {
+function DayItems({ list, ctx, hideRoom, hideDay }: { list: ArchiveItem[]; ctx: Ctx; hideRoom?: boolean; hideDay?: boolean }) {
   const ps = list.filter((x) => x.kind === 'photo');
   const fs = list.filter((x) => x.kind !== 'photo');
   return (
     <>
-      {fs.length > 0 && <ItemList list={fs} ctx={ctx} />}
-      {ps.length > 0 && (
-        <div className={cx('px-4 py-3', fs.length > 0 && 'border-t border-line')}>
-          <p className="mb-2 text-[12.5px] font-bold text-ink-3">사진 {ps.length}장</p>
-          <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
-            {ps.map((p) => (
-              <button key={p.id} onClick={() => ctx.onOpen(p, ps)} className="aspect-square overflow-hidden rounded-lg bg-sunken" title={ctx.placeOf(p)}>
-                <img src={p.url} alt={p.name} loading="lazy" className="h-full w-full object-cover" />
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      {fs.length > 0 && <ItemList list={fs} ctx={ctx} hideRoom={hideRoom} hideDay={hideDay} />}
+      {ps.length > 0 && <PhotoGrid ps={ps} ctx={ctx} bordered={fs.length > 0} />}
     </>
+  );
+}
+
+/** 사진 모음: 썸네일 아래에 올린 사람 */
+function PhotoGrid({ ps, ctx, bordered }: { ps: ArchiveItem[]; ctx: Ctx; bordered?: boolean }) {
+  return (
+    <div className={cx('px-4 py-3', bordered && 'border-t border-line')}>
+      <p className="mb-2 text-[12.5px] font-bold text-ink-3">사진 {ps.length}장</p>
+      <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
+        {ps.map((p) => (
+          <button key={p.id} onClick={() => ctx.onOpen(p, ps)} className="min-w-0 text-left" title={`${ctx.bucketOf(p).label} · ${ctx.who(p.authorId)}`}>
+            <span className="block aspect-square overflow-hidden rounded-lg bg-sunken"><img src={p.url} alt={p.name} loading="lazy" className="h-full w-full object-cover" /></span>
+            <span className="mt-0.5 block truncate text-[11px] text-ink-3">{ctx.who(p.authorId).split(' · ')[0]}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** 채팅방별로 묶기 (카톡 채팅방 서랍처럼). 최근에 올라온 방부터 */
+function groupByRoom(list: ArchiveItem[], ctx: Ctx) {
+  const m = new Map<string, { b: Bucket; xs: ArchiveItem[]; last: string }>();
+  list.forEach((x) => {
+    const b = ctx.bucketOf(x);
+    const g = m.get(b.key) ?? { b, xs: [], last: '' };
+    g.xs.push(x);
+    if (x.at > g.last) g.last = x.at;
+    m.set(b.key, g);
+  });
+  return [...m.values()].sort((a, b) => b.last.localeCompare(a.last));
+}
+
+const BUCKET_TONE: Record<Bucket['kind'], string> = { site: 'bg-brand-soft text-brand-ink', group: 'bg-ok/10 text-ok', report: 'bg-sunken text-ink-2' };
+const BUCKET_LABEL: Record<Bucket['kind'], string> = { site: '현장방', group: '단체방', report: '보고' };
+
+/** 그날 자료를 채팅방별로 */
+function RoomGroups({ list, ctx }: { list: ArchiveItem[]; ctx: Ctx }) {
+  const groups = groupByRoom(list, ctx);
+  return (
+    <div className="divide-y-4 divide-sunken">
+      {groups.map((g) => {
+        const p = g.xs.filter((x) => x.kind === 'photo').length;
+        const f = g.xs.length - p;
+        const people = new Set(g.xs.map((x) => x.authorId)).size;
+        return (
+          <section key={g.b.key}>
+            <div className="flex items-center gap-2 bg-sunken/50 px-4 py-2">
+              <span className={cx('rounded px-1.5 text-[11px] font-bold', BUCKET_TONE[g.b.kind])}>{BUCKET_LABEL[g.b.kind]}</span>
+              <b className="min-w-0 truncate text-[13.5px]">{g.b.label}</b>
+              <span className="shrink-0 text-[12px] text-ink-3">{[f ? `파일 ${f}` : '', p ? `사진 ${p}` : '', `${people}명`].filter(Boolean).join(' · ')}</span>
+            </div>
+            <DayItems list={g.xs} ctx={ctx} hideRoom hideDay />
+          </section>
+        );
+      })}
+    </div>
   );
 }
 
@@ -268,7 +340,7 @@ function ByDate({ items, ctx }: { items: ArchiveItem[]; ctx: Ctx }) {
               <button key={c} onClick={() => setDay(c)} disabled={!xs.length}
                 className={cx('flex h-14 flex-col items-center rounded-lg pt-1 text-[13px]', c === day ? 'bg-brand text-on-brand' : xs.length ? 'font-semibold hover:bg-sunken' : 'text-ink-3/60')}>
                 {Number(c.slice(8))}
-                {f > 0 && <span className={cx('mt-0.5 text-[10px] leading-none', c === day ? 'text-on-brand/90' : 'text-danger')}>서류 {f}</span>}
+                {f > 0 && <span className={cx('mt-0.5 text-[10px] leading-none', c === day ? 'text-on-brand/90' : 'text-danger')}>파일 {f}</span>}
                 {p > 0 && <span className={cx('mt-0.5 text-[10px] leading-none', c === day ? 'text-on-brand/90' : 'text-ok')}>사진 {p}</span>}
               </button>
             );
@@ -276,8 +348,8 @@ function ByDate({ items, ctx }: { items: ArchiveItem[]; ctx: Ctx }) {
         </div>
       </Card>
       <Card className="overflow-hidden">
-        <p className="border-b border-line px-4 py-2.5 text-[14px] font-bold">{dayLabel(day)} <span className="font-normal text-ink-3">{list.length}건</span></p>
-        {list.length ? <DayItems list={list} ctx={ctx} /> : <Empty title="이 날 올라온 자료가 없습니다" />}
+        <p className="border-b border-line px-4 py-2.5 text-[14px] font-bold">{dayLabel(day)} <span className="font-normal text-ink-3">{list.length}건 · 채팅방 {groupByRoom(list, ctx).length}곳 · {new Set(list.map((x) => x.authorId)).size}명</span></p>
+        {list.length ? <RoomGroups list={list} ctx={ctx} /> : <Empty title="이 날 올라온 자료가 없습니다" />}
       </Card>
     </div>
   );
@@ -308,36 +380,69 @@ function ByKind({ items, ctx }: { items: ArchiveItem[]; ctx: Ctx }) {
   );
 }
 
-/* ───────────── 현장별 ───────────── */
+/* ───────────── 채팅방별 (카톡 채팅방 서랍처럼) ───────────── */
 
-function ByPlace({ items, ctx }: { items: ArchiveItem[]; ctx: Ctx }) {
-  const places = useMemo(() => {
-    const m = new Map<string, ArchiveItem[]>();
-    items.forEach((x) => m.set(ctx.placeOf(x), [...(m.get(ctx.placeOf(x)) ?? []), x]));
-    return [...m.entries()].sort((a, b) => b[1].length - a[1].length);
-  }, [items, ctx]);
-  const [place, setPlace] = useState(places[0]?.[0] ?? '');
-  const list = places.find((p) => p[0] === place)?.[1] ?? [];
-  const days = [...new Set(list.map(dayOf))].sort().reverse();
+function ByRoom({ items, ctx }: { items: ArchiveItem[]; ctx: Ctx }) {
+  const groups = useMemo(() => groupByRoom(items, ctx), [items, ctx]);
+  const [key, setKey] = useState(groups[0]?.b.key ?? '');
+  const g = groups.find((x) => x.b.key === key) ?? groups[0];
+  const photos = (g?.xs ?? []).filter((x) => x.kind === 'photo');
+  const files = (g?.xs ?? []).filter((x) => x.kind !== 'photo');
+  const [tab, setTab] = useState<'photo' | 'file'>(() => (groups[0]?.xs.some((y) => y.kind === 'photo') ? 'photo' : 'file'));
+  const shown = tab === 'photo' ? photos : files;
+  const days = [...new Set(shown.map(dayOf))].sort().reverse();
+  const [who, setWho] = useState('');
+  const people = [...new Set((g?.xs ?? []).map((x) => x.authorId))];
+  const pick = (xs: ArchiveItem[]) => (who ? xs.filter((x) => x.authorId === who) : xs);
   return (
-    <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
-      <Card className="h-fit p-1.5 lg:max-h-[70vh] lg:overflow-y-auto">
-        <div className="lg:hidden"><Select value={place} onChange={(e) => setPlace(e.target.value)}>{places.map(([p, xs]) => <option key={p} value={p}>{p} ({xs.length})</option>)}</Select></div>
+    <div className="grid gap-4 lg:grid-cols-[300px_1fr]">
+      <Card className="h-fit p-1.5 lg:max-h-[75vh] lg:overflow-y-auto">
+        <div className="lg:hidden"><Select value={g?.b.key ?? ''} onChange={(e) => { const n = groups.find((x) => x.b.key === e.target.value); setKey(e.target.value); setWho(''); setTab(n?.xs.some((y) => y.kind === 'photo') ? 'photo' : 'file'); }}>{groups.map((x) => <option key={x.b.key} value={x.b.key}>{x.b.label} ({x.xs.length})</option>)}</Select></div>
         <ul className="hidden lg:block">
-          {places.map(([p, xs]) => (
-            <li key={p}><button onClick={() => setPlace(p)} className={cx('flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[13.5px]', p === place ? 'bg-brand-soft font-bold text-brand-ink' : 'hover:bg-sunken')}>
-              <span className="min-w-0 flex-1 truncate">{p}</span><span className="text-[12px] text-ink-3">{xs.length}</span></button></li>
+          {groups.map((x) => (
+            <li key={x.b.key}><button onClick={() => { setKey(x.b.key); setWho(''); setTab(x.xs.some((y) => y.kind === 'photo') ? 'photo' : 'file'); }} className={cx('flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left', x.b.key === g?.b.key ? 'bg-brand-soft' : 'hover:bg-sunken')}>
+              <span className={cx('shrink-0 rounded px-1.5 text-[10.5px] font-bold', BUCKET_TONE[x.b.kind])}>{BUCKET_LABEL[x.b.kind]}</span>
+              <span className="min-w-0 flex-1">
+                <span className={cx('block truncate text-[13.5px]', x.b.key === g?.b.key ? 'font-bold text-brand-ink' : 'font-semibold')}>{x.b.label}</span>
+                <span className="block text-[11.5px] text-ink-3">{dayLabel(x.last.slice(0, 10))} · {x.xs.length}건</span>
+              </span>
+            </button></li>
           ))}
         </ul>
       </Card>
-      <div className="space-y-3">
-        {days.slice(0, 40).map((d) => (
-          <Card key={d} className="overflow-hidden">
-            <p className="border-b border-line px-4 py-2 text-[13.5px] font-bold">{dayLabel(d)}</p>
-            <DayItems list={list.filter((x) => dayOf(x) === d)} ctx={ctx} />
+      {g && (
+        <div className="min-w-0 space-y-3">
+          <Card className="flex flex-wrap items-center gap-2 p-3">
+            <b className="mr-1 text-[15px]">{g.b.label}</b>
+            <Segmented<'photo' | 'file'> value={tab} onChange={setTab} options={[{ id: 'photo', label: `사진 ${pick(photos).length}` }, { id: 'file', label: `파일 ${pick(files).length}` }]} />
+            {people.length > 1 && (
+              <Select value={who} onChange={(e) => setWho(e.target.value)} className="!h-9 !w-auto" aria-label="올린 사람">
+                <option value="">올린 사람 전체 ({people.length}명)</option>
+                {people.map((id) => <option key={id} value={id}>{ctx.who(id)}</option>)}
+              </Select>
+            )}
           </Card>
-        ))}
-      </div>
+          {tab === 'photo' ? days.filter((d) => pick(shown.filter((x) => dayOf(x) === d)).length).slice(0, 40).map((d) => {
+            const xs = pick(shown.filter((x) => dayOf(x) === d));
+            return (
+              <Card key={d} className="overflow-hidden">
+                <p className="border-b border-line px-4 py-2 text-[13.5px] font-bold">{dayLabel(d)} <span className="font-normal text-ink-3">{xs.length}장</span></p>
+                <PhotoGrid ps={xs} ctx={ctx} />
+              </Card>
+            );
+          }) : pick(shown).length > 0 && (
+            <Card className="overflow-hidden">
+              {days.filter((d) => pick(shown.filter((x) => dayOf(x) === d)).length).slice(0, 120).map((d) => (
+                <div key={d}>
+                  <p className="border-y border-line bg-sunken/60 px-4 py-1.5 text-[12.5px] font-bold text-ink-2 first:border-t-0">{dayLabel(d)}</p>
+                  <ItemList list={pick(shown.filter((x) => dayOf(x) === d))} ctx={ctx} hideRoom hideDay />
+                </div>
+              ))}
+            </Card>
+          )}
+          {!pick(shown).length && <Empty title={tab === 'photo' ? '이 방에 올라온 사진이 없습니다' : '이 방에 올라온 파일이 없습니다'} />}
+        </div>
+      )}
     </div>
   );
 }
