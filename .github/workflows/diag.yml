@@ -14,7 +14,7 @@ jobs:
     steps:
       - run: |
           REF=hwpkxybtglkbxpaihfzl
-          Q="select row_number() over (order by d.sort) as no, d.active, d.internal_report, d.internal_weekly, d.head_id is not null as has_head,
+          Q="select row_number() over (order by d.sort) as no, md5(lower(regexp_replace(d.name, '\s', '', 'g'))) as h, d.active, d.internal_report, d.internal_weekly, d.head_id is not null as has_head,
             count(m.id) filter (where m.active) as members,
             count(m.id) filter (where m.active and m.id <> coalesce(d.head_id,'00000000-0000-0000-0000-000000000000'::uuid)) as non_head,
             count(m.id) filter (where m.active and m.weekly_enabled = false) as weekly_off,
