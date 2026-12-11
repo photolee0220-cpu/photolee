@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-11T01:10:14Z",
+  "at": "2026-12-11T01:13:48Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -179,7 +179,7 @@
     {
       "check": "백업 만들기",
       "ok": true,
-      "detail": "최신 백업 804792바이트"
+      "detail": "최신 백업 805586바이트"
     },
     {
       "check": "알림 서버: 서명 키",
@@ -414,7 +414,7 @@
     {
       "check": "저장 용량",
       "ok": true,
-      "detail": "{\"db_mb\":32,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":74,\"mb\":22}},\"files_mb\":39.4,\"backups\":{\"auto\":1,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-11T01:07:42.521045+00:00\",\"daily_reports\":333,\"entries\":343,\"chat_messages\":33,\"site_docs\":{\"total\":1,\"from_chat\":1,\"by_category\":{\"공사일보\":1},\"chat_files_missing\":0},\"doc_deletions\":0,\"data_exports\":0}"
+      "detail": "{\"db_mb\":32,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":74,\"mb\":22}},\"files_mb\":39.4,\"backups\":{\"auto\":1,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-11T01:11:19.801373+00:00\",\"daily_reports\":333,\"entries\":343,\"chat_messages\":33,\"site_docs\":{\"total\":1,\"from_chat\":1,\"by_category\":{\"공사일보\":1},\"chat_files_missing\":0},\"doc_deletions\":0,\"data_exports\":0}"
     },
     {
       "check": "현장 자료 내려받기: 현장 채팅 파일 읽기",
@@ -714,7 +714,7 @@
     {
       "check": "사업성: 실거래가(공공데이터포털)",
       "ok": true,
-      "detail": "2026-10~2026-12 · 토지 2 · 오피스텔 13 · 연립 27 · 상업 10 · 면적·금액 채워짐 52 · 위치 46 · 토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다."
+      "detail": "2026-10~2026-12 · 토지 2 · 오피스텔 13 · 연립 27 · 상업 10 · 아파트 94 · 분양권 0 · 토지 지분표시 2 · 면적·금액 채워짐 146 · 위치 140 · 토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다."
     },
     {
       "check": "사업성: 지도 키",
@@ -733,8 +733,8 @@
     },
     {
       "check": "사업성: 뉴스·법령 모으기",
-      "ok": true,
-      "detail": "{\"queries\":17,\"found\":147,\"added\":30,\"failed\":0}"
+      "ok": false,
+      "detail": "{\"queries\":17,\"found\":0,\"added\":0,\"failed\":0}"
     },
     {
       "check": "사업성: 법령 개정 감시",
