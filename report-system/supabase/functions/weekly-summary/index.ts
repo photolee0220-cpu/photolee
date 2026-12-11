@@ -1493,7 +1493,9 @@ async function lawWatch(service: Db, body: Record<string, unknown>): Promise<Res
       const box = j?.LawSearch ?? j?.OrdinSearch ?? {};
       const raw = box.law ?? box.ordin ?? [];
       const rows = (Array.isArray(raw) ? raw : [raw]) as Record<string, string>[];
-      const hit = rows.find((r) => (r['법령명한글'] ?? r['자치법규명']) === w.name && (!w.org || r['지자체기관명'] === w.org));
+      // 조례 이름의 띄어쓰기는 지자체마다 다르다 (예: '연천군 군계획조례')
+      const nk = (x: unknown) => String(x ?? '').replace(/\s/g, '');
+      const hit = rows.find((r) => nk(r['법령명한글'] ?? r['자치법규명']) === nk(w.name) && (!w.org || r['지자체기관명'] === w.org));
       if (!hit) { missing.push(w.name); return; }
       const now = { key: w.key, name: w.name, org: w.org ?? null, promulgated: String(hit['공포일자'] ?? ''), effective: String(hit['시행일자'] ?? ''), no: String(hit['공포번호'] ?? ''), kind: String(hit['제개정구분명'] ?? '') };
       const old = items[w.key];
