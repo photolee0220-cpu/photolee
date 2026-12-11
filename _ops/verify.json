@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-09T08:02:03Z",
+  "at": "2026-12-11T01:04:47Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -24,7 +24,7 @@
     {
       "check": "보고 칸",
       "ok": true,
-      "detail": "336칸"
+      "detail": "343칸"
     },
     {
       "check": "현장",
@@ -179,7 +179,7 @@
     {
       "check": "백업 만들기",
       "ok": true,
-      "detail": "최신 백업 755605바이트"
+      "detail": "최신 백업 783586바이트"
     },
     {
       "check": "알림 서버: 서명 키",
@@ -409,12 +409,12 @@
     {
       "check": "부서 안 보고: 부서장 열람",
       "ok": true,
-      "detail": "부서 안 보고 부서 2곳(다른 부서 부서장 1곳) · 최근 7일 부서원 보고 8건 중 부서장에게 보임 8건 · 오늘 표시 어긋남 0건 · 부서원 주간보고 켠 부서 0곳, 최근 3주 부서원 주간보고 0건 중 부서장에게 보임 0건"
+      "detail": "부서 안 보고 부서 2곳(다른 부서 부서장 1곳) · 최근 7일 부서원 보고 6건 중 부서장에게 보임 6건 · 오늘 표시 어긋남 0건 · 부서원 주간보고 켠 부서 0곳, 최근 3주 부서원 주간보고 0건 중 부서장에게 보임 0건"
     },
     {
       "check": "저장 용량",
       "ok": true,
-      "detail": "{\"db_mb\":30.4,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":74,\"mb\":22}},\"files_mb\":39.4,\"backups\":{\"auto\":1,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-09T08:00:43.109354+00:00\",\"daily_reports\":309,\"entries\":336,\"chat_messages\":33,\"site_docs\":{\"total\":1,\"from_chat\":1,\"by_category\":{\"공사일보\":1},\"chat_files_missing\":0},\"doc_deletions\":0,\"data_exports\":0}"
+      "detail": "{\"db_mb\":31.6,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":74,\"mb\":22}},\"files_mb\":39.4,\"backups\":{\"auto\":1,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-11T01:02:14.588055+00:00\",\"daily_reports\":333,\"entries\":343,\"chat_messages\":33,\"site_docs\":{\"total\":1,\"from_chat\":1,\"by_category\":{\"공사일보\":1},\"chat_files_missing\":0},\"doc_deletions\":0,\"data_exports\":0}"
     },
     {
       "check": "현장 자료 내려받기: 현장 채팅 파일 읽기",
@@ -458,8 +458,8 @@
     },
     {
       "check": "유튜브 최근 영상 가져오기",
-      "ok": false,
-      "detail": "{\"videos\":[]}"
+      "ok": true,
+      "detail": "15개"
     },
     {
       "check": "알림 서버: 메모·긴급 다시 알림 비밀값 확인",
@@ -714,7 +714,7 @@
     {
       "check": "사업성: 실거래가(공공데이터포털)",
       "ok": true,
-      "detail": "2026-10~2026-12 · 토지 0 · 오피스텔 13 · 연립 27 · 상업 10 · 면적·금액 채워짐 50 · 위치 46 · 토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다."
+      "detail": "2026-10~2026-12 · 토지 2 · 오피스텔 13 · 연립 27 · 상업 10 · 면적·금액 채워짐 52 · 위치 46 · 토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다."
     },
     {
       "check": "사업성: 지도 키",
@@ -729,17 +729,22 @@
     {
       "check": "사업성: 시장 동향 통계(admin 읽기)",
       "ok": true,
-      "detail": "545칸"
+      "detail": "578칸"
     },
     {
       "check": "사업성: 뉴스·법령 모으기",
+      "ok": false,
+      "detail": "{\"queries\":17,\"found\":0,\"added\":0,\"failed\":0}"
+    },
+    {
+      "check": "사업성: 법령 개정 감시",
       "ok": true,
-      "detail": "{\"queries\":17,\"found\":150,\"added\":15,\"failed\":0}"
+      "detail": "{\"watched\":74,\"found\":71,\"changed\":0,\"failed\":0,\"missing\":3}"
     },
     {
       "check": "사업성: 뉴스·법령 표(admin 읽기)",
       "ok": true,
-      "detail": "\"뉴스 381 · 법령 84 · 공고 52\""
+      "detail": "\"뉴스 488 · 법령 122 · 공고 71\""
     },
     {
       "check": "사업성: 카카오맵 키(사이트 설정)",
@@ -784,7 +789,7 @@
     {
       "check": "업무 분석: 지난주 컨설팅 분석(Opus 배치)",
       "ok": false,
-      "detail": "start={\"error\":\"Anthropic 충전 잔액이 바닥나 AI를 쓸 수 없습니다. Claud status=none saved=\"뉴스 381 · 법령 84 · 공고 52\""
+      "detail": "start={\"error\":\"Anthropic 충전 잔액이 바닥나 AI를 쓸 수 없습니다. Claud status=none saved=\"뉴스 488 · 법령 122 · 공고 71\""
     }
   ]
 }
