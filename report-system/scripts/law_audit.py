@@ -63,5 +63,11 @@ def show(target, name, pattern, org=None, limit=25, width=600):
 if not OC:
     sys.exit('OC 없음')
 
-show('law', '주택건설기준 등에 관한 규정', r'(주차|대수).*(세대당|0\.[0-9]대|전용면적 30|전용면적 60|소형)|(세대당|0\.[0-9]대).*주차', limit=15, width=1500)
-show('law', '농지법 시행령', r'개별공시지가|5만원|50,000', limit=8, width=800)
+# 감시 목록 중 이름이 안 맞는 조례 찾기: 시·군별 조례 이름 후보를 출력
+for org, q in [('경기도 양평군', '양평군 도시계획'), ('경기도 가평군', '가평군 군계획'), ('경기도 연천군', '연천군 군계획'), ('경기도 양평군', '양평군 건축'), ('경기도 가평군', '가평군 건축'), ('경기도 연천군', '연천군 건축'), ('경기도 화성시', '화성시 도시계획'), ('경기도 화성시', '화성시 건축')]:
+    res = get('lawSearch.do', target='ordin', query=q, display=50)
+    box = res.get('OrdinSearch') or {}
+    rows = box.get('law') or []
+    if isinstance(rows, dict): rows = [rows]
+    print(org, q, '→', [r.get('자치법규명') + '/' + r.get('지자체기관명', '') for r in rows if (r.get('지자체기관명') or '').startswith(org[:4])][:6])
+sys.exit(0)
