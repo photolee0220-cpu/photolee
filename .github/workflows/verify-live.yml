@@ -436,7 +436,7 @@ jobs:
           # 법령·조례 개정 감시 (법제처 API): 감시 목록을 찾았는지 · 개정 감지 수 (법령명·날짜만)
           r=$(curl -sS -m 140 -X POST "$URL/functions/v1/weekly-summary" -H "apikey: $ANON" -H "Authorization: Bearer $ANON" -H "Content-Type: application/json" -d "$(jq -n --arg s "$CS" '{mode:"law-watch", secret:$s}')")
           echo "$r" | jq -e '.found >= 30' >/dev/null && rec "사업성: 법령 개정 감시" 1 "$(echo "$r" | jq -c .)" || rec "사업성: 법령 개정 감시" 0 "$(echo "$r" | head -c 200)"
-          n=$(curl -sS "$URL/rest/v1/feasibility_news?select=kind" "${H[@]}" | jq 'if type == "array" then "뉴스 \([.[]|select(.kind=="news")]|length) · 법령 \([.[]|select(.kind=="law")]|length) · 공고 \([.[]|select(.kind=="notice")]|length)" else tostring end')
+          n=$(curl -sS "$URL/rest/v1/feasibility_news?select=kind,topic&limit=5000" "${H[@]}" | jq 'if type == "array" then "뉴스 \([.[]|select(.kind=="news")]|length) · 법령 \([.[]|select(.kind=="law")]|length) · 공고 \([.[]|select(.kind=="notice")]|length) · 항목별 \(group_by(.topic) | map("\(.[0].topic // "없음") \(length)") | join(", "))" else tostring end')
           rec "사업성: 뉴스·법령 표(admin 읽기)" 1 "$n"
           cfgk=$(curl -sS "$SITE/config.js?$(date +%s)" | grep -c "kakaoJsKey: '[0-9a-f]\{20,\}'")
           [ "$cfgk" = 1 ] && rec "사업성: 카카오맵 키(사이트 설정)" 1 "있음" || rec "사업성: 카카오맵 키(사이트 설정)" 0 "없음"
