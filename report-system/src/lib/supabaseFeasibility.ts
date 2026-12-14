@@ -3,7 +3,7 @@ import { ApiError } from './api';
 import type { FeasibilityApi, FeasibilityProject, FeasibilitySettings } from './feasibility';
 import type { LandInfo } from './siteScale';
 import type { BuildingInfo, MarketStat, TradeKind, TradesResult } from './market';
-import { DEFAULT_TOPICS, type NewsApi, type NewsTopic } from './news';
+import { DEFAULT_TOPICS, NEWS_PAGE_DAYS, type NewsApi, type NewsTopic } from './news';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -88,15 +88,17 @@ export function createSupabaseFeasibility(sb: SupabaseClient): FeasibilityApi {
     async buildings(pnu) {
       return ((await fn({ mode: 'buildings', pnu }, '건축물대장을 가져오지 못했습니다.')).buildings ?? []) as BuildingInfo[];
     },
-    async news() {
+    async news(before?: string) {
+      const to = before ? new Date(before) : new Date(Date.now() + 86400_000);
+      const from = new Date(to.getTime() - NEWS_PAGE_DAYS * 86400_000).toISOString();
       const [it, st] = await Promise.all([
-        sb.from('feasibility_news').select('id, kind, title, url, source, published_at, keyword, topic').order('published_at', { ascending: false }).limit(600),
+        sb.from('feasibility_news').select('id, kind, title, url, source, published_at, keyword, topic').gte('published_at', from).lt('published_at', to.toISOString()).order('published_at', { ascending: false }).limit(4000),
         sb.from('app_settings').select('value').eq('key', 'news_status').maybeSingle(),
       ]);
       const rows = check(it) as Row[];
       return {
         items: rows.map((r) => ({ id: r.id, kind: r.kind, title: r.title, url: r.url, source: r.source ?? '', publishedAt: r.published_at, keyword: r.keyword ?? '', topic: r.topic ?? null })),
-        updatedAt: ((st.data as Row | null)?.value?.updatedAt as string) ?? null, source: 'public' as const,
+        updatedAt: ((st.data as Row | null)?.value?.updatedAt as string) ?? null, source: 'public' as const, from,
       };
     },
     // 법령·조례 개정 감시: 서버가 매주 법제처 API로 확인해 기록해 둔 것
@@ -114,7 +116,7 @@ export function createSupabaseFeasibility(sb: SupabaseClient): FeasibilityApi {
 /** 뉴스 (전 직원): 사업성 뉴스와 같은 표를 읽는다. 항목·키워드는 app_settings 'news_topics' (관리자만 저장) */
 export function createSupabaseNews(sb: SupabaseClient, feas: FeasibilityApi): NewsApi {
   return {
-    list: () => feas.news(),
+    list: (before) => feas.news(before),
     async topics() {
       const { data } = await sb.from('app_settings').select('value').eq('key', 'news_topics').maybeSingle();
       const t = (data as { value?: { topics?: NewsTopic[] } } | null)?.value?.topics;

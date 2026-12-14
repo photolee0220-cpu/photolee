@@ -6,7 +6,11 @@
 export type NewsKind = 'news' | 'law' | 'notice';
 export const NEWS_KIND_LABEL: Record<NewsKind, string> = { news: '뉴스', law: '법령·입법예고', notice: '공고·보도자료' };
 export interface NewsItem { id: string; kind: NewsKind; title: string; url: string; source: string; publishedAt: string; keyword: string; topic?: string | null }
-export interface NewsResult { items: NewsItem[]; updatedAt: string | null; source: 'public' | 'demo' }
+/** from: 이번에 불러온 기간의 시작 (더 보기는 그 앞 2주) */
+export interface NewsResult { items: NewsItem[]; updatedAt: string | null; source: 'public' | 'demo'; from?: string }
+/** 한 번에 불러오는 기간 · 보관 기간 (서버가 60일 지난 기사를 지운다) */
+export const NEWS_PAGE_DAYS = 14;
+export const NEWS_KEEP_DAYS = 60;
 
 export interface NewsTopic { key: string; label: string; keywords: string[] }
 
@@ -30,8 +34,8 @@ export const FEASIBILITY_TOPICS = ['realty', 'lh', 'law'];
 export const topicOf = (n: Pick<NewsItem, 'topic' | 'kind' | 'title'>) => n.topic || (n.kind === 'law' ? 'law' : n.kind === 'notice' ? (/LH/.test(n.title) ? 'lh' : 'gov') : 'realty');
 
 export interface NewsApi {
-  /** 최근 소식 (최근 것부터) */
-  list(): Promise<NewsResult>;
+  /** 소식 2주치 (최근 것부터). before를 주면 그 앞 2주 */
+  list(before?: string): Promise<NewsResult>;
   /** 항목·키워드 (관리자가 바꾼 것, 없으면 기본) */
   topics(): Promise<NewsTopic[]>;
   /** 항목·키워드 저장 (관리자만) */

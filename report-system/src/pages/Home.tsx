@@ -462,9 +462,9 @@ function NewsCard() {
       <div className="flex items-center gap-2 px-4 py-3">
         <h3 className="text-[15px] font-bold">{n.interests.length ? '내 관심 뉴스' : '최근 뉴스'}</h3>
         <div className="flex-1" />
-        <button type="button" onClick={() => setView('news')} className="text-[12.5px] font-semibold text-brand hover:underline">뉴스 전체 보기</button>
+        <button type="button" onClick={() => setView('news')} className="text-[12.5px] font-semibold text-brand hover:underline">건설 뉴스 전체 보기</button>
       </div>
-      {!n.interests.length && <p className="px-4 pb-2 text-[12px] text-ink-3">[뉴스]에서 항목 옆 ☆를 누르면 관심 항목 소식만 여기에 나옵니다.</p>}
+      {!n.interests.length && <p className="px-4 pb-2 text-[12px] text-ink-3">[건설 뉴스]에서 항목 옆 ☆를 누르면 관심 항목 소식만 여기에 나옵니다.</p>}
       {!n.res ? <div className="flex justify-center py-6"><Spinner /></div> : !list.length ? <p className="px-4 pb-4 text-[13px] text-ink-3">새 소식이 없습니다.</p>
         : <ul className="border-t border-line">{list.map((x) => <NewsRow key={x.id} x={x} label={label(topicOf(x))} star={n.interests.includes(topicOf(x))} />)}</ul>}
     </Card>

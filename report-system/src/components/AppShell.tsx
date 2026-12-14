@@ -59,7 +59,7 @@ export function navItems(me: ReturnType<typeof useStore>['me'], hasShared: boole
   if (!dailyOnly && (all || me.departmentId)) items.push({ id: 'directives', label: '지시사항', icon: <ListChecks size={18} /> });
   items.push({ id: 'calendar', label: '캘린더', icon: <CalendarDays size={18} /> });
   // 뉴스: 전 직원 (현장 직원 포함)
-  items.push({ id: 'news', label: '뉴스', icon: <Newspaper size={18} /> });
+  items.push({ id: 'news', label: '건설 뉴스', icon: <Newspaper size={18} /> });
   if (talk) items.push({ id: 'library', label: '자료실', icon: <FolderOpen size={18} /> });
   // 사업성 검토: 관리자 + 관리자가 지정한 사람 (대표님도 지정해야 보인다)
   if (feasibilityOn() && (me.isAdmin || feasibility)) items.push({ id: 'feasibility', label: '사업성 검토', icon: <Calculator size={18} /> });

@@ -285,7 +285,7 @@ Deno.serve(async (req) => {
         const want = (Array.isArray(m.dashboard?.newsTopics) ? m.dashboard.newsTopics : []) as string[];
         const mine = (all ?? []).filter((x) => x.topic && want.includes(x.topic));
         if (!mine.length) continue;
-        await send(db, [m.id], { title: `[뉴스] 관심 항목 새 소식 ${mine.length}건`, body: mine.slice(0, 2).map((x) => plain(x.title)).join(' / '), tag: 'news-mine', url: '?open=news' }, 'news');
+        await send(db, [m.id], { title: `[건설 뉴스] 관심 항목 새 소식 ${mine.length}건`, body: mine.slice(0, 2).map((x) => plain(x.title)).join(' / '), tag: 'news-mine', url: '?open=news' }, 'news');
         personal++;
       }
       // 사업성 검토 담당: 부동산·LH·법령 항목만 (예전처럼)

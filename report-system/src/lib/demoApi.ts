@@ -535,7 +535,7 @@ export const demoApi: Api = {
 
   feasibility: createDemoFeasibility({ me: () => me(), today: demoToday, key: KEY }),
   news: {
-    async list() { return delay(demoNews(demoToday)); },
+    async list(before) { const r = demoNews(demoToday); return delay(before ? { ...r, items: [], from: new Date(new Date(before).getTime() - 14 * 86400_000).toISOString() } : { ...r, from: new Date(Date.now() - 14 * 86400_000).toISOString() }); },
     async topics() {
       try { const t = JSON.parse(safeGet(`${KEY}-news-topics`) ?? '') as NewsTopic[]; if (Array.isArray(t) && t.length) return delay(t); } catch { /* 처음 */ }
       return delay(DEFAULT_TOPICS);

@@ -4,7 +4,7 @@ import { PageHeader } from '../components/AppShell';
 import { Badge, Button, Card, cx, Empty, Input, Modal, Segmented, Spinner, Toggle } from '../components/ui';
 import { api } from '../lib/client';
 import { mergePrefs, myPrefs } from '../lib/dashPrefs';
-import { DEFAULT_TOPICS, NEWS_KIND_LABEL, topicOf, type NewsItem, type NewsResult, type NewsTopic } from '../lib/news';
+import { DEFAULT_TOPICS, NEWS_KEEP_DAYS, NEWS_KIND_LABEL, topicOf, type NewsItem, type NewsResult, type NewsTopic } from '../lib/news';
 import { useStore } from '../state/store';
 
 /**
@@ -23,6 +23,16 @@ export function useNews() {
   const [res, setRes] = useState<NewsResult | null>(null);
   const [topics, setTopics] = useState<NewsTopic[]>(DEFAULT_TOPICS);
   const [prefs, setPrefs] = useState(() => myPrefs(me, snap?.members));
+  const [more, setMore] = useState(false);
+  // 이전 2주 더 보기 (60일 지난 기사는 서버가 지운다)
+  const canMore = !!res?.from && Date.now() - new Date(res.from).getTime() < NEWS_KEEP_DAYS * 86400_000;
+  const loadMore = async () => {
+    if (!res?.from || more) return;
+    setMore(true);
+    try { const r = await api.news.list(res.from); setRes((cur) => (cur ? { ...cur, items: [...cur.items, ...r.items.filter((x) => !cur.items.some((y) => y.id === x.id))], from: r.from } : r)); }
+    catch (e) { toast(e instanceof Error ? e.message : '더 불러오지 못했습니다.', 'error'); }
+    finally { setMore(false); }
+  };
   useEffect(() => {
     api.news.list().then(setRes).catch((e) => { toast(e instanceof Error ? e.message : '뉴스를 불러오지 못했습니다.', 'error'); setRes({ items: [], updatedAt: null, source: 'public' }); });
     api.news.topics().then(setTopics).catch(() => undefined);
@@ -34,7 +44,7 @@ export function useNews() {
     api.saveDashboard(next).catch((e) => toast(e instanceof Error ? e.message : '저장하지 못했습니다.', 'error'));
   };
   const toggle = (key: string) => save({ newsTopics: interests.includes(key) ? interests.filter((k) => k !== key) : [...interests, key] });
-  return { res, topics, setTopics, interests, push: !!prefs?.newsPush, toggle, setPush: (v: boolean) => save({ newsPush: v }) };
+  return { res, more, canMore, loadMore, topics, setTopics, interests, push: !!prefs?.newsPush, toggle, setPush: (v: boolean) => save({ newsPush: v }) };
 }
 
 export function NewsPage() {
@@ -43,7 +53,7 @@ export function NewsPage() {
   const [manage, setManage] = useState(false);
   return (
     <div className="mx-auto max-w-[1000px]">
-      <PageHeader title="뉴스" right={me.isAdmin && <Button onClick={() => setManage(true)}><Settings2 size={15} />항목·키워드</Button>}>
+      <PageHeader title="건설 뉴스" right={me.isAdmin && <Button onClick={() => setManage(true)}><Settings2 size={15} />항목·키워드</Button>}>
         <span className="text-[13px] text-ink-3">우리 일과 관련된 뉴스·법령·공고를 항목별로 · ★를 누른 항목은 [내 관심]에 모입니다</span>
       </PageHeader>
       <NewsBoard n={n} />
@@ -116,6 +126,12 @@ function NewsBoard({ n, scope }: { n: ReturnType<typeof useNews>; scope?: string
             <ul>{xs.map((x) => <NewsRow key={x.id} x={x} label={label(topicOf(x))} star={n.interests.includes(topicOf(x))} />)}</ul>
           </Card>
         ))}
+      {n.res && n.canMore && !(tab === 'mine' && !n.interests.length) && (
+        <div className="flex flex-col items-center gap-1">
+          <Button onClick={() => void n.loadMore()} disabled={n.more}>{n.more ? <Spinner /> : null}이전 2주 더 보기</Button>
+          <span className="text-[12px] text-ink-3">{n.res.from ? `${new Date(n.res.from).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}부터 보고 있습니다 · ` : ''}기사는 60일 동안 보관합니다</span>
+        </div>
+      )}
     </div>
   );
 }

@@ -240,7 +240,7 @@ export interface FeasibilityApi {
   /** 법령·조례 개정 감시 결과 (서버가 매주 기록) */
   lawWatch(): Promise<LawWatchState | null>;
   /** 뉴스·법령·공고 (최근 것부터) */
-  news(): Promise<NewsResult>;
+  news(before?: string): Promise<NewsResult>;
 }
 
 export const canFeasibility = (me: Member | null | undefined, s: FeasibilitySettings | null) => !!me && (me.isAdmin || !!s?.memberIds.includes(me.id));
