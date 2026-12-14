@@ -1410,22 +1410,44 @@ async function marketStep(service: Db, body: Record<string, unknown>): Promise<R
 
 /* ───────────── 사업성 검토: 뉴스·법령·공고 모으기 (예약 작업, 평일 아침) ───────────── */
 // 구글 뉴스 RSS(키 없음)로 키워드별 최근 2일 기사, 법령 개정·입법예고, 국토부·LH 공고를 모은다. 같은 링크는 한 번만
-const NEWS_FIXED: { q: string; kind: 'law' | 'notice' }[] = [
-  { q: '입법예고 주택법', kind: 'law' }, { q: '입법예고 건축법', kind: 'law' }, { q: '국토계획법 개정', kind: 'law' },
-  { q: '주차장법 개정', kind: 'law' }, { q: '도시계획 조례 개정 서울', kind: 'law' }, { q: '도시계획 조례 개정 경기', kind: 'law' }, { q: '도시계획 조례 개정 인천', kind: 'law' },
-  { q: 'LH 신축매입약정 공고', kind: 'notice' }, { q: '국토교통부 보도자료 주택', kind: 'notice' },
+const NEWS_FIXED: { q: string; kind: 'law' | 'notice'; topic: string }[] = [
+  { q: '입법예고 주택법', kind: 'law', topic: 'law' }, { q: '입법예고 건축법', kind: 'law', topic: 'law' }, { q: '국토계획법 개정', kind: 'law', topic: 'law' },
+  { q: '주차장법 개정', kind: 'law', topic: 'law' }, { q: '도시계획 조례 개정 서울', kind: 'law', topic: 'law' }, { q: '도시계획 조례 개정 경기', kind: 'law', topic: 'law' }, { q: '도시계획 조례 개정 인천', kind: 'law', topic: 'law' },
+  { q: 'LH 신축매입약정 공고', kind: 'notice', topic: 'lh' }, { q: '국토교통부 보도자료 주택', kind: 'notice', topic: 'gov' },
 ];
-const NEWS_DEFAULT = ['신축매입약정', 'LH 매입임대', '부동산 PF', '시행사', '도시형생활주택', '오피스텔 분양', '주택공급', '분양가'];
+/** 전 직원 뉴스 항목 기본값 (관리자가 바꾸면 app_settings 'news_topics') — 화면 src/lib/news.ts DEFAULT_TOPICS와 같다 */
+const NEWS_TOPICS: { key: string; keywords: string[] }[] = [
+  { key: 'gov', keywords: ['건설현장 AI 전환 지원', '스마트건설 지원사업', '중소건설사 지원사업'] },
+  { key: 'law', keywords: ['건축법 개정', '주택법 개정', '건설산업기본법 개정'] },
+  { key: 'safety', keywords: ['건설현장 중대재해', '건설현장 사고', '산업안전보건 지침'] },
+  { key: 'cost', keywords: ['철근 가격', '레미콘 가격', '건설공사비지수'] },
+  { key: 'lh', keywords: ['LH 신축매입약정', 'LH 매입임대', '공공주택 입찰 공고'] },
+  { key: 'realty', keywords: ['부동산 PF', '분양가', '오피스텔 분양', '도시형생활주택'] },
+  { key: 'church', keywords: ['교회 건축', '교회 신축', '교회 리모델링'] },
+  { key: 'interior', keywords: ['인테리어 트렌드', '리모델링 시장', '상업공간 인테리어'] },
+  { key: 'hr', keywords: ['근로기준법 개정', '최저임금', '건설업 세무'] },
+  { key: 'industry', keywords: ['건설사 AI', '스마트건설', '건설업계 동향'] },
+];
 async function newsCollect(service: Db, body: Record<string, unknown>): Promise<Response> {
   const { data: sec } = await service.from('app_secrets').select('value').eq('key', 'cron_secret').maybeSingle();
   if (!sec?.value || body.secret !== sec.value) return json({ error: 'forbidden' }, 403);
-  const { data: cfg } = await service.from('feasibility_config').select('value').eq('id', 1).maybeSingle();
-  const kws = (Array.isArray(cfg?.value?.newsKeywords) ? cfg!.value.newsKeywords as string[] : NEWS_DEFAULT).slice(0, 20);
-  const queries = [...kws.map((q) => ({ q, kind: 'news' as const })), ...NEWS_FIXED];
+  const [{ data: cfg }, { data: tp }] = await Promise.all([
+    service.from('feasibility_config').select('value').eq('id', 1).maybeSingle(),
+    service.from('app_settings').select('value').eq('key', 'news_topics').maybeSingle(),
+  ]);
+  const topics = (Array.isArray(tp?.value?.topics) && tp!.value.topics.length ? tp!.value.topics : NEWS_TOPICS) as { key: string; keywords: string[] }[];
+  // 사업성 검토 [설정 → 뉴스 키워드]는 '부동산·분양 시장' 항목에 더한다
+  const feasKws = (Array.isArray(cfg?.value?.newsKeywords) ? cfg!.value.newsKeywords as string[] : []).slice(0, 20);
+  const seen = new Set<string>();
+  const queries = [
+    ...NEWS_FIXED,
+    ...topics.flatMap((t) => (t.keywords ?? []).slice(0, 8).map((q) => ({ q, kind: 'news' as const, topic: t.key }))),
+    ...feasKws.map((q) => ({ q, kind: 'news' as const, topic: 'realty' })),
+  ].filter((x) => x.q && !seen.has(x.q) && seen.add(x.q)).slice(0, 90);
   const unesc = (t: string) => t.replace(/<!\[CDATA\[|\]\]>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
   const rows: Record<string, unknown>[] = [];
   let failed = 0;
-  await pool(queries, 4, async ({ q, kind }) => {
+  await pool(queries, 4, async ({ q, kind, topic }) => {
     try {
       const u = `https://news.google.com/rss/search?q=${encodeURIComponent(`${q} when:2d`)}&hl=ko&gl=KR&ceid=KR:ko`;
       const xml = await (await fetch(u, { signal: AbortSignal.timeout(12_000) })).text();
@@ -1437,7 +1459,7 @@ async function newsCollect(service: Db, body: Record<string, unknown>): Promise<
         const pub = it.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1];
         if (!title || !/^https?:\/\//.test(link)) continue;
         const d = pub ? new Date(pub) : new Date();
-        rows.push({ kind, title: source && title.endsWith(` - ${source}`) ? title.slice(0, -(source.length + 3)) : title, url: link, source, keyword: q, published_at: (isNaN(d.getTime()) ? new Date() : d).toISOString() });
+        rows.push({ kind, topic, title: source && title.endsWith(` - ${source}`) ? title.slice(0, -(source.length + 3)) : title, url: link, source, keyword: q, published_at: (isNaN(d.getTime()) ? new Date() : d).toISOString() });
       }
     } catch { failed++; }
   });
@@ -1504,7 +1526,7 @@ async function lawWatch(service: Db, body: Record<string, unknown>): Promise<Res
       if (isChange) {
         changed++;
         const fmt = (x: string) => (/^\d{8}$/.test(x) ? `${x.slice(0, 4)}.${Number(x.slice(4, 6))}.${Number(x.slice(6))}` : x);
-        news.push({ kind: 'law', title: `[개정 감지] ${w.name} — ${fmt(now.promulgated)} 공포 · ${fmt(now.effective)} 시행 (${now.kind}). 법규 기준표 확인 필요`, url: `https://www.law.go.kr/${w.target === 'law' ? '법령' : '자치법규'}/${encodeURIComponent(w.name.replace(w.target === 'ordin' ? /\s/g : /^$/, ''))}?v=${now.no}-${now.promulgated}`, source: '법제처 국가법령정보', keyword: '법규 기준표', published_at: new Date().toISOString() });
+        news.push({ kind: 'law', title: `[개정 감지] ${w.name} — ${fmt(now.promulgated)} 공포 · ${fmt(now.effective)} 시행 (${now.kind}). 법규 기준표 확인 필요`, url: `https://www.law.go.kr/${w.target === 'law' ? '법령' : '자치법규'}/${encodeURIComponent(w.name.replace(w.target === 'ordin' ? /\s/g : /^$/, ''))}?v=${now.no}-${now.promulgated}`, source: '법제처 국가법령정보', keyword: '법규 기준표', topic: 'law', published_at: new Date().toISOString() });
       }
     } catch (e) { failed++; lastErr = e instanceof Error ? e.message : String(e); }
   });

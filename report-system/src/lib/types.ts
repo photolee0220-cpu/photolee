@@ -120,12 +120,15 @@ export interface Member {
 export type Affiliation = 'hq' | 'site';
 
 /** 직원 '내 대시보드' 카드 */
-export type DashCardId = 'todo' | 'mysite' | 'team' | 'progress' | 'due' | 'issues' | 'calendar' | 'memo';
+export type DashCardId = 'todo' | 'mysite' | 'team' | 'progress' | 'due' | 'issues' | 'calendar' | 'news' | 'memo';
 export interface DashboardPrefs {
   /** 보여 줄 순서 (없는 카드는 기본 순서대로 뒤에 붙는다) */
   order: DashCardId[];
   /** 끈 카드 ('todo'는 끌 수 없다) */
   hidden: DashCardId[];
+  /** 뉴스: ★로 고른 관심 항목 · 관심 항목 새 소식 아침 알림 */
+  newsTopics?: string[];
+  newsPush?: boolean;
 }
 
 /** 일일 업무보고 한 칸. 본사 직원은 일반 업무(siteId 없음)와 현장별 칸을, 현장 직원은 소속 현장 칸 하나를 쓴다 */

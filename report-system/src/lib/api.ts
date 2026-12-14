@@ -1,3 +1,4 @@
+import type { NewsApi } from './news';
 import type {
   AiSummary, AppSettings, Attachment, Comment, Department, Directive, Entry, Grant, Member, NewAttachmentInput, NewMemberInput, NewPhotoInput, Photo, SaveDirectiveInput, SaveEntryInput, Site, Snapshot, StageDef, StorageUsage, WeekId, BackupInfo, DirectiveStatus, EntryVersion, SiteSummary, SiteField, PendingFeedback, MediaItem,
   CalendarEvent, DashboardPrefs, DataExportLog, SiteExportData, DailyComment, DailyPhoto, DailyReport, DailySnapshot, SaveDailyInput, DayStatus, SearchDoc, AskAnswer, MemoData, YouTubeVideo,
@@ -115,6 +116,8 @@ export interface Api {
   assistant: AssistantApi;
   /** 사업성 검토 (대표님·관리자·지정한 사람만) */
   feasibility: FeasibilityApi;
+  /** 뉴스 (전 직원) */
+  news: NewsApi;
   /** 대표님 보고 신청 */
   briefings: BriefingsApi;
   /** 사닥다리 유튜브 최근 영상 */

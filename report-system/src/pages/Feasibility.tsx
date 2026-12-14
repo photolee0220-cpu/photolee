@@ -17,7 +17,8 @@ import { dateLabel, eok, Kpi, NumInput, pct, smallInput, TONE_TEXT, won } from '
 import { TrendsView } from './FeasibilityTrends';
 import { ReportView } from './FeasibilityReport';
 import { StartCard } from './FeasibilityStart';
-import { NewsView } from './FeasibilityNews';
+import { NewsView } from './News';
+import { FEASIBILITY_TOPICS } from '../lib/news';
 
 /**
  * 사업성 검토 (시행부서): 사업지별 매출 · 지출 · 손익 개략
@@ -70,7 +71,7 @@ export function FeasibilityPage() {
         <Segmented<MainView> value={view} onChange={setView} options={[{ id: 'list', label: `사업 ${list.length}` }, { id: 'trends', label: '시장 동향' }, { id: 'news', label: '뉴스·법령' }]} />
       </div>
       {view === 'trends' && <TrendsView />}
-      {view === 'news' && <NewsView />}
+      {view === 'news' && <NewsView scope={FEASIBILITY_TOPICS} />}
       {view === 'list' && (<>
         <StartCard settings={s} onCreated={(p) => { setList((l) => [p, ...(l ?? [])]); setOpen(p); }} />
         {list.length === 0

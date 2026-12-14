@@ -6,7 +6,7 @@ import { onOpen, peekOpen } from '../lib/deepLink';
 import { startWithChat } from '../lib/preview';
 
 export type DiffMode = 'off' | 'highlight' | 'only';
-export type View = 'home' | 'dashboard' | 'talk' | 'library' | 'briefings' | 'youtube' | 'workmap' | 'issues' | 'welfare' | 'assistant' | 'feasibility' | 'daily' | 'team' | 'calendar' | 'people' | 'peopleDaily' | 'mine' | 'report' | 'directives' | 'shared' | 'history' | 'admin';
+export type View = 'home' | 'dashboard' | 'talk' | 'library' | 'briefings' | 'youtube' | 'workmap' | 'issues' | 'welfare' | 'assistant' | 'feasibility' | 'news' | 'daily' | 'team' | 'calendar' | 'people' | 'peopleDaily' | 'mine' | 'report' | 'directives' | 'shared' | 'history' | 'admin';
 export type Drawer = { type: 'site'; id: string } | { type: 'person'; id: string } | { type: 'writers' } | { type: 'feedback' } | { type: 'directives' } | null;
 type Toast = { id: number; text: string; tone: 'ok' | 'error' };
 
@@ -65,7 +65,7 @@ export function StoreProvider({ me, onSignOut, onSwitch, children }: {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [loading, setLoading] = useState(true);
   // 알림을 눌러 들어왔으면 그 화면부터
-  const [view, setView] = useState<View>(() => (peekOpen()?.view === 'welfare' ? 'welfare' : peekOpen()?.view === 'feasibility' ? 'feasibility' : peekOpen() || startWithChat() ? 'talk' : defaultView(me)));
+  const [view, setView] = useState<View>(() => (peekOpen()?.view === 'welfare' ? 'welfare' : peekOpen()?.view === 'feasibility' ? 'feasibility' : peekOpen()?.view === 'news' ? 'news' : peekOpen() || startWithChat() ? 'talk' : defaultView(me)));
   useEffect(() => onOpen((r) => { setView(r.view); setDrawer(null); }), []);
   const [drawer, setDrawer] = useState<Drawer>(null);
   const [searchOpen, setSearchOpen] = useState(false);

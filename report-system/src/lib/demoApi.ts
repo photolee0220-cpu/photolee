@@ -1,3 +1,5 @@
+import { DEFAULT_TOPICS, type NewsTopic } from './news';
+import { demoNews } from './demoMarket';
 import seed from '@seed';
 import { affiliationOf, canEditDaily, canEditEntry, canEditEvent, canReviewDaily, canSeeEntry, canSeeEvent, canSetDayStatus, canSetDirectiveStatus, canViewDept, canViewDirective, isHeadFeedback, isHeadOf, isInternalMember, isReviewer, isWeekLocked, writesDaily } from './access';
 import { ApiError, newId, type Api, type SiteHistoryItem, type WeekSummary } from './api';
@@ -532,6 +534,18 @@ export const demoApi: Api = {
   cafe: createDemoCafe({ me: () => me(), members: () => state.members, today: demoToday, key: KEY }),
 
   feasibility: createDemoFeasibility({ me: () => me(), today: demoToday, key: KEY }),
+  news: {
+    async list() { return delay(demoNews(demoToday)); },
+    async topics() {
+      try { const t = JSON.parse(safeGet(`${KEY}-news-topics`) ?? '') as NewsTopic[]; if (Array.isArray(t) && t.length) return delay(t); } catch { /* 처음 */ }
+      return delay(DEFAULT_TOPICS);
+    },
+    async saveTopics(t) {
+      if (!me().isAdmin) throw new ApiError('뉴스 항목은 관리자만 바꿀 수 있습니다.');
+      safeSet(`${KEY}-news-topics`, JSON.stringify(t));
+      return delay(undefined);
+    },
+  },
 
   assistant: createDemoAssistant({
     me: () => me(), members: () => state.members, sites: () => state.sites, daily: () => state.daily, dayStatus: () => state.dayStatus,

@@ -276,10 +276,22 @@ Deno.serve(async (req) => {
     if (action === 'feas-news') {
       const { data: st } = await db.from('app_settings').select('value').eq('key', 'news_status').maybeSingle();
       const since = (st?.value?.lastPushAt as string) ?? new Date(Date.now() - 86400_000).toISOString();
-      const { data: fresh } = await db.from('feasibility_news').select('title, kind').gt('created_at', since).order('published_at', { ascending: false }).limit(50);
-      const n = fresh?.length ?? 0;
+      const { data: all } = await db.from('feasibility_news').select('title, kind, topic').gt('created_at', since).order('published_at', { ascending: false }).limit(300);
       await db.from('app_settings').upsert({ key: 'news_status', value: { ...(st?.value ?? {}), lastPushAt: new Date().toISOString() }, updated_at: new Date().toISOString() });
-      if (!n) return json({ sent: 0, fresh: 0 });
+      // 전 직원 뉴스: 관심 항목 아침 알림을 켠 사람에게, 그 사람의 관심 항목 새 소식만
+      const { data: subs } = await db.from('members').select('id, dashboard').eq('active', true).filter('dashboard->>newsPush', 'eq', 'true');
+      let personal = 0;
+      for (const m of subs ?? []) {
+        const want = (Array.isArray(m.dashboard?.newsTopics) ? m.dashboard.newsTopics : []) as string[];
+        const mine = (all ?? []).filter((x) => x.topic && want.includes(x.topic));
+        if (!mine.length) continue;
+        await send(db, [m.id], { title: `[뉴스] 관심 항목 새 소식 ${mine.length}건`, body: mine.slice(0, 2).map((x) => plain(x.title)).join(' / '), tag: 'news-mine', url: '?open=news' }, 'news');
+        personal++;
+      }
+      // 사업성 검토 담당: 부동산·LH·법령 항목만 (예전처럼)
+      const fresh = (all ?? []).filter((x) => !x.topic || ['realty', 'lh', 'law'].includes(x.topic));
+      const n = fresh.length;
+      if (!n) return json({ sent: 0, fresh: 0, personal });
       const { data: acc } = await db.from('app_settings').select('value').eq('key', 'feasibility_access').maybeSingle();
       const ids = ((acc?.value?.memberIds ?? []) as string[]);
       const { data: ms } = await db.from('members').select('id').eq('active', true).or(`is_admin.eq.true${ids.length ? `,id.in.(${ids.join(',')})` : ''}`);
@@ -289,7 +301,7 @@ Deno.serve(async (req) => {
         body: (fresh ?? []).slice(0, 2).map((x) => plain(x.title)).join(' / '),
         tag: 'feas-news', url: '?open=feasibility',
       }, 'feas-news');
-      return json({ ...r, fresh: n });
+      return json({ ...r, fresh: n, personal });
     }
 
     // 레이어스 창가석 예약: 신청·취소는 관리자·카페 담당에게, 확인·담당 취소는 신청한 직원에게, 전날 저녁 다시 알림

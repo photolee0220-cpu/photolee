@@ -1,3 +1,6 @@
+import { mergePrefs, myPrefs } from '../lib/dashPrefs';
+import { NewsRow, useNews } from './News';
+import { topicOf } from '../lib/news';
 import { ArrowDown, ArrowUp, CalendarDays, Check, ChevronRight, ClipboardList, HardHat, ListChecks, RotateCcw, Settings2, Star, UsersRound } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { PageHeader } from '../components/AppShell';
@@ -27,6 +30,7 @@ const CARDS: { id: DashCardId; label: string; desc: string }[] = [
   { id: 'due', label: '준공 임박', desc: '90일 안에 준공 예정·예정일 지남' },
   { id: 'issues', label: '이슈별 현장', desc: '현장마다 붙은 이슈 태그' },
   { id: 'calendar', label: '이번 주 일정', desc: '캘린더에서 볼 수 있는 일정' },
+  { id: 'news', label: '내 관심 뉴스', desc: '뉴스에서 ★로 고른 항목의 최근 소식' },
   { id: 'memo', label: '내 메모·할 일', desc: '나만 보는 메모' },
 ];
 /** 이 사람에게 있는 카드: 내 현장은 현장 직원, 부서원 보고 현황은 부서장만 */
@@ -39,7 +43,7 @@ function availableCards(me: Member, departments: Department[]): DashCardId[] {
 /** 저장된 설정을 지금 있는 카드에 맞춘다 (새 카드는 뒤에 붙는다) */
 function normalize(p: DashboardPrefs | null | undefined, ids: DashCardId[]): DashboardPrefs {
   const order = (p?.order ?? []).filter((x) => ids.includes(x));
-  return { order: [...new Set([...order, ...ids])], hidden: (p?.hidden ?? []).filter((x) => ids.includes(x)) };
+  return { ...(p ?? {}), order: [...new Set([...order, ...ids])], hidden: (p?.hidden ?? []).filter((x) => ids.includes(x)) };
 }
 const WIDE: DashCardId[] = ['mysite', 'team', 'progress', 'memo'];
 
@@ -52,7 +56,7 @@ export function HomePage() {
   const { snap, me, weekId, setWeekId, setView, toast } = useStore();
   const ok = !!snap && hasHome(me, snap.departments);
   const ids = useMemo(() => (snap ? availableCards(me, snap.departments) : []), [snap, me]);
-  const [saved, setSaved] = useState<DashboardPrefs | null | undefined>(me.dashboard);
+  const [saved, setSaved] = useState<DashboardPrefs | null | undefined>(() => myPrefs(me, snap?.members));
   const prefs = normalize(saved, ids);
   const [editing, setEditing] = useState(false);
   const [daily, setDaily] = useState<DailySnapshot | null>(null);
@@ -73,7 +77,9 @@ export function HomePage() {
   if (!snap || !ok) return <div className="flex justify-center py-20"><Spinner /></div>;
   const dept = snap.departments.find((d) => d.id === me.departmentId);
 
-  const save = (next: DashboardPrefs | null) => {
+  const save = (patch: DashboardPrefs | null) => {
+    // 뉴스 화면에서 고른 관심 항목은 그대로 두고 카드 설정만 바꾼다
+    const next = mergePrefs(me, snap.members, patch ? { order: patch.order, hidden: patch.hidden } : null);
     setSaved(next);
     api.saveDashboard(next).catch((e) => toast(e instanceof Error ? e.message : '화면 설정을 저장하지 못했습니다.', 'error'));
   };
@@ -102,6 +108,7 @@ export function HomePage() {
             {id === 'due' && <DueCard />}
             {id === 'issues' && <IssuesCard />}
             {id === 'calendar' && <WeekCalendarCard />}
+            {id === 'news' && <NewsCard />}
             {id === 'memo' && <MemoPanel />}
           </div>
         ))}
@@ -443,3 +450,23 @@ function WeekCalendarCard() {
   );
 }
 
+
+/** 내 관심 뉴스: ★로 고른 항목의 최근 소식 6건 */
+function NewsCard() {
+  const { setView } = useStore();
+  const n = useNews();
+  const label = (k: string) => n.topics.find((t) => t.key === k)?.label ?? '기타';
+  const list = (n.res?.items ?? []).filter((x) => !n.interests.length || n.interests.includes(topicOf(x))).slice(0, 6);
+  return (
+    <Card className="p-0">
+      <div className="flex items-center gap-2 px-4 py-3">
+        <h3 className="text-[15px] font-bold">{n.interests.length ? '내 관심 뉴스' : '최근 뉴스'}</h3>
+        <div className="flex-1" />
+        <button type="button" onClick={() => setView('news')} className="text-[12.5px] font-semibold text-brand hover:underline">뉴스 전체 보기</button>
+      </div>
+      {!n.interests.length && <p className="px-4 pb-2 text-[12px] text-ink-3">[뉴스]에서 항목 옆 ☆를 누르면 관심 항목 소식만 여기에 나옵니다.</p>}
+      {!n.res ? <div className="flex justify-center py-6"><Spinner /></div> : !list.length ? <p className="px-4 pb-4 text-[13px] text-ink-3">새 소식이 없습니다.</p>
+        : <ul className="border-t border-line">{list.map((x) => <NewsRow key={x.id} x={x} label={label(topicOf(x))} star={n.interests.includes(topicOf(x))} />)}</ul>}
+    </Card>
+  );
+}

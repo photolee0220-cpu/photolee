@@ -1,3 +1,4 @@
+import { NewsPage } from './pages/News';
 import { useCallback, useEffect, useState } from 'react';
 import { AppShell, DemoBar, Toasts } from './components/AppShell';
 import { DrawerHost } from './components/Drawers';
@@ -82,6 +83,7 @@ function Routes() {
       {view === 'welfare' && <WelfarePage />}
       {view === 'assistant' && <AssistantPage />}
       {view === 'feasibility' && <FeasibilityPage />}
+      {view === 'news' && <NewsPage />}
       {view === 'people' && <People tab="weekly" />}
       {view === 'peopleDaily' && <People tab="daily" />}
       {view === 'mine' && <MyWeek />}

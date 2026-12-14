@@ -4,7 +4,7 @@ import { DEFAULT_SUMMARY_MODEL } from './models';
 import { createSupabaseTalk } from './supabaseTalk';
 import { createSupabaseIssues } from './supabaseIssues';
 import { createSupabaseCafe } from './supabaseCafe';
-import { createSupabaseFeasibility } from './supabaseFeasibility';
+import { createSupabaseFeasibility, createSupabaseNews } from './supabaseFeasibility';
 import { parseSummary } from './summary';
 import { currentWeekId, shiftWeek, todayIso } from './week';
 import { checkAttachable, extOf, triggerDownload } from './fileTypes';
@@ -128,6 +128,7 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
     return data;
   }
 
+  const feas = createSupabaseFeasibility(sb);
   return {
     mode: 'supabase',
 
@@ -430,7 +431,8 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
     // 직원 복지: 레이어스 창가석 예약 (규칙·알림은 서버가)
     cafe: createSupabaseCafe(sb, () => todayIso()),
     // 사업성 검토: 볼 수 있는 사람만 서버가 읽고 쓰게 한다
-    feasibility: createSupabaseFeasibility(sb),
+    feasibility: feas,
+    news: createSupabaseNews(sb, feas),
     // 관리자 AI 비서: 서버가 admin 계정인지 확인하고, 바꾸는 일은 제안으로만 돌려준다
     assistant: {
       async ask(messages) {
