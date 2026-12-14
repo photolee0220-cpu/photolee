@@ -1,0 +1,14 @@
+# 참고 기사 본문 받기 (공개 기사, 확인용)
+name: fetch-articles
+on:
+  push:
+    branches: [claude/pouch-design-handdrawn-CSzwC]
+    paths: [report-system/supabase/fetch-request.txt]
+permissions:
+  contents: read
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -I report-system/scripts/fetch_articles.py $(cat report-system/supabase/fetch-request.txt | tail -n +2)
