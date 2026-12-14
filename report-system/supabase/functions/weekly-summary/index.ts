@@ -1438,12 +1438,12 @@ async function newsCollect(service: Db, body: Record<string, unknown>): Promise<
   const topics = (Array.isArray(tp?.value?.topics) && tp!.value.topics.length ? tp!.value.topics : NEWS_TOPICS) as { key: string; keywords: string[] }[];
   // 사업성 검토 [설정 → 뉴스 키워드]는 '부동산·분양 시장' 항목에 더한다
   const feasKws = (Array.isArray(cfg?.value?.newsKeywords) ? cfg!.value.newsKeywords as string[] : []).slice(0, 20);
-  const seen = new Set<string>();
+  const seenQ = new Set<string>();
   const queries = [
     ...NEWS_FIXED,
     ...topics.flatMap((t) => (t.keywords ?? []).slice(0, 8).map((q) => ({ q, kind: 'news' as const, topic: t.key }))),
     ...feasKws.map((q) => ({ q, kind: 'news' as const, topic: 'realty' })),
-  ].filter((x) => x.q && !seen.has(x.q) && seen.add(x.q)).slice(0, 90);
+  ].filter((x) => x.q && !seenQ.has(x.q) && seenQ.add(x.q)).slice(0, 90);
   const unesc = (t: string) => t.replace(/<!\[CDATA\[|\]\]>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
   const rows: Record<string, unknown>[] = [];
   let failed = 0;
