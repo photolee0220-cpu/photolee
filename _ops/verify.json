@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-11T01:13:48Z",
+  "at": "2026-12-14T09:06:59Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -24,7 +24,7 @@
     {
       "check": "보고 칸",
       "ok": true,
-      "detail": "343칸"
+      "detail": "388칸"
     },
     {
       "check": "현장",
@@ -48,8 +48,8 @@
     },
     {
       "check": "서버 기능: AI 요약",
-      "ok": true,
-      "detail": "응답 정상(관리자는 대표 전용이라 거절)"
+      "ok": false,
+      "detail": "{\"code\":\"BOOT_ERROR\",\"message\":\"Function failed to start (please check logs)\"}"
     },
     {
       "check": "사진 저장소 올리기",
@@ -99,7 +99,7 @@
     {
       "check": "현장 단계 목록",
       "ok": true,
-      "detail": "[\"영업\",\"CM 및 입찰\",\"착공준비\",\"공사진행\",\"준공완료\",\"장기보류\"]"
+      "detail": "[\"영업\",\"CM 및 입찰\",\"설계진행중\",\"착공준비\",\"공사진행\",\"준공완료\",\"장기보류\"]"
     },
     {
       "check": "기타사항 → 부서 업무보고로 이동",
@@ -179,7 +179,7 @@
     {
       "check": "백업 만들기",
       "ok": true,
-      "detail": "최신 백업 805586바이트"
+      "detail": "최신 백업 873045바이트"
     },
     {
       "check": "알림 서버: 서명 키",
@@ -298,8 +298,8 @@
     },
     {
       "check": "서버 기능: 대표 질문(AI)",
-      "ok": true,
-      "detail": "응답 정상(관리자는 대표 전용이라 거절)"
+      "ok": false,
+      "detail": "{\"code\":\"BOOT_ERROR\",\"message\":\"Function failed to start (please check logs)\"}"
     },
     {
       "check": "알림 서버: 일일보고 마감 비밀값 확인",
@@ -393,8 +393,8 @@
     },
     {
       "check": "서버 기능: 안전 당부 초안(AI)",
-      "ok": true,
-      "detail": "응답 정상(관리자는 대표 전용이라 거절)"
+      "ok": false,
+      "detail": "{\"code\":\"BOOT_ERROR\",\"message\":\"Function failed to start (please check logs)\"}"
     },
     {
       "check": "긴급 공지 칸",
@@ -409,12 +409,12 @@
     {
       "check": "부서 안 보고: 부서장 열람",
       "ok": true,
-      "detail": "부서 안 보고 부서 2곳(다른 부서 부서장 1곳) · 최근 7일 부서원 보고 6건 중 부서장에게 보임 6건 · 오늘 표시 어긋남 0건 · 부서원 주간보고 켠 부서 0곳, 최근 3주 부서원 주간보고 0건 중 부서장에게 보임 0건"
+      "detail": "부서 안 보고 부서 2곳(다른 부서 부서장 1곳) · 최근 7일 부서원 보고 7건 중 부서장에게 보임 7건 · 오늘 표시 어긋남 0건 · 부서원 주간보고 켠 부서 1곳, 최근 3주 부서원 주간보고 2건 중 부서장에게 보임 2건"
     },
     {
       "check": "저장 용량",
       "ok": true,
-      "detail": "{\"db_mb\":32,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":74,\"mb\":22}},\"files_mb\":39.4,\"backups\":{\"auto\":1,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-11T01:11:19.801373+00:00\",\"daily_reports\":333,\"entries\":343,\"chat_messages\":33,\"site_docs\":{\"total\":1,\"from_chat\":1,\"by_category\":{\"공사일보\":1},\"chat_files_missing\":0},\"doc_deletions\":0,\"data_exports\":0}"
+      "detail": "{\"db_mb\":34.7,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":74,\"mb\":22}},\"files_mb\":39.4,\"backups\":{\"auto\":2,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-14T09:06:06.382837+00:00\",\"daily_reports\":348,\"entries\":388,\"chat_messages\":33,\"site_docs\":{\"total\":1,\"from_chat\":1,\"by_category\":{\"공사일보\":1},\"chat_files_missing\":0},\"doc_deletions\":0,\"data_exports\":0}"
     },
     {
       "check": "현장 자료 내려받기: 현장 채팅 파일 읽기",
@@ -523,8 +523,8 @@
     },
     {
       "check": "업무 분석: admin 통과·형식 검사",
-      "ok": true,
-      "detail": "ok"
+      "ok": false,
+      "detail": "{\"code\":\"BOOT_ERROR\",\"message\":\"Function failed to start (please check logs)\"}"
     },
     {
       "check": "표: chat_reactions",
@@ -568,8 +568,8 @@
     },
     {
       "check": "자료실 AI: admin 통과·형식 검사",
-      "ok": true,
-      "detail": "ok"
+      "ok": false,
+      "detail": "{\"code\":\"BOOT_ERROR\",\"message\":\"Function failed to start (please check logs)\"}"
     },
     {
       "check": "자료실 AI: 로그인 안 한 사람 거절",
@@ -579,7 +579,7 @@
     {
       "check": "자료실 AI 질문(실제 1회)",
       "ok": false,
-      "detail": "{\"error\":\"Anthropic 충전 잔액이 바닥나 AI를 쓸 수 없습니다. Claude Console(결제)에서 충전하거나 자동 충전을 켜 주세요"
+      "detail": "{\"code\":\"BOOT_ERROR\",\"message\":\"Function failed to start (please check logs)\"}"
     },
     {
       "check": "업무 분석 진행 기록(최근)",
@@ -643,18 +643,18 @@
     },
     {
       "check": "이슈 읽기 서버(admin)",
-      "ok": true,
-      "detail": "{\"idle\":true}"
+      "ok": false,
+      "detail": "{\"code\":\"BOOT_ERROR\",\"message\":\"Function failed to start (please check logs)\"}"
     },
     {
       "check": "AI 비서 서버(admin)",
-      "ok": true,
-      "detail": "ok"
+      "ok": false,
+      "detail": "{\"code\":\"BOOT_ERROR\",\"message\":\"Function failed to start (please check logs)\"}"
     },
     {
       "check": "AI 비서: 로그인 안 한 사람 차단",
-      "ok": true,
-      "detail": "HTTP 401"
+      "ok": false,
+      "detail": "HTTP 503"
     },
     {
       "check": "카페 예약 표(admin 읽기)",
@@ -688,63 +688,58 @@
     },
     {
       "check": "사업성: 브라우저 호출 허용(서울 지역)",
-      "ok": true,
-      "detail": "ok"
+      "ok": false,
+      "detail": "access-control-allow-headers: authorization, x-client-info, apikey"
     },
     {
       "check": "사업성: 토지 정보(브이월드)",
-      "ok": true,
-      "detail": "용도지역 일반상업지역 · 면적 12709.4㎡ · 공시지가 있음 · 계획 16건 · 시군구 11140 · 동 있음 · 위치 있음 · 경계 39점 · 깊이 93.6m 폭 135.4m 면적 12672㎡"
+      "ok": false,
+      "detail": "{\"code\":\"BOOT_ERROR\",\"message\":\"Function failed to start (please check logs)\"}"
     },
     {
       "check": "사업성: 시·구 없는 주소 → 후보 제시",
-      "ok": true,
-      "detail": "후보 3곳"
+      "ok": false,
+      "detail": "{\"code\":\"BOOT_ERROR\",\"message\":\"Function failed to start (please check logs)\"}"
     },
     {
       "check": "사업성: 토지 정보(도로명 주소)",
-      "ok": true,
-      "detail": "용도지역 일반상업지역 · 면적 12709.4㎡"
-    },
-    {
-      "check": "사업성: 건축물대장",
-      "ok": true,
-      "detail": "2동 · 연면적 채워짐 2 · 용도 업무시설"
+      "ok": false,
+      "detail": "{\"code\":\"BOOT_ERROR\",\"message\":\"Function failed to start (please check logs)\"}"
     },
     {
       "check": "사업성: 실거래가(공공데이터포털)",
-      "ok": true,
-      "detail": "2026-10~2026-12 · 토지 2 · 오피스텔 13 · 연립 27 · 상업 10 · 아파트 94 · 분양권 0 · 토지 지분표시 2 · 면적·금액 채워짐 146 · 위치 140 · 토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다."
+      "ok": false,
+      "detail": "{\"code\":\"BOOT_ERROR\",\"message\":\"Function failed to start (please check logs)\"}"
     },
     {
       "check": "사업성: 지도 키",
-      "ok": true,
-      "detail": "있음"
+      "ok": false,
+      "detail": "없음"
     },
     {
       "check": "사업성: 시장 동향 모으기",
-      "ok": true,
-      "detail": "{\"fetched\":8,\"failed\":0,\"skipped\":0,\"remaining\":4470}"
+      "ok": false,
+      "detail": "{\"code\":\"BOOT_ERROR\",\"message\":\"Function failed to start (please check logs)\"}"
     },
     {
       "check": "사업성: 시장 동향 통계(admin 읽기)",
       "ok": true,
-      "detail": "578칸"
+      "detail": "622칸"
     },
     {
       "check": "사업성: 뉴스·법령 모으기",
       "ok": false,
-      "detail": "{\"queries\":17,\"found\":0,\"added\":0,\"failed\":0}"
+      "detail": "{\"code\":\"BOOT_ERROR\",\"message\":\"Function failed to start (please check logs)\"}"
     },
     {
       "check": "사업성: 법령 개정 감시",
-      "ok": true,
-      "detail": "{\"watched\":74,\"found\":74,\"changed\":0,\"failed\":0,\"missing\":0}"
+      "ok": false,
+      "detail": "{\"code\":\"BOOT_ERROR\",\"message\":\"Function failed to start (please check logs)\"}"
     },
     {
       "check": "사업성: 뉴스·법령 표(admin 읽기)",
       "ok": true,
-      "detail": "\"뉴스 505 · 법령 133 · 공고 73\""
+      "detail": "\"뉴스 571 · 법령 148 · 공고 83 · 항목별 gov 83, law 148, realty 571\""
     },
     {
       "check": "사업성: 카카오맵 키(사이트 설정)",
@@ -789,7 +784,7 @@
     {
       "check": "업무 분석: 지난주 컨설팅 분석(Opus 배치)",
       "ok": false,
-      "detail": "start={\"error\":\"Anthropic 충전 잔액이 바닥나 AI를 쓸 수 없습니다. Claud status=none saved=\"뉴스 505 · 법령 133 · 공고 73\""
+      "detail": "start={\"code\":\"BOOT_ERROR\",\"message\":\"Function failed to start (please check logs)\"} status=none saved=\"뉴스 571 · 법령 148 · 공고 83 · 항목별 gov 83, law 148, realty 571\""
     }
   ]
 }
