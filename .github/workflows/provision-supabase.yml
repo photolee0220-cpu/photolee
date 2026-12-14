@@ -28,6 +28,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 서버 기능을 올리기 전에 문법 검사 (변수 이름 겹침 등으로 서버가 시작 못 하는 일을 막는다)
+      - name: Check server functions
+        run: |
+          for f in report-system/supabase/functions/*/index.ts; do
+            npx -y esbuild@0.24.0 "$f" --format=esm --log-level=error --outfile=/dev/null || { echo "문법 오류: $f"; exit 1; }
+          done
+
       - name: Start status log
         run: |
           mkdir -p "$RUNNER_TEMP/ops"
