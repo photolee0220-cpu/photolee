@@ -1,7 +1,7 @@
 import { triggerDownload } from './fileTypes';
 import { computeScale, SOURCE_LABEL, USE_LABEL } from './siteScale';
 import { gapText, kindLabel, marketGaps } from './market';
-import { COST_BASIS, DEFAULT_TARGET, ROLE_LABEL, itemEdited, itemRole, PROJECT_STATUS, calc, maxLandFor, productLabel, productOf, rowRevenue, toPy, type FeasibilityProject, type FeasibilitySettings } from './feasibility';
+import { COST_BASIS, DEFAULT_TARGET, ROLE_LABEL, isLhProduct, itemApplies, itemEdited, itemRole, PROJECT_STATUS, calc, maxLandFor, productLabel, productOf, rowRevenue, rowUnitPrice, toPy, type FeasibilityProject, type FeasibilitySettings } from './feasibility';
 
 /** 사업성 검토 내보내기: 엑셀 수지표 · 인쇄용 1장 요약 (금액 단위 천원) */
 
@@ -45,18 +45,11 @@ export async function exportFeasibilityExcel(p: FeasibilityProject, s: Feasibili
   ws.addRow([`작성 ${new Date().toLocaleDateString('ko-KR')} · 상태 ${PROJECT_STATUS.find((x) => x.id === p.status)?.label ?? ''} · 단위: 천원`]).font = { name: '맑은 고딕', size: 9, color: { argb: 'FF6B7380' } };
   ws.addRow([]);
 
-  add(['사업 개요', '', '', '', '', ''], { bold: true, fill: head });
-  const ov: [string, string][] = [
-    ['소재지', d.address], ['용도지역', d.zoning],
-    ['대지면적', `${d.landM2.toLocaleString()}㎡ (${toPy(d.landM2).toFixed(2)}평)`],
-    ['건폐율 / 용적률', `${d.coverage}% / ${d.far}%`],
-    ['연면적', `지상 ${d.aboveM2.toLocaleString()}㎡ + 지하 ${d.belowM2.toLocaleString()}㎡ = ${r.gfaM2.toLocaleString()}㎡ (${r.gfaPy.toFixed(2)}평)`],
-    ['규모 / 주차', `${d.scale} / ${d.parking}대`], ['세대수 / 사업기간', `${r.units}세대 / ${d.months}개월`],
-  ];
-  ov.forEach(([k, v]) => { const row = add([k, v, '', '', '', '']); ws.mergeCells(row.number, 2, row.number, 6); });
+  // 수익률 → 수입 → 지출 → 손익 → 개요 → 규모 검토 (시행부서 수지분석표 순서)
+  add(['수익률', pct(r.margin), judge(r.margin, s).label, `매출 ${won(r.revenue)} · 지출 ${won(r.cost)} · 사업이익 ${won(r.profit)}`, r.profit, `총사업비 대비 ${pct(r.costReturn)}`], { bold: true, fill: head, num: [5] });
   ws.addRow([]);
 
-  add(['매출', productLabel(productOf(d)), '', '', '', ''], { bold: true, fill: head });
+  add(['Ⅰ. 수입', `${productLabel(productOf(d))}${isLhProduct(productOf(d)) ? ' (LH 매입약정 기준)' : ''}`, '', '', '', ''], { bold: true, fill: head });
   if (r.lh) {
     add(['LH 매입가 (자동)', '토지 감정가 + 건물값', '', '', '', ''], { bold: true, fill: sub });
     add(['토지 감정가', r.lh.appraisalAuto ? '토지 매입가와 같게' : '직접 입력', '', '', r.lh.appraisal, ''], { num: [5] });
@@ -67,13 +60,13 @@ export async function exportFeasibilityExcel(p: FeasibilityProject, s: Feasibili
     add(['건설자금이자', `(공사비+간접비) × ${100 - r.lh.rates.lhPay}% × ${r.lh.rates.rate}% × ${d.months}개월/12 ÷ 2`, '', '', r.lh.interest, ''], { num: [5] });
   }
   add(['구분', '타입 (전용/공급㎡)', '세대수', '단가 기준', '금액', ''], { bold: true, fill: sub });
-  d.rows.forEach((x) => add([x.kind, `${x.type} (${x.exclusiveM2}/${x.supplyM2})`, x.count, x.priceMode === 'unit' ? `호당 ${won(x.price)}` : `분양평당 ${won(x.price)}`, rowRevenue(x), ''], { num: [3, 5] }));
+  d.rows.forEach((x) => add([x.kind, `${x.type} (전용 ${x.exclusiveM2}㎡·${toPy(x.exclusiveM2).toFixed(1)}평 / 공급 ${x.supplyM2}㎡·${toPy(x.supplyM2).toFixed(1)}평)`, x.count, x.priceMode === 'unit' ? `호당 ${won(x.price)}` : x.priceMode === 'excl' ? `전용평당 ${won(x.price)} → 호당 ${won(rowUnitPrice(x))}` : `분양평당 ${won(x.price)}`, rowRevenue(x), ''], { num: [3, 5] }));
   if (d.revenueOverride != null && d.revenueOverride > 0) add(['매출 직접 입력', '감정가 총액 등', '', `표 합계 ${won(r.rowRevenue)}`, d.revenueOverride, ''], { num: [5] });
   if (r.vat > 0) add(['부가세 (건물분 10%)', `과세 분양가 ${won(r.taxableRevenue)} × 건물분 ${Math.round(r.buildingRatio * 100)}% × 10/110`, '', '', -r.vat, ''], { num: [5] });
   add(['매출 합계 (부가세 제외)', '', r.units, '', r.revenue, ''], { bold: true, fill: sub, num: [3, 5] });
   ws.addRow([]);
 
-  add(['지출', '', '', '', '', ''], { bold: true, fill: head });
+  add(['Ⅱ. 지출', '', '', '', '', ''], { bold: true, fill: head });
   const yellow = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFFFF2CC' } };
   const blue = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFDDEBF7' } };
   const violet = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFEDE7F6' } };
@@ -84,6 +77,7 @@ export async function exportFeasibilityExcel(p: FeasibilityProject, s: Feasibili
   d.groups.forEach((g, gi) => {
     const gr = r.groups[gi];
     g.items.forEach((it, ii) => {
+      if (!itemApplies(it, productOf(d))) return;
       const role = itemRole(it);
       const edited = itemEdited(it);
       const row = add([ii === 0 ? g.name : '', it.name, `${COST_BASIS.find((b) => b.id === it.basis)?.label ?? ''} · ${edited ? '직접 고침' : ROLE_LABEL[role]}`, gr.items[ii].formula + (it.note ? ` · ${it.note}` : ''), gr.items[ii].amount, r.cost ? `${((gr.items[ii].amount / r.cost) * 100).toFixed(1)}%` : ''], { num: [5] });
@@ -95,7 +89,7 @@ export async function exportFeasibilityExcel(p: FeasibilityProject, s: Feasibili
   add(['지출 합계', '', '', '', r.cost, '100%'], { bold: true, fill: head, num: [5] });
   ws.addRow([]);
 
-  add(['손익', '', '', '', '', ''], { bold: true, fill: head });
+  add(['Ⅲ. 손익', '', '', '', '', ''], { bold: true, fill: head });
   add(['매출', '', '', '', r.revenue, ''], { num: [5] });
   add(['지출', '', '', '', r.cost, ''], { num: [5] });
   add(['사업이익 (시행)', '', '', judge(r.margin, s).label, r.profit, pct(r.margin)], { bold: true, fill: sub, num: [5] });
@@ -106,6 +100,28 @@ export async function exportFeasibilityExcel(p: FeasibilityProject, s: Feasibili
   const target = s.target ?? DEFAULT_TARGET;
   const ml = maxLandFor(d, target / 100);
   if (ml != null) add([`목표 ${target}% 최대 토지가`, r.landPy ? `평당 ${Math.round(ml / r.landPy / 10).toLocaleString()}만원` : '', '', `현재 ${won(r.land)}`, ml, ''], { num: [5] });
+  ws.addRow([]);
+
+  add(['Ⅳ. 사업 개요', '', '', '', '', ''], { bold: true, fill: head });
+  const ov: [string, string][] = [
+    ['소재지', d.address], ['용도지역', d.zoning],
+    ['대지면적', `${d.landM2.toLocaleString()}㎡ (${toPy(d.landM2).toFixed(2)}평)`],
+    ['건폐율 / 용적률', `${d.coverage}% / ${d.far}%`],
+    ['연면적', `지상 ${d.aboveM2.toLocaleString()}㎡ + 지하 ${d.belowM2.toLocaleString()}㎡ = ${r.gfaM2.toLocaleString()}㎡ (${r.gfaPy.toFixed(2)}평)`],
+    ['규모 / 주차', `${d.scale} / ${d.parking}대`], ['세대수 / 사업기간', `${r.units}세대 / ${d.months}개월`],
+  ];
+  ov.forEach(([k, v]) => { const row = add([k, v, '', '', '', '']); ws.mergeCells(row.number, 2, row.number, 6); });
+  ws.addRow([]);
+
+  if (d.site) {
+    const sc0 = computeScale(d.site.scale);
+    const si = d.site.scale;
+    const py = (v: number) => `${v.toLocaleString('ko-KR', { maximumFractionDigits: 1 })}㎡ (${toPy(v).toFixed(1)}평)`;
+    add(['Ⅴ. 규모 검토', '', '', '', '', ''], { bold: true, fill: head });
+    ([['대지면적', py(si.landM2)], ['제척부지 (도로·기부채납)', si.lossM2 ? py(si.lossM2) : '없음'], ['실사용 대지', py(sc0.netLandM2)], ['건폐율 / 용적률', `${sc0.appliedCov.toFixed(1)}% / ${sc0.appliedFar.toFixed(1)}%`],
+      ['건축면적', py(sc0.buildingM2)], ['지상 / 지하 연면적', `${py(sc0.aboveM2)} / ${py(sc0.belowM2)}`], ['전체 연면적', py(sc0.totalM2)], ['규모', `지하 ${si.basements}층 / 지상 ${sc0.floorsAbove}층`], ['세대수 · 주차', `${sc0.units}세대 · ${sc0.parkingNeed}대`]] as [string, string][])
+      .forEach(([k, v]) => { const row = add([k, v, '', '', '', '']); ws.mergeCells(row.number, 2, row.number, 6); });
+  }
 
   if (d.site) {
     const sc = computeScale(d.site.scale);
@@ -121,7 +137,7 @@ export async function exportFeasibilityExcel(p: FeasibilityProject, s: Feasibili
     const tot = w2.addRow(['합계', `지상 ${sc.floorsAbove}층 / 지하 ${d.site.scale.basements}층`, Math.round(sc.totalM2 * 10) / 10, Math.round(toPy(sc.totalM2) * 10) / 10, sc.units, `용적률 ${sc.appliedFar.toFixed(1)}% · 건폐율 ${sc.appliedCov.toFixed(1)}%`]);
     tot.font = { name: '맑은 고딕', size: 10, bold: true };
     w2.addRow([]);
-    w2.addRow(['법규 검토', '값', '', '', '출처', '근거']).font = { name: '맑은 고딕', size: 10, bold: true };
+    w2.addRow(['규모 검토 · 확인 사항', '값', '', '', '출처', '근거']).font = { name: '맑은 고딕', size: 10, bold: true };
     sc.checks.forEach((c) => w2.addRow([c.item, c.value, '', '', SOURCE_LABEL[c.source], c.rule]));
     (d.site.land?.plans ?? []).forEach((pl) => w2.addRow(['토지이용계획', pl, '', '', SOURCE_LABEL.check, '결정 내용 확인 필요']));
   }

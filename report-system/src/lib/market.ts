@@ -7,9 +7,10 @@ import { calc, rowRevenue, toPy, type FeasibilityData } from './feasibility';
  *  · 금액: 실거래 원자료는 만원. 화면의 시세는 '평당 만원'으로 보여 준다
  */
 
-export type TradeKind = 'land' | 'officetel' | 'rowhouse' | 'commercial' | 'apt' | 'presale';
+export type TradeKind = 'land' | 'officetel' | 'rowhouse' | 'commercial' | 'apt' | 'presale' | 'house';
 export const TRADE_KINDS: { id: TradeKind; label: string; area: string }[] = [
   { id: 'land', label: '토지', area: '거래면적' },
+  { id: 'house', label: '단독·다가구', area: '대지면적 (건물 포함)' },
   { id: 'officetel', label: '오피스텔', area: '전용면적' },
   { id: 'rowhouse', label: '연립·다세대', area: '전용면적' },
   { id: 'apt', label: '아파트', area: '전용면적' },
@@ -17,9 +18,18 @@ export const TRADE_KINDS: { id: TradeKind; label: string; area: string }[] = [
   { id: 'commercial', label: '상업·업무', area: '건물면적' },
 ];
 /** 시장 동향(지역별 통계)에 쓰는 종류 */
-export const MARKET_TRADE_KINDS = TRADE_KINDS.filter((k) => k.id !== 'apt' && k.id !== 'presale');
+export const MARKET_TRADE_KINDS = TRADE_KINDS.filter((k) => k.id !== 'apt' && k.id !== 'presale' && k.id !== 'house');
+/** 주변 시세 묶음: 토지 · 주거 · 상업 */
+export type KindGroup = 'land' | 'housing' | 'commercial';
+export const KIND_GROUPS: { id: KindGroup; label: string; kinds: TradeKind[]; desc: string }[] = [
+  { id: 'land', label: '토지 시세', kinds: ['land', 'house'], desc: '땅만 거래 + 단독·다가구 (건물 포함 대지 평당)' },
+  { id: 'housing', label: '주거 시세', kinds: ['apt', 'presale', 'rowhouse', 'officetel'], desc: '전용면적 평당' },
+  { id: 'commercial', label: '상업 시세', kinds: ['commercial'], desc: '건물면적 평당' },
+];
+/** 주변 시세 기본 기간 (개월) */
+export const DEFAULT_MONTHS_MARKET = 12;
 /** 지도·범례 색 (종류별 고정 순서, 색 대비가 낮은 칸은 범례·표로 보완) */
-export const KIND_COLOR: Record<TradeKind, string> = { land: '#257de0', officetel: '#f47230', rowhouse: '#00b894', commercial: '#f2a600', apt: '#ee7fac', presale: '#8a5cd6' };
+export const KIND_COLOR: Record<TradeKind, string> = { house: '#6b4f3a', land: '#257de0', officetel: '#f47230', rowhouse: '#00b894', commercial: '#f2a600', apt: '#ee7fac', presale: '#8a5cd6' };
 export const kindLabel = (k: TradeKind) => TRADE_KINDS.find((x) => x.id === k)?.label ?? k;
 
 export interface Trade {
@@ -117,7 +127,7 @@ export function summarize(trades: Trade[], kind: TradeKind, zoning?: string | nu
     kind, count: xs.length, median: median(xs), p25: quantile(xs, 0.25), p75: quantile(xs, 0.75),
     mean, max12: top ? pyManwon(top) : null, max12Ym: top?.ym ?? null, recent: newest ? pyManwon(newest) : null, recentYm: newest?.ym ?? null,
     excluded: all.length - list.length,
-    ...(kind === 'land' ? {} : (() => { const n = kind === 'presale' ? { avg: trimmedMean(xs), count: xs.length, basis: 'new' as const } : newBuildAvg(list); return { newAvg: n.avg, newCount: n.count, newBasis: n.basis }; })()),
+    ...(kind === 'land' || kind === 'house' ? {} : (() => { const n = kind === 'presale' ? { avg: trimmedMean(xs), count: xs.length, basis: 'new' as const } : newBuildAvg(list); return { newAvg: n.avg, newCount: n.count, newBasis: n.basis }; })()),
   };
 }
 
@@ -217,6 +227,32 @@ export function dongOf(address: string): string {
 }
 export const addrPrefixOf = (address: string, dong: string) => (dong && address.includes(dong) ? address.slice(0, address.indexOf(dong) + dong.length) : '');
 
+/* ───────────── 주변 학교 · 상권 ───────────── */
+
+export interface NearbyPlace { name: string; kind: string; address: string; dist: number | null; lat: number; lng: number; url?: string }
+export interface NearbyResult {
+  radiusM: number;
+  /** 학교 (거리순, 최대 45곳) */
+  schools: NearbyPlace[];
+  /** 카카오 장소 분류별 개수 (학교·어린이집·학원·지하철역·마트·편의점·음식점·카페·병원·약국·은행) */
+  counts: { code: string; label: string; count: number }[];
+  /** 소상공인 상가정보: 업종 대분류별 상가 수 (활용신청 전이면 null) */
+  stores: { label: string; count: number }[] | null;
+  storeTotal: number;
+  notes: string[];
+  source: 'public' | 'demo';
+  fetchedAt: string;
+}
+/** 학교 이름·분류로 급 나누기 */
+export function schoolLevel(p: Pick<NearbyPlace, 'name' | 'kind'>): '초등학교' | '중학교' | '고등학교' | '대학교' | '기타' {
+  const s = `${p.kind} ${p.name}`;
+  if (/초등/.test(s)) return '초등학교';
+  if (/중학/.test(s)) return '중학교';
+  if (/고등|고교|과학고|외고|예고/.test(s)) return '고등학교';
+  if (/대학/.test(s)) return '대학교';
+  return '기타';
+}
+
 /* ───────────── 기존 건물 (건축물대장 표제부) ───────────── */
 
 export interface BuildingInfo { name: string; mainUse: string; structure: string; totalM2: number; archM2: number; floorsAbove: number; floorsBelow: number; approvedOn: string | null }
@@ -265,7 +301,7 @@ export interface RefValues {
   landMax: { perPy: number; value: number; ym: string | null; count: number } | null;
   landMean: { perPy: number; value: number; count: number } | null;
   /** 매출 줄별: 주변 실거래 전용평당 중위를 공급평당(천원)으로 바꾼 값 */
-  rows: { id: string; perSupplyPy: number; median: number; count: number; kindLabel: string; basis?: string }[];
+  rows: { id: string; perSupplyPy: number; perExclPy: number; median: number; count: number; kindLabel: string; basis?: string }[];
   /** LH: 주변 연립·다세대(없으면 오피스텔) 전용평당 중위 × 전용 평 합계 (천원) */
   lhTotal: { value: number; median: number; count: number; kindLabel: string } | null;
 }
@@ -279,9 +315,10 @@ export function referenceValues(d: FeasibilityData): RefValues {
     const kind0 = kindForRow(r.kind);
     const kind = kind0 === 'apt' && k('presale') ? 'presale' : kind0;
     const m = kind ? k(kind) : null;
-    if (!m || !r.exclusiveM2 || !r.supplyM2) return [];
+    if (!m || !r.exclusiveM2) return [];
     const base = m.newAvg ?? m.median!;
-    return [{ id: r.id, perSupplyPy: Math.round(base * 10 * (r.exclusiveM2 / r.supplyM2)), median: Math.round(base), count: m.newAvg != null ? m.newCount ?? m.count : m.count, kindLabel: kindLabel(kind!), basis: m.newAvg != null ? (m.newBasis === 'new' ? `신축 ${NEW_BUILD_YEARS}년 이내 평균` : '전체 평균') : '중위' }];
+    const supply = r.supplyM2 > 0 ? r.supplyM2 : r.exclusiveM2;
+    return [{ id: r.id, perSupplyPy: Math.round(base * 10 * (r.exclusiveM2 / supply)), perExclPy: Math.round(base * 10), median: Math.round(base), count: m.newAvg != null ? m.newCount ?? m.count : m.count, kindLabel: kindLabel(kind!), basis: m.newAvg != null ? (m.newBasis === 'new' ? `신축 ${NEW_BUILD_YEARS}년 이내 평균` : '전체 평균') : '중위' }];
   });
   const lhKind = k('rowhouse') ? 'rowhouse' : k('officetel') ? 'officetel' : null;
   const lm = snap?.kinds.find((y) => y.kind === 'land') ?? null;
@@ -296,17 +333,26 @@ export function referenceValues(d: FeasibilityData): RefValues {
   };
 }
 
-/** 분양가 자동: 매출 표의 각 줄을 주변 시세(신축 평균)로 채운다. 사람이 고친 줄(src 'input')은 건드리지 않는다. 바뀐 줄 수를 돌려준다 */
+/**
+ * 단가 자동: 매출 표의 각 줄을 주변 시세(신축 평균)로 채운다. 사람이 고친 줄(src 'input')은 건드리지 않는다. 바뀐 줄 수를 돌려준다
+ *  · 감정평가형: 전용평당 시세 그대로 (전용평 × 단가 × 세대수) — 감정평가가 주변 시세를 따르므로
+ *  · 일반 분양·상가: 전용평당 시세를 공급평당으로 바꿔 분양평당 단가로
+ *  · LH 연동형 주거 줄·교회는 단가를 쓰지 않는다
+ */
 export function applyMarketPrices(d: FeasibilityData, force?: string): number {
   const ref = referenceValues(d);
+  const retail = (k: string) => /상가|근생|근린|업무|사무/.test(k);
   let n = 0;
   for (const row of d.rows) {
     if (row.src === 'input' && row.id !== force) continue;
-    // LH 매입의 주거 줄은 단가를 쓰지 않는다 (토지 감정가 + 건물값)
-    if (d.product === 'lh' && d.lhAuto && !/상가|근생|근린|업무|사무/.test(row.kind)) continue;
+    if (d.product === 'church') continue;
+    if (d.product === 'lh' && d.lhAuto && !retail(row.kind)) continue;
     const rr = ref.rows.find((x) => x.id === row.id);
     if (!rr) continue;
-    if (row.price !== rr.perSupplyPy || row.priceMode !== 'pyeong' || row.src !== 'market') { row.price = rr.perSupplyPy; row.priceMode = 'pyeong'; row.src = 'market'; n++; }
+    const excl = d.product === 'lh_appr' && !retail(row.kind);
+    const price = excl ? rr.perExclPy : rr.perSupplyPy;
+    const mode = excl ? 'excl' : 'pyeong';
+    if (row.price !== price || row.priceMode !== mode || row.src !== 'market') { row.price = price; row.priceMode = mode; row.src = 'market'; n++; }
   }
   return n;
 }

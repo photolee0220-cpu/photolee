@@ -1,4 +1,4 @@
-import { DEFAULT_TARGET, calc, maxLandFor, productLabel, productOf, rowIsRetail, rowRevenue, toPy, type FeasibilityProject, type FeasibilitySettings, type Result } from './feasibility';
+import { DEFAULT_TARGET, calc, isLhProduct, maxLandFor, productLabel, productOf, rowIsRetail, rowRevenue, rowUnitPrice, toPy, type FeasibilityProject, type FeasibilitySettings, type Result } from './feasibility';
 import { judge } from './feasibilityExport';
 import { kindLabel, marketGaps, TRADE_KINDS, gapText } from './market';
 import { LAW_RULES, ruleChecked, ruleText } from './lawRules';
@@ -6,7 +6,7 @@ import { USE_LABEL, computeScale, northGapAt, sunlightText, zoneLimit, type Scal
 
 /**
  * 사업성 검토 보고서 (A4 가로, 인쇄 → PDF 저장)
- *  · full: 표지 · 한 장 요약 · 법규 검토 · 설계 개요·층별 면적 · 단면 · 주변 시세 · 사업수지표 · 가정·출처
+ *  · full: 표지 · 한 장 요약 · 규모 검토 · 설계 개요·층별 면적 · 단면 · 주변 시세 · 사업수지표 · 가정·출처
  *  · proforma: 사업수지표만 (머리글 + 수지표 + 핵심 가정)
  *  · 지금 화면의 숫자로 만든다. 금액 단위 천원 (요약은 억)
  */
@@ -171,7 +171,7 @@ function checkList(c: Ctx): string[] {
   return out.slice(0, 7);
 }
 
-/* ───────────── 3. 법규 검토 ───────────── */
+/* ───────────── 3. 규모 검토 (건폐율·용적률·층수 + 법규 확인) ───────────── */
 function lawPage(c: Ctx): string {
   const sc = c.sc!;
   const sInput = c.d.site!.scale;
@@ -194,7 +194,7 @@ function lawPage(c: Ctx): string {
       </table>
       <p class="xs mut" style="margin-top:5px">✓ ${n.ok} · ⓘ ${n.note} · ⚠ ${n.warn} · 법규 숫자는 법제처 원문 대조 기준 (법규 기준표 확인일 ${esc(ruleChecked('sunlight'))})</p>
     </div></div>`;
-  return page(c, 'Regulation Check', '법규 검토', body);
+  return page(c, 'Scale Review', '규모 검토', body);
 }
 
 /* ───────────── 4. 설계 개요 · 층별 면적 ───────────── */
@@ -290,48 +290,112 @@ function marketPage(c: Ctx): string {
   return page(c, 'Market', '주변 시세', body);
 }
 
-/* ───────────── 7. 사업수지표 ───────────── */
+/* ───────────── 7. 사업수지표 (한 장: 수익률 → 수입 → 지출 → 손익 → 개요 → 규모 검토) ───────────── */
 function proformaPage(c: Ctx, standalone = false): string {
-  const { d, r, s } = c;
+  const { d, r, s, sc } = c;
   const j = judge(r.margin, s);
+  const tone = j.tone === 'neutral' ? 'note' : j.tone;
   const target = s.target ?? DEFAULT_TARGET;
   const ml = maxLandFor(d, target / 100);
-  const rev = r.lh
-    ? `<tr><td>토지 감정가</td><td class="xs mut">${r.lh.appraisalAuto ? '토지 매입가와 같게' : '직접 입력'}</td><td class="n">${won(r.lh.appraisal)}</td></tr>
-       <tr><td>건물 공사비</td><td class="xs mut">평당 ${won(r.lh.buildPerPy)} × ${r.lh.housingPy.toFixed(1)}평</td><td class="n">${won(r.lh.construction)}</td></tr>
-       <tr><td>설계·감리</td><td class="xs mut">주택 부분</td><td class="n">${won(r.lh.design)}</td></tr>
-       <tr><td>기타공사비 · 간접비</td><td class="xs mut">${r.lh.rates.etc}% · ${r.lh.rates.indirect}%</td><td class="n">${won(r.lh.etc + r.lh.indirect)}</td></tr>
-       <tr><td>건설자금이자</td><td class="xs mut">× ${100 - r.lh.rates.lhPay}% × ${r.lh.rates.rate}% × ${d.months}개월 ÷ 2</td><td class="n">${won(r.lh.interest)}</td></tr>
-       ${d.rows.filter(rowIsRetail).map((x) => `<tr><td>${esc(x.kind)} (분양)</td><td class="xs mut">${esc(x.type)}</td><td class="n">${won(rowRevenue(x))}</td></tr>`).join('')}`
-    : d.rows.map((x) => `<tr><td>${esc(x.kind)} ${esc(x.type)}</td><td class="xs mut">${x.count}${rowIsRetail(x) ? '개' : '세대'} · ${x.priceMode === 'unit' ? `호당 ${won(x.price)}` : `공급평당 ${won(x.price)} × ${toPy(x.supplyM2).toFixed(1)}평`}</td><td class="n">${won(rowRevenue(x))}</td></tr>`).join('')
-      + (d.revenueOverride != null && d.revenueOverride > 0 ? `<tr><td>매출 합계 (직접 입력)</td><td></td><td class="n">${won(d.revenueOverride)}</td></tr>` : '');
-  const costRows = d.groups.map((g, gi) => {
+  const product = productOf(d);
+  type Row = { h: string; title?: string };
+  const tr = (a: string, f: string, v: number | string, cls = '') => `<tr class="${cls}"><td>${a}</td><td class="xs mut">${f}</td><td class="n">${typeof v === 'number' ? won(v) : v}</td></tr>`;
+  // Ⅰ. 수입
+  const rev: string[] = [];
+  if (r.lh) {
+    rev.push(tr('토지 감정가', r.lh.appraisalAuto ? '토지 매입가와 같게' : '직접 입력', r.lh.appraisal));
+    rev.push(tr('건물 공사비', `평당 ${won(r.lh.buildPerPy)} × ${r.lh.housingPy.toFixed(1)}평`, r.lh.construction));
+    rev.push(tr('설계·감리', '주택 부분', r.lh.design));
+    rev.push(tr('기타공사비 · 간접비', `${r.lh.rates.etc}% · ${r.lh.rates.indirect}%`, r.lh.etc + r.lh.indirect));
+    rev.push(tr('건설자금이자', `× ${100 - r.lh.rates.lhPay}% × ${r.lh.rates.rate}% × ${d.months}개월 ÷ 2`, r.lh.interest));
+    d.rows.filter(rowIsRetail).forEach((x) => rev.push(tr(`${esc(x.kind)} (분양)`, esc(x.type), rowRevenue(x))));
+  } else {
+    d.rows.forEach((x) => {
+      const f = x.priceMode === 'unit' ? `${x.count}${rowIsRetail(x) ? '개' : '세대'} × 호당 ${won(x.price)}`
+        : x.priceMode === 'excl' ? `전용 ${toPy(x.exclusiveM2).toFixed(1)}평 × ${won(x.price)} = 호당 ${won(rowUnitPrice(x))} × ${x.count}세대`
+        : `공급 ${toPy(x.supplyM2).toFixed(1)}평 × ${won(x.price)} × ${x.count}${rowIsRetail(x) ? '개' : '세대'}`;
+      rev.push(tr(`${esc(x.kind)} ${esc(x.type)}`, f, rowRevenue(x)));
+    });
+    if (d.revenueOverride != null && d.revenueOverride > 0) rev.push(tr('매출 합계 (직접 입력)', '', d.revenueOverride));
+  }
+  if (r.vat > 0) rev.push(tr('부가세 (건물분)', '× 10/110', `− ${won(r.vat)}`));
+  rev.push(tr('매출 합계 (A)', '', r.revenue, 'tot'));
+  // Ⅱ. 지출
+  const cost: string[] = [];
+  d.groups.forEach((g, gi) => {
     const gr = r.groups[gi];
-    const items = g.items.map((it, ii) => (it.on === false ? '' : `<tr><td style="padding-left:10px">${esc(it.name)}</td><td class="xs mut">${esc(gr.items[ii]?.formula ?? '')}</td><td class="n">${won(gr.items[ii]?.amount ?? 0)}</td></tr>`)).join('');
-    return `<tr class="sub"><td>${esc(g.name)}</td><td></td><td class="n">${won(gr.total)}</td></tr>${items}`;
-  }).join('');
-  const body = `${standalone ? `<p class="sm mut" style="margin:-4px 0 7px">${esc(productLabel(productOf(d)))} · 대지 ${m2(d.landM2)} · 연면적 ${m2(r.gfaM2)} · ${r.units}세대 · 공사기간 ${d.months}개월 · 단위 천원</p>` : '<p class="sm mut" style="margin:-4px 0 7px">단위 천원</p>'}
-  <div class="cmp" style="display:grid;grid-template-columns:1fr 1.35fr;gap:12px">
-    <div>
-      <h3>Ⅰ. 수입</h3>
-      <table>${rev}${r.vat > 0 ? `<tr><td>부가세 (건물분)</td><td class="xs mut">× 10/110</td><td class="n">− ${won(r.vat)}</td></tr>` : ''}<tr class="tot"><td>매출 합계</td><td></td><td class="n">${won(r.revenue)}</td></tr></table>
-      <h3 style="margin-top:9px">Ⅲ. 손익</h3>
-      <table><tr><td>매출 (부가세 제외)</td><td class="n">${won(r.revenue)}</td></tr><tr><td>지출 (총사업비)</td><td class="n">${won(r.cost)}</td></tr>
-        <tr class="tot"><td>사업이익</td><td class="n ${r.profit < 0 ? 'danger' : ''}">${won(r.profit)}</td></tr>
-        <tr><td>매출 대비 수익률</td><td class="n"><b>${pct(r.margin)}</b> <span class="tag b${j.tone === 'neutral' ? 'note' : j.tone}">${esc(j.label)}</span></td></tr>
-        <tr><td>총사업비 대비</td><td class="n">${pct(r.costReturn)}</td></tr>
-        ${r.companyProfit != null ? `<tr><td>회사 전체 이익 (시행+시공)</td><td class="n">${won(r.companyProfit)}</td></tr>` : ''}
-        <tr><td>목표 ${target}% 최대 토지가</td><td class="n">${ml == null ? '-' : `${won(ml)}${r.landPy ? ` (평당 ${Math.round(ml / r.landPy / 10).toLocaleString()}만원)` : ''}`}</td></tr></table>
-      <h3 style="margin-top:9px">핵심 가정</h3>
-      <table class="xs">
-        <tr><td>토지 매입가</td><td class="n">${won(r.land)}${r.landPy ? ` · 평당 ${Math.round(r.land / r.landPy / 10).toLocaleString()}만원` : ''}</td></tr>
-        <tr><td>연면적 (지상+지하)</td><td class="n">${r.gfaPy.toFixed(1)}평</td></tr>
-        <tr><td>대출 · 금리 · 기간</td><td class="n">${won(r.loan)} · ${d.finance?.rate ?? 8}% · ${d.months}개월</td></tr>
-      </table>
-    </div>
-    <div><h3>Ⅱ. 지출</h3><table>${costRows}<tr class="tot"><td>지출 합계</td><td></td><td class="n">${won(r.cost)}</td></tr></table></div>
+    const items = g.items.map((it, ii) => ({ it, res: gr.items[ii] })).filter((x) => x.it.on !== false && (x.res?.amount ?? 0) !== 0);
+    if (!items.length) return;
+    cost.push(tr(esc(g.name), '', gr.total, 'sub'));
+    items.forEach((x) => cost.push(tr(`<span style="padding-left:8px">${esc(x.it.name)}</span>`, esc(x.res?.formula ?? ''), x.res?.amount ?? 0)));
+  });
+  cost.push(tr('지출 합계 (B)', '', r.cost, 'tot'));
+  // Ⅲ. 손익
+  const pl = [
+    tr('매출 (A)', '부가세 제외', r.revenue), tr('지출 (B)', '총사업비', r.cost),
+    tr('사업이익 (A − B)', '', `<span class="${r.profit < 0 ? 'danger' : ''}">${won(r.profit)}</span>`, 'tot'),
+    tr('매출 대비 수익률', '', `<b>${pct(r.margin)}</b>`), tr('총사업비 대비', '', pct(r.costReturn)),
+    ...(r.companyProfit != null ? [tr('회사 전체 이익 (시행+시공)', '', r.companyProfit)] : []),
+    tr(`목표 ${target}% 최대 토지가`, r.landPy && ml != null ? `평당 ${Math.round(ml / r.landPy / 10).toLocaleString()}만원` : '', ml == null ? '-' : won(ml)),
+  ];
+  // 수입·지출·손익을 두 단으로 흘린다 (한 장에 맞추기)
+  const blocks: { title: string; rows: string[] }[] = [{ title: 'Ⅰ. 수입', rows: rev }, { title: 'Ⅱ. 지출', rows: cost }, { title: 'Ⅲ. 손익', rows: pl }];
+  const total = blocks.reduce((a, b) => a + b.rows.length + 2, 0);
+  const cap = Math.ceil(total / 2);
+  const cols: Row[][] = [[], []];
+  let ci = 0, used = 0;
+  for (const b of blocks) {
+    let cont = false;
+    let i = 0;
+    while (i < b.rows.length) {
+      if (used + 3 > cap && ci === 0) { ci = 1; used = 0; cont = i > 0; }
+      cols[ci].push({ h: '', title: `${b.title}${cont ? ' (계속)' : ''}` });
+      used += 2;
+      const room = ci === 0 ? Math.max(1, cap - used) : b.rows.length;
+      const take = b.rows.slice(i, i + room);
+      take.forEach((h) => cols[ci].push({ h }));
+      used += take.length; i += take.length;
+      cont = true;
+    }
+  }
+  const col = (rows: Row[]) => {
+    let out = '', open = false;
+    for (const x of rows) {
+      if (x.title) { if (open) out += '</table>'; out += `<h3 style="margin-top:${out ? 7 : 0}px">${esc(x.title)}</h3><table>`; open = true; }
+      else out += x.h;
+    }
+    return out + (open ? '</table>' : '');
+  };
+  // Ⅳ. 개요 · Ⅴ. 규모 검토
+  const sIn = d.site?.scale;
+  const ov: [string, string][] = [
+    ['대지위치', c.addr], ['용도지역', d.zoning || '-'], ['사업 유형', `${productLabel(product)}${isLhProduct(product) ? ' (LH 매입약정 기준)' : ''}`],
+    ['토지 매입가', r.land ? `${won(r.land)}${r.landPy ? ` · 평당 ${Math.round(r.land / r.landPy / 10).toLocaleString()}만원` : ''}` : '-'],
+    ['공사비 · 기간', `평당 ${(() => { const b = d.groups.find((g) => g.isConstruction)?.items.find((i) => i.key === 'build'); return b ? Math.round(Number(b.value) / 10).toLocaleString() : '-'; })()}만원 · ${d.months}개월`],
+    ['대출 · 금리', `${won(r.loan)} · ${d.finance?.rate ?? 8}%`],
+  ];
+  const sv: [string, string][] = sc && sIn ? [
+    ['대지면적', `${m2(sIn.landM2)} (${py(sIn.landM2)})`], ['제척부지', sIn.lossM2 ? `${m2(sIn.lossM2)} (${py(sIn.lossM2)})` : '없음'], ['실사용 대지', `${m2(sc.netLandM2)} (${py(sc.netLandM2)})`],
+    ['건폐율 / 용적률', `${sc.appliedCov.toFixed(1)}% / ${sc.appliedFar.toFixed(1)}%`], ['건축면적', `${m2(sc.buildingM2)} (${py(sc.buildingM2)})`],
+    ['지상 / 지하 연면적', `${py(sc.aboveM2)} / ${py(sc.belowM2)}`], ['전체 연면적', `${m2(sc.totalM2)} (${py(sc.totalM2)})`],
+    ['규모', `지하 ${sIn.basements}층 / 지상 ${sc.floorsAbove}층`], ['세대수 · 주차', `${sc.units}세대 · ${sc.parkingNeed}대`],
+  ] : [
+    ['대지면적', `${m2(d.landM2)} (${py(d.landM2)})`], ['건폐율 / 용적률', `${d.coverage}% / ${d.far}%`], ['연면적', `${m2(r.gfaM2)} (${r.gfaPy.toFixed(1)}평)`], ['규모', d.scale || '-'], ['세대수 · 주차', `${r.units}세대 · ${d.parking}대`],
+  ];
+  const kv = (rows: [string, string][]) => `<table>${rows.map(([k, v]) => `<tr><th style="width:24mm">${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>`;
+  const body = `${standalone ? `<p class="sm mut" style="margin:-4px 0 6px">${esc(productLabel(product))} · 단위 천원</p>` : '<p class="sm mut" style="margin:-4px 0 6px">단위 천원</p>'}
+  <div class="g4" style="margin-bottom:7px">
+    <div class="kpi"><span>수익률 (매출 대비)</span><b class="${tone}">${pct(r.margin)}</b><i>${esc(j.label)} · 총사업비 대비 ${pct(r.costReturn)}</i></div>
+    <div class="kpi"><span>매출 (A)</span><b>${eok(r.revenue)}</b><i>${won(r.revenue)}천원</i></div>
+    <div class="kpi"><span>지출 (B)</span><b>${eok(r.cost)}</b><i>${won(r.cost)}천원</i></div>
+    <div class="kpi"><span>사업이익 (A − B)</span><b class="${r.profit < 0 ? 'danger' : ''}">${eok(r.profit)}</b><i>${won(r.profit)}천원</i></div>
+  </div>
+  <div class="cmp" style="display:grid;grid-template-columns:1fr 1fr 74mm;gap:10px">
+    <div>${col(cols[0])}</div>
+    <div>${col(cols[1])}</div>
+    <div><h3>Ⅳ. 개요</h3>${kv(ov)}<h3 style="margin-top:7px">Ⅴ. 규모 검토</h3>${kv(sv)}</div>
   </div>`;
-  return page(c, 'Pro Forma', '사업수지표', body);
+  return page(c, 'Pro Forma', '사업수지 분석표', body);
 }
 
 /* ───────────── 8. 가정 · 출처 ───────────── */

@@ -44,6 +44,43 @@ export interface LandInfo {
   outline?: [number, number][] | null;
   /** 경계에서 계산한 남북 깊이 · 동서 폭(면적 ÷ 깊이) */
   dims?: { widthEW: number; depthNS: number; areaM2: number } | null;
+  /** 여러 필지를 함께 검토할 때 필지별 정보 (첫 필지가 대표). 면적은 합계, 공시지가는 면적 가중 평균 */
+  parcels?: Parcel[] | null;
+  /** 함께 검토하는 다른 필지의 경계 (지도) */
+  outlines?: [number, number][][] | null;
+}
+
+export interface Parcel { address: string; pnu: string | null; jimok: string; zoning: string; landM2: number; officialPrice: number | null }
+const parcelOf = (l: LandInfo): Parcel => ({ address: l.address, pnu: l.pnu, jimok: l.jimok, zoning: l.zoning, landM2: l.landM2, officialPrice: l.officialPrice });
+
+/**
+ * 붙어 있는 여러 필지를 한 사업지로 합친다
+ *  · 면적 합계 · 공시지가는 면적 가중 평균 · 토지이용계획은 합집합
+ *  · 대지 치수(정북 일조용)는 필지 배치를 알 수 없어 비운다 (규모 검토에서 직접 넣음)
+ */
+export function mergeParcels(list: LandInfo[]): LandInfo {
+  if (list.length <= 1) return list[0];
+  const [main] = list;
+  const parcels = list.flatMap((l) => (l.parcels?.length ? l.parcels : [parcelOf(l)]));
+  const area = parcels.reduce((a, p) => a + (Number(p.landM2) || 0), 0);
+  const priced = parcels.filter((p) => p.officialPrice != null && p.landM2 > 0);
+  const pricedArea = priced.reduce((a, p) => a + p.landM2, 0);
+  const official = pricedArea > 0 ? Math.round(priced.reduce((a, p) => a + p.officialPrice! * p.landM2, 0) / pricedArea) : null;
+  const zones = [...new Set(parcels.map((p) => p.zoning).filter(Boolean))];
+  const jimoks = [...new Set(parcels.map((p) => p.jimok).filter(Boolean))];
+  const plans = [...new Set(list.flatMap((l) => l.plans))];
+  if (zones.length > 1) plans.unshift(`필지별 용도지역이 다름: ${zones.join(' · ')}`);
+  if (jimoks.length > 1) plans.unshift(`필지별 지목이 다름: ${jimoks.join(' · ')}`);
+  return {
+    ...main,
+    address: `${main.address} 외 ${parcels.length - 1}필지`,
+    landM2: Math.round(area * 100) / 100,
+    officialPrice: official,
+    plans,
+    dims: null,
+    parcels,
+    outlines: [...(main.outlines ?? []), ...list.slice(1).flatMap((l) => [...(l.outline ? [l.outline] : []), ...(l.outlines ?? [])])],
+  };
 }
 
 /* ───────────── 용도지역별 건폐율·용적률 ───────────── */
@@ -121,6 +158,10 @@ export interface ScaleInput {
   /** 세대 평균 전용면적 (㎡) · 전용률 (%) */
   unitM2: number;
   efficiency: number;
+  /** 지상 층수 직접 선택 (비우면 지을 수 있는 최대) · 층수 제한(지구단위계획 등) · 높이 제한(m) */
+  floorsWanted?: number | null;
+  floorLimit?: number | null;
+  heightLimit?: number | null;
   /** 지하 층수 · 지하 한 층 면적 비율(대지 대비 %) */
   basements: number;
   basementRatio: number;
@@ -153,7 +194,7 @@ export function defaultScale(land?: Partial<LandInfo>): ScaleInput {
   return {
     region: regionOf(land?.address ?? ''), lawdCd: land?.lawdCd ?? null, zoning, landM2: land?.landM2 ?? 0, lossM2: 0, coverage: null, far: null,
     use: 'dosi', firstFloor: 'piloti', firstHeight: 4.0, floorHeight: 3.0, unitM2: 27, efficiency: 65,
-    basements: 0, basementRatio: 70, parkingPerUnit: 0.6, retailPerCar: 134,
+    basements: 1, basementRatio: 70, parkingPerUnit: 0.6, retailPerCar: 134,
     sunlight: !!z?.residential, depthNS: land?.dims?.depthNS ?? 0, widthEW: land?.dims?.widthEW ?? 0, southGap: 1, sideGap: 1,
   };
 }
@@ -208,6 +249,8 @@ export interface ScaleResult {
   landscapeM2: number;
   /** 한 줄 결론 */
   headline: string;
+  /** 층수를 직접 고르지 않았을 때 지을 수 있는 최대 지상 층수 */
+  maxFloorsAbove: number;
 }
 
 const MIN_FLOOR_M2 = 30;
@@ -279,9 +322,14 @@ export function computeScale(s: ScaleInput): ScaleResult {
   let farUsed = 0;
   let top = 0;
   let stop = '용적률 한도까지 채움';
-  for (let lv = 1; lv <= 40; lv++) {
+  const lim = n(s.floorLimit) || 40;
+  const want = n(s.floorsWanted) || 40;
+  const maxLv = Math.min(40, lim, want);
+  const hLim = n(s.heightLimit);
+  for (let lv = 1; lv <= maxLv; lv++) {
     const h = lv === 1 ? n(s.firstHeight) || 3 : n(s.floorHeight) || 3;
     const t = top + h;
+    if (hLim > 0 && t > hLim + 1e-9) { stop = `높이 제한 ${hLim}m에서 멈춤`; break; }
     const { area: foot, gap } = footAt(t);
     if (foot < MIN_FLOOR_M2) { stop = usedSunlight ? `${lv}층부터 일조 사선으로 바닥이 ${MIN_FLOOR_M2}㎡ 미만` : '건축 가능 면적이 너무 작음'; break; }
     if (lv === 1 && s.firstFloor === 'piloti') {
@@ -298,7 +346,7 @@ export function computeScale(s: ScaleInput): ScaleResult {
     floors.push({ label: `${lv}F`, level: lv, use: retail ? '근린생활시설' : USE_LABEL[s.use], areaM2: area, counted: true, units, exclM2: excl, height: h, top: t, northGap: gap });
     farUsed += area;
     top = t;
-    if (lv === 40) stop = '40층에서 멈춤';
+    if (lv === maxLv) stop = maxLv === want && want < 40 ? `지상 ${want}층으로 직접 고름` : maxLv === lim && lim < 40 ? `층수 제한 ${lim}층에서 멈춤` : '40층에서 멈춤';
   }
   const below = n(s.basements) * net * n(s.basementRatio) / 100;
   for (let b = 1; b <= n(s.basements); b++) floors.unshift({ label: `B${b}`, level: -b, use: '주차·기계실', areaM2: net * n(s.basementRatio) / 100, counted: false, units: 0, exclM2: 0, height: 3.5, top: 0, northGap: null });
@@ -344,12 +392,14 @@ export function computeScale(s: ScaleInput): ScaleResult {
   const landscapeM2 = net * lsRate / 100;
   checks.push({ item: '조경', value: lsRate ? `대지의 ${lsRate}% 이상 · 약 ${Math.round(landscapeM2).toLocaleString()}㎡` : `대지 ${lsp.minLand}㎡ 미만 — 의무 없음`, rule: s.region === 'seoul' ? '건축법 §42 · 서울 건축 조례 §24①' : '건축법 §42 · 서울 기준으로 계산 (이 지역 건축 조례 확인)', source: s.region === 'seoul' ? 'ordinance' : 'check', status: s.region === 'seoul' ? 'ok' : 'note' });
   checks.push({ item: '세대수', value: `${units}세대 (평균 전용 ${s.unitM2}㎡ · 전용률 ${s.efficiency}%)`, rule: '전용률·평면은 설계 단계에서 확정', source: 'assume', status: 'note' });
-  checks.push({ item: '높이', value: `${height.toFixed(1)}m (1층 ${s.firstHeight}m · 기준층 ${s.floorHeight}m)`, rule: '최고높이·고도지구·가로구역 높이 제한은 토지이용계획에서 확인', source: 'check', status: 'note' });
+  checks.push({ item: '높이', value: `${height.toFixed(1)}m (1층 ${s.firstHeight}m · 기준층 ${s.floorHeight}m)${hLim ? ` · 제한 ${hLim}m` : ''}`, rule: hLim ? '높이 제한 (직접 입력 — 지구단위계획·고도지구·가로구역 등)' : '최고높이·고도지구·가로구역 높이 제한은 토지이용계획에서 확인', source: hLim ? 'input' : 'check', status: hLim && height > hLim ? 'warn' : 'note' });
+  if (n(s.floorLimit) > 0) checks.push({ item: '층수 제한', value: `지상 ${n(s.floorLimit)}층 이하 · 계획 ${above.length}층`, rule: '직접 입력 (지구단위계획·조례 등)', source: 'input', status: above.length <= n(s.floorLimit) ? 'ok' : 'warn' });
+  const maxFloorsAbove = n(s.floorsWanted) > 0 ? computeScale({ ...s, floorsWanted: null }).floorsAbove : above.length;
 
-  const headline = above.length ? `최대 지상 ${above.length}층 · 연면적 ${Math.round(totalM2).toLocaleString()}㎡ (${Math.round(totalM2 / 3.305785).toLocaleString()}평) · 예상 ${units ? `${units}세대` : USE_LABEL[s.use]}` : '용도지역·대지면적을 넣으면 계산합니다';
+  const headline = above.length ? `${n(s.floorsWanted) > 0 ? `지상 ${above.length}층 (최대 ${maxFloorsAbove}층)` : `최대 지상 ${above.length}층`} · 연면적 ${Math.round(totalM2).toLocaleString()}㎡ (${Math.round(totalM2 / 3.305785).toLocaleString()}평) · 예상 ${units ? `${units}세대` : USE_LABEL[s.use]}` : '용도지역·대지면적을 넣으면 계산합니다';
   return {
     limit, appliedCov, appliedFar, netLandM2: net, maxFootprintM2: maxFoot, buildingM2, farGfaM2: farUsed, aboveM2, belowM2: below,
     totalM2, floorsAbove: above.length, height, units, retailM2, parkingNeed, parkingSupply, floors, checks, usedSunlight, stop,
-    parkingRule, elevator, landscapeM2, headline,
+    parkingRule, elevator, landscapeM2, headline, maxFloorsAbove,
   };
 }

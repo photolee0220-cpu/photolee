@@ -5,11 +5,11 @@ import { Badge, Button, Card, cx, Empty, Field, IconButton, Input, Modal, Segmen
 import { api } from '../lib/client';
 import { memberOrder } from '../lib/derive';
 import {
-  COST_BASIS, ROLE_LABEL, itemDefault, itemEdited, itemRole, DEFAULT_FINANCE, DEFAULT_NEWS_KEYWORDS, DEFAULT_TARGET, PRODUCTS, PROJECT_STATUS, STD_GROUPS, VALUE_SOURCE_LABEL, calc, canFeasibility, fid, maxLandFor, productLabel, productOf, rowIsRetail, rowRevenue, rowTaxable, stdDefault, stdItemsFor, toPy,
+  COST_BASIS, ROLE_LABEL, itemApplies, itemDefault, itemEdited, itemRole, priceModeFor, rowUnitPrice, supplyOf, DEFAULT_FINANCE, DEFAULT_NEWS_KEYWORDS, DEFAULT_TARGET, PRODUCTS, PROJECT_STATUS, STD_GROUPS, VALUE_SOURCE_LABEL, calc, canFeasibility, fid, maxLandFor, productLabel, productOf, rowIsRetail, rowRevenue, rowTaxable, stdDefault, stdItemsFor, toPy,
   type CostBasis, type CostItem, type ProductType, type ValueSource, type FeasibilityData, type FeasibilityProject, type FeasibilitySettings, type Result, type RevenueRow,
 } from '../lib/feasibility';
 import { setLawOverrides } from '../lib/lawRules';
-import { applyMarketPrices } from '../lib/market';
+import { applyMarketPrices, referenceValues } from '../lib/market';
 import { LawRulesTab } from './FeasibilityLaw';
 import { judge } from '../lib/feasibilityExport';
 import { settingsChanged, useAppSettings } from '../lib/settings';
@@ -170,10 +170,25 @@ export function OverviewTab({ p, r, setData, setMeta }: { p: FeasibilityProject;
 
 /* ───────────── 매출 ───────────── */
 
+/** 매출 표 구분 선택지 (직접 써도 됨) */
+const KIND_OPTIONS = ['도시형생활주택', '오피스텔', '연립·다세대', '아파트', '근린생활시설', '상가'];
+
 export function RevenueTab({ d, r, setData }: { d: FeasibilityData; r: Result; setData(f: (d: FeasibilityData) => void): void }) {
-  const setRow = (id: string, patch: Partial<RevenueRow>) => setData((x) => { x.rows = x.rows.map((row) => (row.id === id ? { ...row, ...patch, ...('price' in patch ? { src: 'input' as const } : {}) } : row)); });
+  const eff = d.site?.scale.efficiency || 65;
+  // 전용을 고치면 공급은 전용률로 다시 계산 (근생·상가는 80%)
+  const setRow = (id: string, patch: Partial<RevenueRow>) => setData((x) => {
+    x.rows = x.rows.map((row) => {
+      if (row.id !== id) return row;
+      const next = { ...row, ...patch, ...('price' in patch ? { src: 'input' as const } : {}) };
+      if ('exclusiveM2' in patch) next.supplyM2 = supplyOf(next.exclusiveM2, rowIsRetail(next) ? 80 : eff);
+      return next;
+    });
+    // 구분·면적이 바뀌면 시세 단가도 다시 (사람이 고친 단가는 그대로)
+    if ('kind' in patch || 'exclusiveM2' in patch) applyMarketPrices(x);
+  });
   const overrideOn = d.revenueOverride != null;
   const lhAuto = !!r.lh;
+  if (productOf(d) === 'lh_appr') return <AppraisalTable d={d} r={r} setRow={setRow} setData={setData} />;
   return (
     <div className="grid gap-4">
       <p className="text-[12.5px] text-ink-3">{lhAuto ? 'LH 매입은 위 자동 계산을 씁니다. 아래 표의 주거 줄은 세대수·면적만 쓰고, 상가·근생 줄은 분양가로 따로 더합니다.' : '분양평당 단가 × 공급면적(평) × 세대수, 또는 호당 금액 × 세대수로 계산합니다. 상가는 따로 한 줄로 넣습니다.'}</p>
@@ -184,14 +199,14 @@ export function RevenueTab({ d, r, setData }: { d: FeasibilityData; r: Result; s
         </div>
         {d.rows.map((row) => (
           <div key={row.id} className={cx('grid grid-cols-2 gap-2 border-b border-l-4 border-b-line px-4 py-3 md:grid-cols-[1.1fr_.8fr_.7fr_.7fr_.6fr_.9fr_1fr_1fr_.8fr_32px] md:items-center md:py-2', lhAuto && !rowIsRetail(row) ? 'border-l-line bg-sunken/40' : ROLE_ROW[row.src === 'market' ? 'market' : row.src === 'input' ? 'edited' : 'need'])}>
-            <input className={smallInput} value={row.kind} placeholder="오피스텔" aria-label="구분" onChange={(e) => setRow(row.id, { kind: e.target.value })} />
+            <input className={smallInput} value={row.kind} placeholder="오피스텔" aria-label="구분" list="fz-kinds" onChange={(e) => setRow(row.id, { kind: e.target.value })} />
             <input className={smallInput} value={row.type} placeholder="28A" aria-label="타입" onChange={(e) => setRow(row.id, { type: e.target.value })} />
             <LabeledMobile label="전용㎡"><NumInput value={row.exclusiveM2} onChange={(v) => setRow(row.id, { exclusiveM2: v })} /></LabeledMobile>
             <LabeledMobile label={`공급㎡ (${toPy(row.supplyM2).toFixed(1)}평)`}><NumInput value={row.supplyM2} onChange={(v) => setRow(row.id, { supplyM2: v })} /></LabeledMobile>
             <LabeledMobile label="세대수"><NumInput value={row.count} onChange={(v) => setRow(row.id, { count: v })} /></LabeledMobile>
             <LabeledMobile label="단가 기준">
               <select className={smallInput} value={row.priceMode} onChange={(e) => setRow(row.id, { priceMode: e.target.value as RevenueRow['priceMode'] })}>
-                <option value="unit">호당 금액</option><option value="pyeong">분양평당</option>
+                <option value="unit">호당 금액</option><option value="pyeong">분양평당</option><option value="excl">전용평당</option>
               </select>
             </LabeledMobile>
             <LabeledMobile label="단가(천원)"><NumInput value={row.price} onChange={(v) => setRow(row.id, { price: v })} /></LabeledMobile>
@@ -208,9 +223,10 @@ export function RevenueTab({ d, r, setData }: { d: FeasibilityData; r: Result; s
           </div>
         ))}
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-          <Button size="sm" onClick={() => setData((x) => { x.rows.push({ id: fid('rv'), kind: '', type: '', exclusiveM2: 0, supplyM2: 0, count: 0, priceMode: x.mode === 'sale' ? 'pyeong' : 'unit', price: 0 }); })}><Plus size={14} />타입 추가</Button>
-          <span className="text-sm">합계 <b className="tabular-nums">{r.units}세대 · {won(r.rowRevenue)}</b></span>
+          <Button size="sm" onClick={() => setData((x) => { const p = productOf(x); x.rows.push({ id: fid('rv'), kind: p === 'shop' ? '상가' : p === 'church' ? '교회' : '', type: p === 'shop' ? `${x.rows.length + 1}층` : '', exclusiveM2: 0, supplyM2: 0, count: p === 'shop' || p === 'church' ? 1 : 0, priceMode: priceModeFor(p), price: 0 }); })}><Plus size={14} />{productOf(d) === 'shop' ? '호실·층 추가' : productOf(d) === 'church' ? '항목 추가' : '타입 추가'}</Button>
+          <span className="text-sm">합계 <b className="tabular-nums">{productOf(d) === 'shop' ? `${d.rows.length}줄` : productOf(d) === 'church' ? '' : `${r.units}세대`} · {won(r.rowRevenue)}</b></span>
         </div>
+        <datalist id="fz-kinds">{KIND_OPTIONS.map((k) => <option key={k} value={k} />)}</datalist>
       </Card>
 
       {!lhAuto && <Card className="p-4 sm:p-5">
@@ -222,6 +238,50 @@ export function RevenueTab({ d, r, setData }: { d: FeasibilityData; r: Result; s
           </div>
         )}
       </Card>}
+    </div>
+  );
+}
+
+/** LH 감정평가형 매출: 유형·타입·전용 → 공급(자동) · 세대수 → 주변 시세(전용평당)로 호당 감정가·금액 자동 (서식10 매출 칸) */
+function AppraisalTable({ d, r, setRow, setData }: { d: FeasibilityData; r: Result; setRow(id: string, patch: Partial<RevenueRow>): void; setData(f: (d: FeasibilityData) => void): void }) {
+  const ref = referenceValues(d);
+  const eff = d.site?.scale.efficiency || 65;
+  const total = d.rows.reduce((a, x) => a + rowRevenue(x), 0);
+  const cols = 'md:grid-cols-[1.25fr_.7fr_.95fr_.95fr_.55fr_1fr_1fr_1.05fr_32px]';
+  return (
+    <div className="grid gap-3">
+      <p className="text-[12.5px] text-ink-3">LH 감정평가는 주변 시세를 따릅니다. <b>유형·타입·전용면적</b>을 넣으면 공급면적(전용률 {eff}%)이 나오고, <b>세대수</b>를 넣으면 <b>주변 같은 유형 신축 평균(전용평당)</b>으로 호당 감정가와 금액이 계산됩니다. 단가를 고치면 그 값을 씁니다.</p>
+      <Card className="p-0">
+        <div className={cx('hidden gap-2 border-b border-line px-4 py-2 text-[12px] font-semibold text-ink-3 md:grid', cols)}>
+          <span>구분</span><span>타입</span><span className="text-right">전용㎡ (평)</span><span className="text-right">공급㎡ (평)</span><span className="text-right">세대수</span><span className="text-right">전용평당 (천원)</span><span className="text-right">호당 감정가</span><span className="text-right">금액 (천원)</span><span />
+        </div>
+        {d.rows.map((row) => {
+          const rr = ref.rows.find((x) => x.id === row.id);
+          const retail = rowIsRetail(row);
+          return (
+            <div key={row.id} className={cx('grid grid-cols-2 gap-2 border-b border-l-4 border-b-line px-4 py-3 md:items-center md:py-2', cols, ROLE_ROW[row.src === 'market' ? 'market' : row.src === 'input' ? 'edited' : 'need'])}>
+              <select className={smallInput} value={KIND_OPTIONS.includes(row.kind) ? row.kind : ''} aria-label="구분" onChange={(e) => setRow(row.id, { kind: e.target.value })}>
+                {!KIND_OPTIONS.includes(row.kind) && <option value="">{row.kind || '구분 선택'}</option>}
+                {KIND_OPTIONS.map((k) => <option key={k} value={k}>{k}</option>)}
+              </select>
+              <input className={smallInput} value={row.type} placeholder="59A" aria-label="타입" onChange={(e) => setRow(row.id, { type: e.target.value })} />
+              <LabeledMobile label="전용㎡"><NumInput value={row.exclusiveM2} onChange={(v) => setRow(row.id, { exclusiveM2: v })} /><span className="mt-0.5 block text-right text-[11px] text-ink-3">{toPy(row.exclusiveM2).toFixed(2)}평</span></LabeledMobile>
+              <LabeledMobile label="공급㎡ (자동)"><NumInput value={row.supplyM2} onChange={(v) => setRow(row.id, { supplyM2: v })} /><span className="mt-0.5 block text-right text-[11px] text-ink-3">{toPy(row.supplyM2).toFixed(2)}평</span></LabeledMobile>
+              <LabeledMobile label={retail ? '호실' : '세대수'}><NumInput value={row.count} onChange={(v) => setRow(row.id, { count: v })} /></LabeledMobile>
+              <LabeledMobile label={retail ? '분양평당 (천원)' : '전용평당 (천원)'}><NumInput value={row.price} onChange={(v) => setRow(row.id, { price: v })} /><span className="mt-0.5 block text-right text-[11px] text-ink-3">{retail ? '분양평당' : `평당 ${Math.round(row.price / 10).toLocaleString()}만원`}</span></LabeledMobile>
+              <div className="text-right text-sm tabular-nums"><span className="text-[11.5px] text-ink-3 md:hidden">호당 </span>{won(rowUnitPrice(row))}<span className="block text-[11px] text-ink-3">{eok(rowUnitPrice(row))}</span></div>
+              <div className="flex flex-col items-end justify-center text-sm font-semibold tabular-nums">{won(rowRevenue(row))}{row.src && row.src !== 'default' && <SrcTag src={row.src} />}
+                {row.src === 'input' && d.market && <button type="button" onClick={() => setData((x) => { applyMarketPrices(x, row.id); })} className="text-[11px] font-semibold text-brand hover:underline">시세로 되돌리기</button>}</div>
+              <div className="col-span-2 flex justify-end md:col-span-1"><IconButton label="이 줄 지우기" onClick={() => setData((x) => { x.rows = x.rows.filter((y) => y.id !== row.id); })}><X size={16} /></IconButton></div>
+              <p className="col-span-2 text-[11.5px] text-ink-3 md:col-span-9">{rr ? <>근거: 주변 {rr.kindLabel} {rr.basis} 전용평당 <b>{rr.median.toLocaleString()}만원</b> ({rr.count}건) × 전용 {toPy(row.exclusiveM2).toFixed(2)}평 = 호당 {eok(rr.perExclPy * toPy(row.exclusiveM2))}</> : d.market ? '이 유형의 주변 거래가 없습니다. 단가를 직접 넣어 주세요.' : '[② 주변 시세]를 열면 단가가 자동으로 들어갑니다.'}</p>
+            </div>
+          );
+        })}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+          <Button size="sm" onClick={() => setData((x) => { x.rows.push({ id: fid('rv'), kind: '도시형생활주택', type: '', exclusiveM2: 0, supplyM2: 0, count: 0, priceMode: 'excl', price: 0, src: 'need' }); })}><Plus size={14} />타입 추가</Button>
+          <span className="text-sm">합계 <b className="tabular-nums">{r.units}세대 · {won(total)}</b> <span className="text-ink-3">({eok(total)})</span></span>
+        </div>
+      </Card>
     </div>
   );
 }
@@ -239,10 +299,12 @@ function LabeledMobile({ label, children }: { label: string; children: ReactNode
 
 export function CostTab({ d, r, setData }: { d: FeasibilityData; r: Result; setData(f: (d: FeasibilityData) => void): void }) {
   // 꺼 둔(빼 둔) 항목은 접어 두고, 누르면 펼친다
-  const [showOff, setShowOff] = useState<Set<string>>(() => new Set());
+  // 정해진 항목이 쭉 보이고 체크로 넣고 빼게 한다 (빼 둔 항목도 처음부터 펼쳐 둠)
+  const [showOff, setShowOff] = useState<Set<string>>(() => new Set(d.groups.map((g) => g.id)));
   // 직접 넣을 칸만 보기 (입력·해당하면 입력·기본값·고친 칸)
   const [onlyInputs, setOnlyInputs] = useState(false);
-  const visible = (it: CostItem) => !onlyInputs || itemRole(it) !== 'auto' || itemEdited(it);
+  const product = productOf(d);
+  const visible = (it: CostItem) => itemApplies(it, product) && (!onlyInputs || itemRole(it) !== 'auto' || itemEdited(it));
   const setItem = (gid: string, iid: string, patch: Partial<CostItem>) => setData((x) => {
     const g = x.groups.find((y) => y.id === gid);
     if (g) g.items = g.items.map((i) => (i.id === iid ? { ...i, ...patch } : i));
@@ -268,10 +330,10 @@ export function CostTab({ d, r, setData }: { d: FeasibilityData; r: Result; setD
                 onRevert={itemDefault(it, productOf(d)) != null ? () => setItem(g.id, it.id, { value: itemDefault(it, productOf(d))!, src: 'default' }) : undefined}
                 onRemove={() => setData((x) => { x.groups[gi].items.splice(ii, 1); })} />
             )))}
-            {g.items.some((i) => i.on === false) && (
+            {g.items.some((i) => i.on === false && itemApplies(i, product)) && (
               <button type="button" onClick={() => setShowOff((cur) => { const n = new Set(cur); if (n.has(g.id)) n.delete(g.id); else n.add(g.id); return n; })}
                 className="w-full border-b border-line px-4 py-2 text-left text-[12.5px] text-ink-3 hover:bg-sunken hover:text-ink">
-                {showOff.has(g.id) ? '빼 둔 항목 접기' : `빼 둔 항목 ${g.items.filter((i) => i.on === false).length}개 보기 (${g.items.filter((i) => i.on === false).map((i) => i.name).join(', ')})`}
+                {showOff.has(g.id) ? '빼 둔 항목 접기' : `빼 둔 항목 ${g.items.filter((i) => i.on === false && itemApplies(i, product)).length}개 보기 (${g.items.filter((i) => i.on === false && itemApplies(i, product)).map((i) => i.name).join(', ')})`}
               </button>
             )}
             <div className="px-4 py-2.5">

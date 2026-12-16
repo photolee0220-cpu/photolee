@@ -3,9 +3,11 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { Button, Card, cx, Field, Select, Toggle } from '../components/ui';
 import { api } from '../lib/client';
 import {
-  DEFAULT_BUILD_PY, DEFAULT_FINANCE, DEFAULT_TARGET, PRODUCTS, requiredInputs, PROJECT_STATUS, VALUE_SOURCE_LABEL, calc, fid, maxLandFor, missingInputs, productLabel, productOf, rowIsRetail, toPy,
-  type FeasibilityData, type FeasibilityProject, type FeasibilitySettings, type ProductType, type ProjectStatus, type Result,
+  DEFAULT_BUILD_PY, DEFAULT_FINANCE, DEFAULT_TARGET, PRODUCTS, isLhProduct, requiredInputs, PROJECT_STATUS, VALUE_SOURCE_LABEL, calc, fid, maxLandFor, missingInputs, productLabel, productOf, rowIsRetail, toPy,
+  type FeasibilityData, type FeasibilityProject, type FeasibilitySettings, type ProjectStatus, type Result,
 } from '../lib/feasibility';
+import { switchProduct } from '../lib/feasibilityProduct';
+import { computeScale } from '../lib/siteScale';
 import { exportFeasibilityExcel, judge } from '../lib/feasibilityExport';
 import { feasibilityReportHtml } from '../lib/feasibilityReport';
 import { applyMarketPrices, gapText, gapTone, marketGaps, referenceValues } from '../lib/market';
@@ -112,7 +114,7 @@ export function ReportView({ initial, settings, onClose, onSaved, onDeleted }: {
         {withPanel && <div className="lg:order-2"><ResultPanel d={d} r={r} settings={settings} onSheet={setSheet} /></div>}
         <div className="lg:order-1">
           {sheet === 'summary' && <SummarySheet d={d} r={r} settings={settings} onPrint={setPrintKind} onExcel={excel} />}
-          {sheet === 'proforma' && <ProformaSheet d={d} r={r} setData={setData} onSheet={setSheet} />}
+          {sheet === 'proforma' && <ProformaSheet d={d} r={r} setData={setData} onSheet={setSheet} settings={settings} />}
           {sheet === 'scale' && <ScaleTab d={d} setData={setData} onApplied={() => setSheet('market')} />}
           {sheet === 'market' && <MarketTab d={d} setQuiet={setQuiet} setData={setData} />}
           {sheet === 'history' && <HistoryTab p={p} r={r} byName={byName} onRestore={(x) => { setP((prev) => ({ ...prev, data: structuredClone(x) })); setDirty(true); setSheet('proforma'); toast('기록의 숫자를 불러왔습니다. [저장]을 눌러야 반영됩니다.'); }} />}
@@ -140,7 +142,7 @@ function ResultPanel({ d, r, settings, onSheet }: { d: FeasibilityData; r: Resul
     <Card className="p-4 lg:sticky lg:top-16">
       {miss.length > 0 && (
         <button type="button" onClick={() => onSheet('proforma')} className="mb-3 w-full rounded-lg bg-warn-soft px-3 py-2 text-left text-[12.5px] font-semibold text-warn">
-          입력 필요: {miss.map((m) => (m === 'land' ? '토지 매입가' : productOf(d) === 'lh' ? 'LH 예상 감정가' : '분양가')).join(' · ')} — 아래 결과는 아직 의미가 없습니다
+          입력 필요: {miss.map((m) => (m === 'land' ? '토지 매입가' : productOf(d) === 'lh_appr' ? '감정가 단가 (주변 시세)' : productOf(d) === 'church' ? '매출 금액' : '분양가')).join(' · ')} — 아래 결과는 아직 의미가 없습니다
         </button>
       )}
       <div className="flex items-baseline justify-between">
@@ -218,33 +220,45 @@ function Section({ no, title, right, children, open: start = true }: { no: strin
   );
 }
 
-function ProformaSheet({ d, r, setData, onSheet }: { d: FeasibilityData; r: Result; setData(f: (d: FeasibilityData) => void): void; onSheet(s: Sheet): void }) {
+/** 사업수지 유형 탭: LH 연동형 · LH 감정평가형 · 일반 분양 · 상가 · 교회 (매출만 바뀌고 지출은 같이 씀) */
+function ProductTabs({ d, setData, settings }: { d: FeasibilityData; setData(f: (d: FeasibilityData) => void): void; settings: FeasibilitySettings }) {
+  const cur = productOf(d);
+  const tab = PRODUCTS.some((p) => p.id === cur) ? cur : 'sale';
+  const info = PRODUCTS.find((p) => p.id === tab)!;
+  return (
+    <div className="mb-4">
+      <div role="tablist" aria-label="사업수지 유형" className="flex gap-1 overflow-x-auto rounded-xl bg-sunken p-1 scrollbar-thin">
+        {PRODUCTS.map((p) => (
+          <button key={p.id} type="button" role="tab" aria-selected={tab === p.id} onClick={() => { if (p.id !== tab) setData((x) => switchProduct(x, p.id, settings)); }}
+            className={cx('flex-1 whitespace-nowrap rounded-lg px-3 py-2 text-[13.5px] font-bold transition-colors', tab === p.id ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink')}>
+            {p.label}{p.draft && <span className="ml-1 text-[10.5px] font-semibold text-ink-3">양식 대기</span>}
+          </button>
+        ))}
+      </div>
+      <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px] text-ink-3">
+        {isLhProduct(tab) && <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[11px] font-bold text-brand-ink">LH 매입약정 기준</span>}
+        <span>{info.desc} · 지출 항목·토지가·공사비는 유형을 바꿔도 그대로입니다</span>
+      </p>
+      {info.draft && (
+        <p className="mt-2 rounded-lg border border-warn/40 bg-warn-soft/50 px-3 py-2 text-[12.5px] text-ink-2">
+          <b>{info.label} 수지표 양식을 받으면 그 양식의 항목에 맞춰 바꿉니다.</b> 지금은 {tab === 'shop' ? '호실(층)별 면적·분양평당 단가로 매출을 넣어' : '매출 금액을 직접 넣어'} 계산합니다.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ProformaSheet({ d, r, setData, onSheet, settings }: { d: FeasibilityData; r: Result; setData(f: (d: FeasibilityData) => void): void; onSheet(s: Sheet): void; settings: FeasibilitySettings }) {
   const product = productOf(d);
   const fin = d.finance ?? { ...DEFAULT_FINANCE };
   const setFin = (k: keyof typeof fin, v: number) => setData((x) => { x.finance = { ...(x.finance ?? { ...DEFAULT_FINANCE }), [k]: v }; });
   const legacyFinance = d.groups.some((g) => g.items.some((i) => i.on !== false && (i.basis === 'bridge' || i.basis === 'pf' || i.basis === 'lhLand' || i.basis === 'lhGap')));
+  const sc = d.site ? computeScale(d.site.scale) : null;
+  const m2 = (v: number) => `${v.toLocaleString('ko-KR', { maximumFractionDigits: 1 })}㎡ (${toPy(v).toLocaleString('ko-KR', { maximumFractionDigits: 1 })}평)`;
   return (
     <div>
+      <ProductTabs d={d} setData={setData} settings={settings} />
       <CoreInputs d={d} r={r} setData={setData} />
-      <Section no="0" title="사업 개요" open={false} right={<span className="text-[12.5px] text-ink-3">{d.zoning || '용도지역 —'} · 대지 {toPy(d.landM2).toFixed(0)}평 · 연면적 {r.gfaPy.toFixed(0)}평 · {r.units}세대</span>}>
-        <Card className="p-4">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Field label="사업 유형">
-              <Select value={product === 'lh' ? 'lh' : 'sale'} onChange={(e) => setData((x) => { const v = e.target.value as ProductType; x.product = v; x.mode = v === 'lh' ? 'lh' : 'sale'; if (v === 'lh' && x.lhAuto == null) x.lhAuto = true; })} className="!h-9">
-                {PRODUCTS.map((q) => <option key={q.id} value={q.id}>{q.label}</option>)}
-              </Select>
-            </Field>
-            <Field label="대지면적"><NumInput value={d.landM2} suffix="㎡" onChange={(v) => setData((x) => { x.landM2 = v; })} /></Field>
-            <Field label="지상 연면적"><NumInput value={d.aboveM2} suffix="㎡" onChange={(v) => setData((x) => { x.aboveM2 = v; })} /></Field>
-            <Field label="지하 연면적"><NumInput value={d.belowM2} suffix="㎡" onChange={(v) => setData((x) => { x.belowM2 = v; })} /></Field>
-            <Field label="근생 면적 (LH 제외)"><NumInput value={d.retailM2 ?? 0} suffix="㎡" onChange={(v) => setData((x) => { x.retailM2 = v; })} /></Field>
-            <Field label="착공 전 기간 (인허가)"><NumInput value={d.preMonths ?? DEFAULT_FINANCE.preMonths} suffix="개월" onChange={(v) => setData((x) => { x.preMonths = v; })} /></Field>
-            <Field label="용도지역"><input className={smallInput} value={d.zoning} onChange={(e) => setData((x) => { x.zoning = e.target.value; })} /></Field>
-            <Field label="주소"><input className={smallInput} value={d.address} onChange={(e) => setData((x) => { x.address = e.target.value; })} /></Field>
-          </div>
-          <p className="mt-2 text-[12px] text-ink-3">면적·세대수는 <button type="button" className="font-semibold text-brand hover:underline" onClick={() => onSheet('scale')}>① 규모·토지</button>에서 다시 계산해 넣을 수 있습니다.</p>
-        </Card>
-      </Section>
 
       <Section no="Ⅰ" title="수입" right={<span className="text-[13px] font-bold tabular-nums">{eok(r.revenue)}</span>}>
         {r.lh && <LhRevenueCard d={d} r={r} setData={setData} />}
@@ -291,6 +305,36 @@ function ProformaSheet({ d, r, setData, onSheet }: { d: FeasibilityData; r: Resu
               {r.companyProfit != null && <PlRow k="회사 전체 이익 (시행 + 시공)" v={r.companyProfit} strong />}
             </tbody>
           </table>
+        </Card>
+      </Section>
+
+      <Section no="Ⅳ" title="사업 개요" open={false} right={<span className="text-[12.5px] text-ink-3">{d.zoning || '용도지역 —'} · 대지 {toPy(d.landM2).toFixed(0)}평 · 연면적 {r.gfaPy.toFixed(0)}평 · {r.units}세대</span>}>
+        <Card className="p-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Field label="대지면적" hint={`${toPy(d.landM2).toFixed(1)}평`}><NumInput value={d.landM2} suffix="㎡" onChange={(v) => setData((x) => { x.landM2 = v; })} /></Field>
+            <Field label="지상 연면적" hint={`${toPy(d.aboveM2).toFixed(1)}평`}><NumInput value={d.aboveM2} suffix="㎡" onChange={(v) => setData((x) => { x.aboveM2 = v; })} /></Field>
+            <Field label="지하 연면적" hint={`${toPy(d.belowM2).toFixed(1)}평`}><NumInput value={d.belowM2} suffix="㎡" onChange={(v) => setData((x) => { x.belowM2 = v; })} /></Field>
+            <Field label="근생 면적 (LH 제외)"><NumInput value={d.retailM2 ?? 0} suffix="㎡" onChange={(v) => setData((x) => { x.retailM2 = v; })} /></Field>
+            <Field label="착공 전 기간 (인허가)"><NumInput value={d.preMonths ?? DEFAULT_FINANCE.preMonths} suffix="개월" onChange={(v) => setData((x) => { x.preMonths = v; })} /></Field>
+            <Field label="용도지역"><input className={smallInput} value={d.zoning} onChange={(e) => setData((x) => { x.zoning = e.target.value; })} /></Field>
+            <Field label="주소"><input className={smallInput} value={d.address} onChange={(e) => setData((x) => { x.address = e.target.value; })} /></Field>
+          </div>
+        </Card>
+      </Section>
+
+      <Section no="Ⅴ" title="규모 검토" open={false} right={<span className="text-[12.5px] text-ink-3">{d.scale || '—'} · 건폐율 {d.coverage}% · 용적률 {d.far}%</span>}>
+        <Card className="p-4">
+          {sc && d.site ? (
+            <dl className="grid gap-x-6 gap-y-1 text-[13.5px] sm:grid-cols-2">
+              {([
+                ['대지면적', m2(d.site.scale.landM2)], ['제척부지 (도로·기부채납)', d.site.scale.lossM2 ? m2(d.site.scale.lossM2) : '없음'], ['실사용 대지', m2(sc.netLandM2)],
+                ['용도지역', d.site.scale.zoning || '확인 필요'], ['건폐율 / 용적률', `${sc.appliedCov.toFixed(1)}% / ${sc.appliedFar.toFixed(1)}%`], ['건축면적', m2(sc.buildingM2)],
+                ['지상 연면적', m2(sc.aboveM2)], ['지하 연면적', m2(sc.belowM2)], ['전체 연면적', m2(sc.totalM2)],
+                ['층수', `지하 ${d.site.scale.basements}층 / 지상 ${sc.floorsAbove}층${d.site.scale.floorsWanted ? ` (최대 ${sc.maxFloorsAbove}층)` : ''}`], ['세대수', `${sc.units}세대`], ['주차', `법정 ${sc.parkingNeed}대`],
+              ] as [string, string][]).map(([k, v]) => <div key={k} className="flex justify-between gap-2 border-b border-line py-1"><dt className="text-ink-3">{k}</dt><dd className="text-right font-semibold tabular-nums">{v}</dd></div>)}
+            </dl>
+          ) : <p className="text-[13px] text-ink-3">주소로 토지 정보를 찾으면 규모 검토 결과가 여기에 요약됩니다.</p>}
+          <p className="mt-2 text-[12px] text-ink-3">층수·지하·제척부지는 <button type="button" className="font-semibold text-brand hover:underline" onClick={() => onSheet('scale')}>① 규모·토지</button>에서 바꾸고 [수지표에 반영]을 누릅니다.</p>
         </Card>
       </Section>
     </div>
@@ -456,16 +500,16 @@ function CoreInputs({ d, r, setData }: { d: FeasibilityData; r: Result; setData(
         )}
         {!lh && (
           <div className="rounded-lg bg-surface p-3 sm:col-span-2 lg:col-span-2">
-            <div className="flex items-center gap-2"><b className="text-[13.5px]">분양가</b><span className="text-[11.5px] text-ink-3">주변 시세 신축 평균으로 자동 · 고치면 그 값을 씁니다</span></div>
+            <div className="flex items-center gap-2"><b className="text-[13.5px]">{product === 'lh_appr' ? '감정가 단가' : product === 'church' ? '매출 금액' : '분양가'}</b><span className="text-[11.5px] text-ink-3">{product === 'church' ? '양식을 받기 전까지 직접 넣습니다' : product === 'lh_appr' ? '주변 같은 유형 신축 평균(전용평당)으로 자동 · 고치면 그 값을 씁니다' : '주변 시세 신축 평균으로 자동 · 고치면 그 값을 씁니다'}</span></div>
             <ul className="mt-2 grid gap-2 text-[12.5px]">
               {d.rows.map((row) => {
                 const rr = ref.rows.find((x) => x.id === row.id);
                 return (
                   <li key={row.id}>
                     <div className="flex items-center gap-2"><RoleChip role={row.src === 'market' ? 'market' : row.src === 'input' ? 'edited' : 'need'} /><span className="min-w-0 flex-1 truncate font-semibold">{row.kind || '타입'} {row.type} · {row.count}{rowIsRetail(row) ? '개' : '세대'}</span>
-                      <div className="w-[170px]"><NumInput value={row.price} suffix={row.priceMode === 'unit' ? '천원/호' : '천원/공급평'} onChange={(v) => setData((x) => { const t = x.rows.find((y) => y.id === row.id); if (t) { t.price = v; t.src = 'input'; } })} /></div>
+                      <div className="w-[170px]"><NumInput value={row.price} suffix={row.priceMode === 'unit' ? '천원/호' : row.priceMode === 'excl' ? '천원/전용평' : '천원/공급평'} onChange={(v) => setData((x) => { const t = x.rows.find((y) => y.id === row.id); if (t) { t.price = v; t.src = 'input'; } })} /></div>
                     </div>
-                    {rr && <p className="mt-1 text-[12px] text-ink-3">주변 {rr.kindLabel} {rr.basis ?? '평균'} 전용평당 {rr.median.toLocaleString()}만원 ({rr.count}건) → 공급평당 {rr.perSupplyPy.toLocaleString()}천원
+                    {rr && row.priceMode !== 'unit' && <p className="mt-1 text-[12px] text-ink-3">주변 {rr.kindLabel} {rr.basis ?? '평균'} 전용평당 {rr.median.toLocaleString()}만원 ({rr.count}건){row.priceMode === 'excl' ? ` × 전용 ${toPy(row.exclusiveM2).toFixed(2)}평 = 호당 ${eok(rr.perExclPy * toPy(row.exclusiveM2))}` : ` → 공급평당 ${rr.perSupplyPy.toLocaleString()}천원`}
                       {row.src === 'input' && <button type="button" onClick={() => setData((x) => { applyMarketPrices(x, row.id); })} className="ml-2 font-semibold text-brand hover:underline">시세로 되돌리기</button>}</p>}
                   </li>
                 );

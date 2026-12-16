@@ -1,4 +1,4 @@
-import { REGIONS, TRADE_KINDS, quarterOf, recentMonths, type BuildingInfo, type MarketResult, type MarketStat, type Trade, type TradeKind, type TradesQuery, type TradesResult } from './market';
+import { REGIONS, TRADE_KINDS, quarterOf, recentMonths, type BuildingInfo, type MarketResult, type MarketStat, type NearbyResult, type Trade, type TradeKind, type TradesQuery, type TradesResult } from './market';
 import { toPy } from './feasibility';
 
 /** 체험판 실거래·시장 동향·건축물대장: 모두 가상의 숫자 (실제 거래가 아님) */
@@ -10,7 +10,7 @@ function rng(seed: string) {
 }
 
 /** 평당 만원 기준값 (지역 시드로 조금씩 다르게) */
-const BASE: Record<TradeKind, number> = { land: 2600, officetel: 4300, rowhouse: 3800, commercial: 4800, apt: 5200, presale: 5900 };
+const BASE: Record<TradeKind, number> = { land: 2600, officetel: 4300, rowhouse: 3800, commercial: 4800, apt: 5200, presale: 5900, house: 3100 };
 /** 체험판 필지별 용도지역 (토지 거래 예시를 섞을 때 씀) */
 const DEMO_ZONE: Record<string, string> = { '11000': '제3종일반주거', '11001': '제2종일반주거', '41000': '일반상업', '41001': '제2종일반주거' };
 
@@ -35,22 +35,23 @@ export function demoTrades(q: TradesQuery, today: string): TradesResult {
   const trades: Trade[] = [];
   let n = 0;
   for (const kind of q.kinds) {
-    const per = (kind === 'land' ? 0.9 : kind === 'commercial' || kind === 'presale' ? 0.5 : kind === 'apt' ? 1.2 : 1.6) * (rad ? 1 + rad / 1500 : 1);
+    const per = (kind === 'land' ? 0.9 : kind === 'house' ? 0.8 : kind === 'commercial' || kind === 'presale' ? 0.5 : kind === 'apt' ? 1.2 : 1.6) * (rad ? 1 + rad / 1500 : 1);
     months.forEach((ym, mi) => {
       const k = Math.floor(per + r() * per * 1.5);
       for (let i = 0; i < k; i++) {
         const trend = 1 + (mi - months.length) * 0.003;
         const unitPy = BASE[kind] * scale * trend * (0.8 + r() * 0.4);
-        const area = kind === 'land' ? 120 + r() * 380 : kind === 'commercial' ? 60 + r() * 240 : kind === 'apt' || kind === 'presale' ? 59 + r() * 26 : 18 + r() * 40;
-        const jibun = kind === 'land' ? `${Math.floor(1 + r() * 9)}**` : `${Math.floor(10 + r() * 600)}-${Math.floor(1 + r() * 30)}`;
+        const masked = kind === 'land' || kind === 'house';
+        const area = kind === 'land' ? 120 + r() * 380 : kind === 'house' ? 90 + r() * 200 : kind === 'commercial' ? 60 + r() * 240 : kind === 'apt' || kind === 'presale' ? 59 + r() * 26 : 18 + r() * 40;
+        const jibun = masked ? `${Math.floor(1 + r() * 9)}**` : `${Math.floor(10 + r() * 600)}-${Math.floor(1 + r() * 30)}`;
         trades.push({
           id: `dt${n++}`, kind, ym, day: Math.floor(1 + r() * 27), dong: dongs[Math.floor(r() * dongs.length)], jibun,
           name: kind === 'officetel' ? `예시오피스텔${Math.floor(1 + r() * 6)}` : kind === 'rowhouse' ? `예시빌라${Math.floor(1 + r() * 9)}` : kind === 'apt' || kind === 'presale' ? `예시아파트${Math.floor(1 + r() * 4)}` : '',
           areaM2: Math.round(area * 10) / 10, priceManwon: Math.round(unitPy * toPy(area) / 10) * 10,
-          floor: kind === 'land' ? null : Math.floor(1 + r() * 12), buildYear: kind === 'land' ? null : Math.floor(1995 + r() * 30),
-          use: kind === 'land' ? demoLandUse(r, DEMO_ZONE[q.lawdCd] ?? '제2종일반주거') : kind === 'commercial' ? (r() > 0.5 ? '제2종근린생활' : '업무') : '',
+          floor: masked ? null : Math.floor(1 + r() * 12), buildYear: kind === 'land' ? null : kind === 'house' ? Math.floor(1975 + r() * 35) : Math.floor(1995 + r() * 30),
+          use: kind === 'land' ? demoLandUse(r, DEMO_ZONE[q.lawdCd] ?? '제2종일반주거') : kind === 'commercial' ? (r() > 0.5 ? '제2종근린생활' : '업무') : kind === 'house' ? `${r() > 0.5 ? '다가구' : '단독'} · 연면적 ${Math.round(area * (1.2 + r()))}㎡` : '',
           ...(kind === 'land' ? { share: r() < 0.15 } : {}),
-          lat: kind === 'land' ? null : site.lat + (r() - 0.5) * 1.6 * spread, lng: kind === 'land' ? null : site.lng + (r() - 0.5) * 2 * spread,
+          lat: masked ? null : site.lat + (r() - 0.5) * 1.6 * spread, lng: masked ? null : site.lng + (r() - 0.5) * 2 * spread,
         });
       }
     });
@@ -60,7 +61,7 @@ export function demoTrades(q: TradesQuery, today: string): TradesResult {
   return {
     trades: list.sort((a, b) => b.ym.localeCompare(a.ym) || (b.day ?? 0) - (a.day ?? 0)),
     from: months[0], to: months[months.length - 1], site: center, source: 'demo', radiusM: rad, dongs,
-    note: `체험판: 가상의 거래입니다.${rad ? ` 반경 ${rad >= 1000 ? `${rad / 1000}km` : `${rad}m`}에 걸치는 동 ${dongs.length}곳을 모았습니다.` : ''} 토지 거래는 지번 일부가 가려져 나와 동 단위로만 거릅니다.`, fetchedAt: new Date().toISOString(),
+    note: `체험판: 가상의 거래입니다.${rad ? ` 반경 ${rad >= 1000 ? `${rad / 1000}km` : `${rad}m`}에 걸치는 동 ${dongs.length}곳을 모았습니다.` : ''} 토지·단독다가구 거래는 지번 일부가 가려져 나와 동 단위로만 거릅니다.`, fetchedAt: new Date().toISOString(),
   };
 }
 
@@ -88,11 +89,30 @@ export function demoMarket(kind: TradeKind, today: string): MarketResult {
   return { stats, updatedAt: `${today}T03:00:00.000Z`, progress: null, source: 'demo' };
 }
 
+/** 체험판 주변 학교·상권 (가상의 이름·숫자) */
+export function demoNearby(q: { lat: number; lng: number; radiusM: number }): NearbyResult {
+  const r = rng(`${q.lat.toFixed(3)}${q.lng.toFixed(3)}`);
+  const k = q.radiusM / 1000;
+  const names: [string, string][] = [['예시초등학교', '초등학교'], ['예시중학교', '중학교'], ['예시고등학교', '고등학교'], ['예시제2초등학교', '초등학교'], ['예시여자중학교', '중학교'], ['예시정보고등학교', '고등학교'], ['예시대학교', '대학교']];
+  const n = Math.max(1, Math.round((3 + r() * 4) * k));
+  const schools = names.slice(0, Math.min(names.length, n)).map(([name, kind], i) => {
+    const ang = r() * Math.PI * 2, dist = Math.round((0.15 + 0.8 * (i + r()) / n) * q.radiusM);
+    return { name, kind, address: `예시로 ${10 + i * 7}`, dist, lat: q.lat + Math.sin(ang) * dist / 110_540, lng: q.lng + Math.cos(ang) * dist / (111_320 * Math.cos(q.lat * Math.PI / 180)) };
+  }).sort((a, b) => a.dist - b.dist);
+  const c = (base: number) => Math.round(base * k * k * (0.7 + r() * 0.6));
+  const counts = [['SC4', '학교', schools.length], ['PS3', '어린이집·유치원', c(14)], ['AC5', '학원', c(60)], ['SW8', '지하철역', Math.round(1 + r() * 2 * k)], ['MT1', '대형마트', c(2)], ['CS2', '편의점', c(30)], ['FD6', '음식점', c(320)], ['CE7', '카페', c(90)], ['HP8', '병원', c(45)], ['PM9', '약국', c(14)], ['BK9', '은행', c(8)]]
+    .map(([code, label, count]) => ({ code: String(code), label: String(label), count: Number(count) }));
+  const stores = [['음식', 0.31], ['소매', 0.24], ['과학·기술', 0.04], ['교육', 0.08], ['보건의료', 0.06], ['수리·개인', 0.1], ['부동산', 0.05], ['숙박', 0.01], ['예술·스포츠', 0.03], ['시설관리·임대', 0.08]]
+    .map(([label, w]) => ({ label: String(label), count: c(1500 * Number(w)) })).sort((a, b) => b.count - a.count);
+  return { radiusM: q.radiusM, schools, counts, stores, storeTotal: stores.reduce((a, x) => a + x.count, 0), notes: ['체험판: 가상의 학교·상가 숫자입니다.'], source: 'demo', fetchedAt: new Date().toISOString() };
+}
+
 export const DEMO_BUILDINGS: Record<string, BuildingInfo[]> = {
   '100-1': [
     { name: '', mainUse: '제2종근린생활시설', structure: '철근콘크리트구조', totalM2: 820.5, archM2: 410.2, floorsAbove: 2, floorsBelow: 1, approvedOn: '1991-05-20' },
     { name: '', mainUse: '단독주택', structure: '벽돌구조', totalM2: 165.0, archM2: 92.4, floorsAbove: 2, floorsBelow: 0, approvedOn: '1984-11-02' },
   ],
+  '100-2': [{ name: '', mainUse: '단독주택', structure: '벽돌구조', totalM2: 198.4, archM2: 110.0, floorsAbove: 2, floorsBelow: 0, approvedOn: '1982-03-10' }],
   '581': [{ name: '', mainUse: '다가구주택', structure: '철근콘크리트구조', totalM2: 412.3, archM2: 198.6, floorsAbove: 3, floorsBelow: 1, approvedOn: '1993-08-14' }],
   '20': [],
   '55': [],

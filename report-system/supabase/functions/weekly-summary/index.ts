@@ -1172,7 +1172,7 @@ async function land(body: Record<string, unknown>, authHeader: string): Promise<
 // 키: DATA_GO_KR_KEY (공공데이터포털 일반 인증키, Decoding 키). 실거래가 원자료는 만원 단위
 // 한 번 받은 '시군구 × 종류 × 달' 자료는 market_trades에 보관한다 (지난 달은 다시 안 받고, 최근 석 달은 7일마다 새로)
 
-type TradeKind = 'land' | 'officetel' | 'rowhouse' | 'commercial' | 'apt' | 'presale';
+type TradeKind = 'land' | 'officetel' | 'rowhouse' | 'commercial' | 'apt' | 'presale' | 'house';
 const RTMS: Record<TradeKind, string> = {
   land: 'RTMSDataSvcLandTrade/getRTMSDataSvcLandTrade',
   officetel: 'RTMSDataSvcOffiTrade/getRTMSDataSvcOffiTrade',
@@ -1181,6 +1181,8 @@ const RTMS: Record<TradeKind, string> = {
   commercial: 'RTMSDataSvcNrgTrade/getRTMSDataSvcNrgTrade',
   apt: 'RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade',
   presale: 'RTMSDataSvcSilvTrade/getRTMSDataSvcSilvTrade',
+  // 단독·다가구: 땅이 건물과 함께 팔린 거래 (토지만의 거래가 적은 도심에서 대지 평당가 참고용)
+  house: 'RTMSDataSvcSHTrade/getRTMSDataSvcSHTrade',
 };
 /** 사업지 주변 거래로 보는 종류 */
 const KINDS = Object.keys(RTMS) as TradeKind[];
@@ -1211,13 +1213,14 @@ async function rtmsMonth(kind: TradeKind, lawdCd: string, ym: string): Promise<R
     const items = xmlItems(text);
     for (const it of items) {
       if ((it.cdealType ?? '').trim() === 'O') continue; // 해제된 거래
-      const area = kind === 'land' ? num(it.dealArea) : kind === 'commercial' ? num(it.buildingAr) : num(it.excluUseAr);
+      // 단독·다가구는 대지면적 기준 (건물값 포함 대지 평당가)
+      const area = kind === 'land' ? num(it.dealArea) : kind === 'commercial' ? num(it.buildingAr) : kind === 'house' ? num(it.plottageAr) : num(it.excluUseAr);
       out.push({
         ym, day: num(it.dealDay) || null, dong: (it.umdNm ?? '').trim(), jibun: (it.jibun ?? '').trim(),
         name: (it.offiNm ?? it.mhouseNm ?? it.aptNm ?? '').trim(), areaM2: area, priceManwon: num(it.dealAmount),
         ...(kind === 'land' ? { share: /지분/.test(it.shareDealingType ?? '') } : {}),
         floor: it.floor ? num(it.floor) : null, buildYear: it.buildYear ? num(it.buildYear) : null,
-        use: kind === 'land' ? [it.jimok, it.landUse].filter(Boolean).join(' · ') : kind === 'commercial' ? (it.buildingUse ?? '') : '',
+        use: kind === 'land' ? [it.jimok, it.landUse].filter(Boolean).join(' · ') : kind === 'commercial' ? (it.buildingUse ?? '') : kind === 'house' ? [it.houseType, it.totalFloorAr ? `연면적 ${num(it.totalFloorAr)}㎡` : ''].filter(Boolean).join(' · ') : '',
       });
     }
     const total = num(text.match(/<totalCount>([^<]*)<\/totalCount>/)?.[1]);
@@ -1308,7 +1311,11 @@ async function trades(service: Db, body: Record<string, unknown>, authHeader: st
     try { (await rtmsCached(service, kind, cd, ym)).forEach((r) => { const k = `${cd}|${String(r.dong)}`; if (want.has(k)) got.push({ ...r, kind, lawdCd: cd, prefix: want.get(k) }); }); }
     catch (e) { failed++; lastErr = e instanceof Error ? e.message : ''; errs.set(kind, lastErr.slice(0, 120)); }
   });
-  const KLABEL: Record<TradeKind, string> = { land: '토지', officetel: '오피스텔', rowhouse: '연립·다세대', commercial: '상업·업무', apt: '아파트', presale: '분양권' };
+  const KLABEL: Record<TradeKind, string> = { land: '토지', officetel: '오피스텔', rowhouse: '연립·다세대', commercial: '상업·업무', apt: '아파트', presale: '분양권', house: '단독·다가구' };
+  // 활용신청 전이라 키가 안 맞는 종류는 따로 알린다
+  const keyMiss = [...errs].filter(([, m]) => /서비스키|SERVICE_KEY|SERVICE KEY|등록되지/.test(m)).map(([k]) => k);
+  keyMiss.forEach((k) => errs.delete(k));
+  if (keyMiss.length) failed = Math.max(0, failed - keyMiss.length * yms.length * sigungu.length);
   if (failed === jobs.length) return json({ error: lastErr || '실거래가를 가져오지 못했습니다.' }, 502);
 
   // 위치: 지번이 다 나온 거래만 (토지는 일부 가려져 나와 뺀다), 한 번 찾은 위치는 보관
@@ -1346,8 +1353,9 @@ async function trades(service: Db, body: Record<string, unknown>, authHeader: st
   }).filter((t) => { const out = radiusM > 0 && t.dist != null && Number(t.dist) > radiusM; if (out) outside++; return !out; })
     .sort((a, b) => String(b.ym).localeCompare(String(a.ym)) || Number(b.day ?? 0) - Number(a.day ?? 0));
   const notes = [
+    keyMiss.length ? `${keyMiss.map((k) => KLABEL[k]).join('·')} 실거래는 공공데이터포털 활용신청이 끝나면 나옵니다.` : '',
     failed ? `${failed}개 달 자료를 아직 못 받았습니다 (${[...errs].map(([k, m]) => `${KLABEL[k]}: ${m}`).join(' / ') || '시간 초과'}). 잠시 뒤 [다시 불러오기]를 눌러 주세요.` : '',
-    radiusM ? `반경 ${radiusM >= 1000 ? `${radiusM / 1000}km` : `${radiusM}m`}에 걸치는 동 ${areas.length}곳의 거래를 모아, 위치를 아는 거래는 실제 거리로 걸렀습니다${outside ? ` (반경 밖 ${outside}건 제외)` : ''}. 토지는 지번이 가려져 나와 동 단위로만 거릅니다.` : '토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다.',
+    radiusM ? `반경 ${radiusM >= 1000 ? `${radiusM / 1000}km` : `${radiusM}m`}에 걸치는 동 ${areas.length}곳의 거래를 모아, 위치를 아는 거래는 실제 거리로 걸렀습니다${outside ? ` (반경 밖 ${outside}건 제외)` : ''}. 토지·단독다가구는 지번이 가려져 나와 동 단위로만 거릅니다.` : '토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다.',
   ].filter(Boolean);
   return json({
     trades: list, from: yms[0], to: yms[yms.length - 1], site: null, source: 'public', fetchedAt: new Date().toISOString(),
@@ -1387,6 +1395,86 @@ async function buildings(body: Record<string, unknown>, authHeader: string): Pro
   } catch (e) {
     return json({ error: `건축물대장을 가져오지 못했습니다. (${e instanceof Error ? e.message : ''})` }, 502);
   }
+}
+
+/* ───────────── 사업지 주변 학교 · 상권 (카카오 로컬 + 소상공인 상가정보) ───────────── */
+// 키: KAKAO_REST_KEY (카카오 개발자 앱의 REST API 키) · DATA_GO_KR_KEY (소상공인시장진흥공단 상가(상권)정보 활용신청 필요)
+
+const kakaoKey = () => (Deno.env.get('KAKAO_REST_KEY') ?? '').trim().replace(/^["']|["']$/g, '').trim();
+/** 카카오 카테고리 코드 → 이름 (학교 탭 · 상권 탭에서 개수를 센다) */
+const KAKAO_CATS: Record<string, string> = {
+  SC4: '학교', PS3: '어린이집·유치원', AC5: '학원', SW8: '지하철역', MT1: '대형마트', CS2: '편의점', FD6: '음식점', CE7: '카페', HP8: '병원', PM9: '약국', BK9: '은행',
+};
+async function kakaoCategory(code: string, lat: number, lng: number, radius: number, pages: number): Promise<{ total: number; docs: Record<string, string>[]; err?: string }> {
+  const docs: Record<string, string>[] = [];
+  let total = 0;
+  for (let page = 1; page <= pages; page++) {
+    const u = new URL('https://dapi.kakao.com/v2/local/search/category.json');
+    Object.entries({ category_group_code: code, x: String(lng), y: String(lat), radius: String(Math.min(20000, radius)), sort: 'distance', page: String(page), size: '15' }).forEach(([k, v]) => u.searchParams.set(k, v));
+    const res = await fetch(u.toString(), { headers: { Authorization: `KakaoAK ${kakaoKey()}` }, signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) { const t = await res.text(); return { total, docs, err: `카카오 ${res.status} ${t.slice(0, 120)}` }; }
+    const j = await res.json();
+    total = Number(j?.meta?.total_count ?? 0);
+    docs.push(...((j?.documents ?? []) as Record<string, string>[]));
+    if (j?.meta?.is_end !== false) break;
+  }
+  return { total, docs };
+}
+
+/** 학교 · 상권 요약: 학교는 목록(거리순), 나머지는 개수. 상가정보 API가 되면 업종 대분류별 개수도 */
+async function nearby(body: Record<string, unknown>, authHeader: string): Promise<Response> {
+  const denied = await feasCaller(authHeader);
+  if (denied) return denied;
+  const lat = Number(body.lat), lng = Number(body.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || !lat) return json({ error: '사업지 위치가 없습니다. 주소로 토지 정보를 먼저 찾아 주세요.' }, 400);
+  const radius = Math.min(3000, Math.max(100, Number(body.radiusM) || 1000));
+  const notes: string[] = [];
+  let schools: Record<string, unknown>[] = [];
+  const counts: { code: string; label: string; count: number }[] = [];
+  if (kakaoKey()) {
+    const sc = await kakaoCategory('SC4', lat, lng, radius, 3);
+    if (sc.err) notes.push(`학교 검색 오류: ${sc.err}`);
+    schools = sc.docs.map((d) => ({ name: d.place_name, kind: String(d.category_name ?? '').split('>').pop()?.trim() ?? '학교', address: d.road_address_name || d.address_name, dist: Number(d.distance) || null, lat: Number(d.y), lng: Number(d.x), url: d.place_url }));
+    counts.push({ code: 'SC4', label: KAKAO_CATS.SC4, count: sc.total });
+    await pool(Object.keys(KAKAO_CATS).filter((c) => c !== 'SC4'), 4, async (code) => {
+      const r = await kakaoCategory(code, lat, lng, radius, 1).catch((e) => ({ total: 0, docs: [], err: String(e) }));
+      if (r.err) notes.push(`${KAKAO_CATS[code]}: ${r.err}`);
+      counts.push({ code, label: KAKAO_CATS[code], count: r.total });
+    });
+    counts.sort((a, b) => Object.keys(KAKAO_CATS).indexOf(a.code) - Object.keys(KAKAO_CATS).indexOf(b.code));
+  } else notes.push('학교·편의시설 검색 키(카카오 REST 키)가 아직 등록되지 않았습니다.');
+
+  // 소상공인 상가정보: 반경 안 상가업소 → 업종 대분류별 개수
+  let stores: { label: string; count: number }[] | null = null;
+  let storeTotal = 0;
+  if (dataKey()) {
+    try {
+      const by = new Map<string, number>();
+      for (let page = 1; page <= 6; page++) {
+        const u = new URL('https://apis.data.go.kr/B553077/api/open/sdsc2/storeListInRadius');
+        Object.entries({ serviceKey: dataKey(), pageNo: String(page), numOfRows: '1000', radius: String(radius), cx: String(lng), cy: String(lat), type: 'json' }).forEach(([k, v]) => u.searchParams.set(k, v));
+        const res = await fetch(u.toString(), { signal: AbortSignal.timeout(15_000) });
+        const text = await res.text();
+        let j: Record<string, any> | null = null; // eslint-disable-line @typescript-eslint/no-explicit-any
+        try { j = JSON.parse(text); } catch { j = null; }
+        const code = String(j?.header?.resultCode ?? text.match(/<resultCode>([^<]*)</)?.[1] ?? '');
+        if (!res.ok || !j || (code && code !== '00')) {
+          const msg = String(j?.header?.resultMsg ?? text.match(/<(?:resultMsg|returnAuthMsg)>([^<]*)</)?.[1] ?? `HTTP ${res.status}`);
+          throw new Error(/서비스키|SERVICE_KEY|등록되지/.test(msg) ? '상가(상권)정보 활용신청이 끝나면 업종별 개수가 나옵니다.' : code === '03' ? 'NODATA' : `상가정보 조회 오류: ${msg.slice(0, 80)}`);
+        }
+        const items = (j?.body?.items ?? []) as Record<string, string>[];
+        storeTotal = Number(j?.body?.totalCount ?? items.length);
+        items.forEach((it) => { const k = String(it.indsLclsNm ?? '기타').trim() || '기타'; by.set(k, (by.get(k) ?? 0) + 1); });
+        if (page * 1000 >= storeTotal) break;
+      }
+      stores = [...by].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
+    } catch (e) {
+      const m = e instanceof Error ? e.message : '';
+      if (m === 'NODATA') stores = [];
+      else notes.push(m || '상가정보를 가져오지 못했습니다.');
+    }
+  }
+  return json({ radiusM: radius, schools, counts, stores, storeTotal, notes, source: 'public', fetchedAt: new Date().toISOString() });
 }
 
 /** 배경지도 키 (브이월드 2D 지도는 화면에서 키를 쓴다. 볼 수 있는 사람에게만) */
@@ -1600,6 +1688,7 @@ Deno.serve(async (req) => {
   if (body.mode === 'trades') return trades(service, body, req.headers.get('Authorization') ?? '');
   if (body.mode === 'buildings') return buildings(body, req.headers.get('Authorization') ?? '');
   if (body.mode === 'map-key') return mapKey(req.headers.get('Authorization') ?? '');
+  if (body.mode === 'nearby') return nearby(body, req.headers.get('Authorization') ?? '');
   if (body.mode === 'market-step') return marketStep(service, body);
   if (body.mode === 'news-collect') return newsCollect(service, body);
   if (body.mode === 'law-watch') return lawWatch(service, body);

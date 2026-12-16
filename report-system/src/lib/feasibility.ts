@@ -1,6 +1,6 @@
 import type { Member } from './types';
 import type { LandInfo, ScaleInput } from './siteScale';
-import type { BuildingInfo, MarketResult, MarketSnapshot, TradeKind, TradesQuery, TradesResult } from './market';
+import type { BuildingInfo, MarketResult, MarketSnapshot, NearbyResult, TradeKind, TradesQuery, TradesResult } from './market';
 import type { NewsResult } from './news';
 import { rp, ruleParams, type LawWatchState, type RuleOverride } from './lawRules';
 
@@ -31,8 +31,8 @@ export interface RevenueRow {
   /** 분양(공급)면적 */
   supplyM2: number;
   count: number;
-  /** 단가 기준: 호당 금액 / 분양평당 단가 */
-  priceMode: 'unit' | 'pyeong';
+  /** 단가 기준: 호당 금액 / 분양(공급)평당 단가 / 전용평당 단가 (감정평가형: 주변 시세 전용평당) */
+  priceMode: 'unit' | 'pyeong' | 'excl';
   /** 천원 */
   price: number;
   /** 부가세: auto면 오피스텔·상가·85㎡ 초과 주택을 과세로 본다 */
@@ -135,6 +135,8 @@ export interface FeasibilityData {
   lhAuto?: boolean;
   /** 근린생활시설 면적 (㎡) — LH 매입에서 빠지는 면적 */
   retailM2?: number;
+  /** 사업 유형 탭을 바꿔도 유형별 매출 표를 잃지 않게 따로 둔다 (지출은 같이 쓴다) */
+  revenueBy?: Partial<Record<ProductType, { rows: RevenueRow[]; revenueOverride: number | null }>>;
   /** (예전) 비교안. 새 화면에서는 쓰지 않는다 */
   alts?: { id: string; name: string; data: FeasibilityData }[];
   /** 기본안 이름 (기본 'A안') */
@@ -156,12 +158,24 @@ export interface FinanceInput {
 
 /* ───────────── 상품 틀 ───────────── */
 
-/** 사업 유형: LH 매입 · 일반 분양 (건물 용도·층수는 규모 단계에서 고른다). officetel·dosi·retail은 예전 자료 */
-export type ProductType = 'lh' | 'sale' | 'officetel' | 'dosi' | 'retail';
-export const PRODUCTS: { id: ProductType; label: string; desc: string; mode: RevenueMode }[] = [
-  { id: 'lh', label: 'LH 매입', desc: 'LH 신축매입약정 — 토지 감정가 + 건물값으로 매입', mode: 'lh' },
+/**
+ * 사업 수지 유형 (사업수지 시트 안의 탭). 지출 항목은 같이 쓰고, 매출만 유형별로 다르다
+ *  · lh: LH 매입약정 공사비 연동형 — 토지 감정가 + LH 적산 건물값
+ *  · lh_appr: LH 매입약정 감정평가형 — 주변 시세(전용평당) × 전용평 × 세대수
+ *  · shop · church: 양식을 받아 항목을 맞춘다 (지금은 호실·금액 입력)
+ *  · officetel·dosi·retail은 예전 자료
+ */
+export type ProductType = 'lh' | 'lh_appr' | 'sale' | 'shop' | 'church' | 'officetel' | 'dosi' | 'retail';
+export const PRODUCTS: { id: ProductType; label: string; desc: string; mode: RevenueMode; lh?: boolean; draft?: boolean }[] = [
+  { id: 'lh', label: 'LH 연동형', desc: '토지 감정가 + LH 적산 건물값 (공사비 연동형)', mode: 'lh', lh: true },
+  { id: 'lh_appr', label: 'LH 감정평가형', desc: '주변 시세 전용평당 × 전용평 × 세대수', mode: 'lh', lh: true },
   { id: 'sale', label: '일반 분양', desc: '도시형·오피스텔·아파트·근생 분양', mode: 'sale' },
+  { id: 'shop', label: '상가', desc: '호실(층)별 분양가 — 양식을 받으면 항목을 맞춥니다', mode: 'sale', draft: true },
+  { id: 'church', label: '교회', desc: '교회 건축 — 양식을 받으면 항목을 맞춥니다', mode: 'sale', draft: true },
 ];
+/** 새 사업의 기본 유형 (시행부서가 가장 많이 검토하는 감정평가형) */
+export const DEFAULT_PRODUCT: ProductType = 'lh_appr';
+export const isLhProduct = (p: ProductType) => p === 'lh' || p === 'lh_appr';
 const OLD_LABEL: Partial<Record<ProductType, string>> = { officetel: '일반 분양 (오피스텔)', dosi: '일반 분양 (도시형)', retail: '일반 분양 (상가)' };
 export const productLabel = (p: ProductType) => PRODUCTS.find((x) => x.id === p)?.label ?? OLD_LABEL[p] ?? '일반 분양';
 export const productOf = (d: Pick<FeasibilityData, 'product' | 'mode'>): ProductType => d.product ?? (d.mode === 'lh' ? 'lh' : 'officetel');
@@ -236,6 +250,8 @@ export interface FeasibilityApi {
   market(kind: TradeKind): Promise<MarketResult>;
   /** 지금 서 있는 건물 (건축물대장 표제부) */
   buildings(pnu: string): Promise<BuildingInfo[]>;
+  /** 사업지 주변 학교 · 상권 (반경 m) */
+  nearby(q: { lat: number; lng: number; radiusM: number }): Promise<NearbyResult>;
   /** 배경지도 키 (브이월드, 없으면 배경 없이) */
   mapKey(): Promise<string | null>;
   /** 법령·조례 개정 감시 결과 (서버가 매주 기록) */
@@ -269,8 +285,8 @@ export interface StdItem {
   per?: Partial<Record<ProductType, number>>;
   note?: string;
 }
-const ALL: ProductType[] = ['lh', 'sale', 'officetel', 'dosi', 'retail'];
-const SALE: ProductType[] = ['sale', 'officetel', 'dosi', 'retail'];
+const ALL: ProductType[] = ['lh', 'lh_appr', 'sale', 'shop', 'church', 'officetel', 'dosi', 'retail'];
+const SALE: ProductType[] = ['sale', 'shop', 'officetel', 'dosi', 'retail'];
 /** 표준 항목 (2026-12 백이사님 검토 반영). 법·세율 값은 법규 기준표에서 가져온다 */
 export const STD_ITEMS: StdItem[] = [
   { key: 'land_price', group: 'land', name: '부지매입비', basis: 'amount', value: 0, extra: { isLand: true } },
@@ -305,6 +321,11 @@ export const STD_ITEMS: StdItem[] = [
 /** 법규 기준표 값을 기본값으로 쓰는 항목 */
 const LAW_DEFAULT: Record<string, () => number> = { acq_tax: () => rp('acq_tax', 'rate'), preserve: () => rp('preserve_tax', 'rate') };
 export const stdItemsFor = (product: ProductType) => STD_ITEMS.filter((i) => !i.only || i.only.includes(product));
+/** 이 유형에 쓰는 항목인지 (분양대행·광고처럼 분양에만 있는 표준 항목은 LH·교회에서 0) */
+export function itemApplies(i: Pick<CostItem, 'key'>, product: ProductType): boolean {
+  const std = i.key ? STD_ITEMS.find((x) => x.key === i.key) : null;
+  return !std?.only || std.only.includes(product);
+}
 export const stdDefault = (it: StdItem, product: ProductType, s?: FeasibilitySettings | null) => ({
   value: s?.rates?.[`${product}.${it.key}`] ?? it.per?.[product] ?? LAW_DEFAULT[it.key]?.() ?? it.value,
   on: s?.itemsOn?.[product]?.[it.key] ?? !it.off?.includes(product),
@@ -328,13 +349,18 @@ export function financeDefaults(s?: FeasibilitySettings | null): FinanceInput {
   return { equityPct: s?.finance?.equityPct ?? DEFAULT_FINANCE.equityPct, landSupportPct: s?.finance?.landSupportPct ?? DEFAULT_FINANCE.landSupportPct, gapPct: s?.finance?.gapPct ?? DEFAULT_FINANCE.gapPct, loan: 0, rate: s?.finance?.rate ?? DEFAULT_FINANCE.rate };
 }
 
-export function blankData(template?: CostGroup[] | null, product: ProductType = 'lh', s?: FeasibilitySettings | null): FeasibilityData {
-  const mode = product === 'lh' ? 'lh' : 'sale';
+/** 유형별 기본 단가 기준 */
+export const priceModeFor = (product: ProductType): RevenueRow['priceMode'] => (product === 'lh_appr' ? 'excl' : product === 'lh' || product === 'church' ? 'unit' : 'pyeong');
+/** 유형별 부가세 계산 기본값 (분양·상가만 켬) */
+export const vatDefault = (product: ProductType) => product === 'sale' || product === 'shop' || product === 'officetel' || product === 'dosi' || product === 'retail';
+
+export function blankData(template?: CostGroup[] | null, product: ProductType = DEFAULT_PRODUCT, s?: FeasibilitySettings | null): FeasibilityData {
+  const mode = isLhProduct(product) ? 'lh' : 'sale';
   return {
     address: '', zoning: '', landM2: 0, donationM2: 0, coverage: 0, far: 0, buildingM2: 0, aboveM2: 0, belowM2: 0, scale: '', parking: 0, months: DEFAULT_MONTHS,
-    mode, product, preMonths: s?.finance?.preMonths ?? DEFAULT_FINANCE.preMonths, finance: financeDefaults(s), vatOn: product !== 'lh',
+    mode, product, preMonths: s?.finance?.preMonths ?? DEFAULT_FINANCE.preMonths, finance: financeDefaults(s), vatOn: vatDefault(product),
     ...(product === 'lh' ? { lhAuto: true, lhLandAppraisal: null } : {}),
-    rows: [{ id: fid('rv'), kind: '', type: '', exclusiveM2: 0, supplyM2: 0, count: 0, priceMode: mode === 'sale' ? 'pyeong' : 'unit', price: 0 }], revenueOverride: null,
+    rows: [{ id: fid('rv'), kind: product === 'shop' ? '상가' : product === 'church' ? '교회' : '', type: product === 'shop' ? '1층' : '', exclusiveM2: 0, supplyM2: 0, count: product === 'church' ? 1 : 0, priceMode: priceModeFor(product), price: 0 }], revenueOverride: null,
     groups: template ? structuredClone(template).map((g) => ({ ...g, id: fid('cg'), items: g.items.map((i) => ({ ...i, id: fid('ci') })) })) : buildGroups(product, s),
   };
 }
@@ -386,8 +412,12 @@ const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const won = (v: number) => Math.round(v).toLocaleString('ko-KR');
 
 export function rowRevenue(r: RevenueRow): number {
-  return r.priceMode === 'unit' ? n(r.count) * n(r.price) : toPy(r.supplyM2) * n(r.count) * n(r.price);
+  return r.priceMode === 'unit' ? n(r.count) * n(r.price) : r.priceMode === 'excl' ? toPy(r.exclusiveM2) * n(r.count) * n(r.price) : toPy(r.supplyM2) * n(r.count) * n(r.price);
 }
+/** 호당 금액 (천원) */
+export const rowUnitPrice = (r: RevenueRow) => (r.priceMode === 'unit' ? n(r.price) : r.priceMode === 'excl' ? toPy(r.exclusiveM2) * n(r.price) : toPy(r.supplyM2) * n(r.price));
+/** 전용면적 → 공급면적 (전용률 %) */
+export const supplyOf = (exclM2: number, efficiencyPct: number) => (efficiencyPct > 0 ? Math.round(n(exclM2) / (efficiencyPct / 100) * 10) / 10 : n(exclM2));
 /** 부가세 과세 매출인지: 오피스텔·상가·근생·업무, 전용 85㎡ 초과 주택 (토지·국민주택규모 이하 주택은 면세) */
 export const rowTaxable = (r: RevenueRow) => (r.vat === 'yes' ? true : r.vat === 'no' ? false : /오피스텔|상가|근생|근린|업무|사무/.test(r.kind) || n(r.exclusiveM2) > 85);
 
@@ -400,7 +430,8 @@ export function calc(d: FeasibilityData, opts: CalcOpts = {}): Result {
   const units = d.rows.filter((r) => !rowIsRetail(r)).reduce((s, r) => s + n(r.count), 0);
   const rowRev = d.rows.reduce((s, r) => s + rowRevenue(r), 0);
   const retailRev = d.rows.filter(rowIsRetail).reduce((s, r) => s + rowRevenue(r), 0);
-  const lhAuto = productOf(d) === 'lh' && !!d.lhAuto;
+  const product = productOf(d);
+  const lhAuto = product === 'lh' && !!d.lhAuto;
   let gross = lhAuto ? 0 : d.revenueOverride != null && d.revenueOverride > 0 ? d.revenueOverride : rowRev;
   const scale = opts.constructionScale ?? 1;
   const all = d.groups.flatMap((g) => g.items);
@@ -417,6 +448,7 @@ export function calc(d: FeasibilityData, opts: CalcOpts = {}): Result {
 
   const one = (i: CostItem, inConstruction: boolean): ItemResult => {
     if (i.on === false) return { id: i.id, amount: 0, formula: '빼 둠' };
+    if (!itemApplies(i, product)) return { id: i.id, amount: 0, formula: '이 유형에는 해당 없음' };
     const k = inConstruction ? scale : 1;
     const applied = (i.apply ?? 100) / 100;
     const rate = n(i.value) / 100;
@@ -493,7 +525,7 @@ export function calc(d: FeasibilityData, opts: CalcOpts = {}): Result {
   }
   // 부가세: 과세 분양가 × 건물분 비율 × 10/110 (건물분 비율은 공사비 ÷ (토지비 + 공사비)로 나눔)
   // 예전 자료(상품 틀 없음)는 부가세를 계산하지 않던 그대로 둔다
-  const vatOn = d.vatOn ?? (d.product ? d.product !== 'lh' : false);
+  const vatOn = d.vatOn ?? (d.product ? vatDefault(d.product) : false);
   const taxableRow = d.rows.filter(rowTaxable).reduce((a, r) => a + rowRevenue(r), 0);
   const taxableRevenue = vatOn ? (lh ? taxableRow : rowRev > 0 ? gross * (taxableRow / rowRev) : 0) : 0;
   const buildingRatio = land + construction > 0 ? construction / (land + construction) : 0.5;
@@ -552,7 +584,8 @@ export function requiredInputs(d: FeasibilityData): { key: string; label: string
     { key: 'loan', label: '대출금액', done: Number(d.finance?.loan) > 0 },
   ];
   const lh = productOf(d) === 'lh' && !!d.lhAuto;
-  d.rows.filter((r) => !lh || rowIsRetail(r)).forEach((r) => out.push({ key: `row:${r.id}`, label: `분양가 · ${r.kind || '타입'} ${r.type}`.trim(), done: Number(r.price) > 0, auto: r.src === 'market' }));
+  const appr = productOf(d) === 'lh_appr';
+  d.rows.filter((r) => !lh || rowIsRetail(r)).forEach((r) => out.push({ key: `row:${r.id}`, label: `${appr && !rowIsRetail(r) ? '감정가 단가' : '분양가'} · ${r.kind || '타입'} ${r.type}`.trim(), done: Number(r.price) > 0, auto: r.src === 'market' }));
   return out;
 }
 

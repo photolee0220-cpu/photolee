@@ -2,7 +2,7 @@ import { FunctionRegion, type SupabaseClient } from '@supabase/supabase-js';
 import { ApiError } from './api';
 import type { FeasibilityApi, FeasibilityProject, FeasibilitySettings } from './feasibility';
 import type { LandInfo } from './siteScale';
-import type { BuildingInfo, MarketStat, TradeKind, TradesResult } from './market';
+import type { BuildingInfo, MarketStat, NearbyResult, TradeKind, TradesResult } from './market';
 import { DEFAULT_TOPICS, NEWS_PAGE_DAYS, type NewsApi, type NewsTopic } from './news';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -84,6 +84,10 @@ export function createSupabaseFeasibility(sb: SupabaseClient): FeasibilityApi {
         stats: rows.map((r): MarketStat => ({ regionCode: r.region_code, kind: r.kind, quarter: r.quarter, median: r.median == null ? null : Number(r.median), count: Number(r.count ?? 0) })),
         updatedAt: (v.updatedAt as string) ?? null, progress: v.total ? { done: Number(v.done ?? 0), total: Number(v.total) } : null, source: 'public',
       };
+    },
+    // 주변 학교·상권: 서버가 카카오 로컬(학교·편의시설)과 소상공인 상가정보(업종별 상가 수)에 물어본다
+    async nearby(q) {
+      return (await fn({ mode: 'nearby', ...q }, '주변 학교·상권을 가져오지 못했습니다.')) as NearbyResult;
     },
     async buildings(pnu) {
       return ((await fn({ mode: 'buildings', pnu }, '건축물대장을 가져오지 못했습니다.')).buildings ?? []) as BuildingInfo[];

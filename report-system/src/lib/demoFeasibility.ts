@@ -5,7 +5,7 @@ import { referenceValues } from './market';
 import type { Member } from './types';
 import type { LandInfo } from './siteScale';
 import type { LawWatchState, WatchItem } from './lawRules';
-import { DEMO_BUILDINGS, DEMO_CENTER, demoMarket, demoNews, demoTrades } from './demoMarket';
+import { DEMO_BUILDINGS, DEMO_CENTER, demoMarket, demoNearby, demoNews, demoTrades } from './demoMarket';
 
 /** 체험판 사업성 검토 (이 브라우저에만 저장). 견본 사업은 가상의 숫자다 */
 export const DEMO_FEAS_KEY = (key: string) => `${key}-feasibility`;
@@ -53,6 +53,7 @@ export function createDemoFeasibility(ctx: { me(): Member; key: string; today: s
     },
     async trades(q) { guard(); await new Promise((r) => setTimeout(r, 400)); return demoTrades(q, ctx.today); },
     async market(kind) { guard(); return delay(demoMarket(kind, ctx.today)); },
+    async nearby(q) { guard(); await new Promise((r) => setTimeout(r, 300)); return demoNearby(q); },
     async buildings(pnu) { guard(); return delay(DEMO_BUILDINGS[pnu.replace(/^demo:/, '')] ?? []); },
     async mapKey() { return null; },
     async lawWatch() { return delay(demoLawWatch(ctx.today)); },
@@ -83,6 +84,11 @@ export const DEMO_PARCELS: { keys: string[]; label: string; land: LandInfo; dims
   {
     keys: ['○○동100-1', '100-1'], label: '서울 ○○구 ○○동 100-1', dims: [25, 40],
     land: { address: '서울 ○○구 ○○동 100-1 (예시)', pnu: 'demo:100-1', lawdCd: '11000', dong: '○○동', addrPrefix: '서울 ○○구 ○○동', ...DEMO_CENTER['11000'], dims: { widthEW: 25, depthNS: 40, areaM2: 1000 }, outline: rect(DEMO_CENTER['11000'], 25, 40), jimok: '대', zoning: '제3종일반주거지역', landM2: 1000, officialPrice: 5_200_000, priceYear: '2026', roadSide: '중로한면', shape: '세로장방', plans: ['가로구역별 최고높이 제한지역 아님 (예시)'], source: 'demo', fetchedAt: '' },
+  },
+  {
+    // 100-1 동쪽에 붙은 필지 (여러 필지 함께 검토 예시)
+    keys: ['○○동100-2', '100-2'], label: '서울 ○○구 ○○동 100-2', dims: [14, 30],
+    land: { address: '서울 ○○구 ○○동 100-2 (예시)', pnu: 'demo:100-2', lawdCd: '11000', dong: '○○동', addrPrefix: '서울 ○○구 ○○동', lat: DEMO_CENTER['11000'].lat - 0.00005, lng: DEMO_CENTER['11000'].lng + 0.00022, dims: { widthEW: 14, depthNS: 30, areaM2: 420 }, outline: rect({ lat: DEMO_CENTER['11000'].lat - 0.00005, lng: DEMO_CENTER['11000'].lng + 0.00022 }, 14, 30), jimok: '대', zoning: '제3종일반주거지역', landM2: 420, officialPrice: 4_900_000, priceYear: '2026', roadSide: '소로한면', shape: '세로장방', plans: [], source: 'demo', fetchedAt: '' },
   },
   {
     keys: ['△△동581', '581'], label: '서울 ○○구 △△동 581', dims: [19.4, 30],

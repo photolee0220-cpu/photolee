@@ -1,4 +1,4 @@
-import { blankData, fid, toPy, type FeasibilityData, type FeasibilitySettings, type ProductType, type RevenueRow } from './feasibility';
+import { blankData, fid, priceModeFor, supplyOf, toPy, type FeasibilityData, type FeasibilitySettings, type ProductType, type RevenueRow } from './feasibility';
 import { TRADE_KINDS, applyMarketPrices, summarize, type BuildingInfo, type MarketSnapshot, type TradesResult } from './market';
 import { USE_LABEL, computeScale, defaultScale, type BuildingUse, type FirstFloor, type LandInfo, type ScaleInput } from './siteScale';
 
@@ -21,6 +21,9 @@ export type StepState = 'wait' | 'run' | 'ok' | 'skip';
 /** 상품별 규모 검토 가정 */
 const PRODUCT_SCALE: Record<ProductType, { use: BuildingUse; firstFloor: FirstFloor; unitM2: number; efficiency: number }> = {
   lh: { use: 'dosi', firstFloor: 'piloti', unitM2: 30, efficiency: 65 },
+  lh_appr: { use: 'dosi', firstFloor: 'piloti', unitM2: 30, efficiency: 65 },
+  shop: { use: 'retail', firstFloor: 'retail', unitM2: 50, efficiency: 80 },
+  church: { use: 'retail', firstFloor: 'retail', unitM2: 50, efficiency: 80 },
   sale: { use: 'dosi', firstFloor: 'piloti', unitM2: 27, efficiency: 65 },
   officetel: { use: 'officetel', firstFloor: 'retail', unitM2: 27, efficiency: 55 },
   dosi: { use: 'dosi', firstFloor: 'piloti', unitM2: 27, efficiency: 65 },
@@ -33,7 +36,7 @@ const r1 = (v: number) => Math.round(v * 10) / 10;
 /** 토지 정보·규모·시세로 수지표 자료를 만든다 (데모·실제 같이 씀) */
 export function fillData(o: {
   product: ProductType; settings: FeasibilitySettings | null; land: LandInfo | null; scale: ScaleInput;
-  buildings: BuildingInfo[]; trades: TradesResult | null;
+  buildings: BuildingInfo[]; trades: TradesResult | null; months?: number;
 }): FeasibilityData {
   const d = blankData(null, o.product, o.settings);
   const sc = computeScale(o.scale);
@@ -48,13 +51,12 @@ export function fillData(o: {
 
   // 시세 요약
   const kinds = o.trades ? TRADE_KINDS.map((k) => summarize(o.trades!.trades, k.id, k.id === 'land' ? s.zoning : undefined)) : [];
-  if (o.trades) d.market = { at: o.trades.fetchedAt, months: 24, dong: o.land?.dong ?? '', kinds, source: o.trades.source, radiusM: o.trades.radiusM ?? 0, dongs: o.trades.dongs } satisfies MarketSnapshot;
+  if (o.trades) d.market = { at: o.trades.fetchedAt, months: o.months ?? 12, dong: o.land?.dong ?? '', kinds, source: o.trades.source, radiusM: o.trades.radiusM ?? 0, dongs: o.trades.dongs } satisfies MarketSnapshot;
 
   // 매출 표: 규모 검토의 세대수·면적만 채운다. 분양가·감정가는 사람이 넣는다 (주변 실거래는 참고값으로 화면에 보여 줌)
-  const supply = s.efficiency > 0 ? r1(s.unitM2 / (s.efficiency / 100)) : s.unitM2;
+  const supply = supplyOf(s.unitM2, s.efficiency);
   const rows: RevenueRow[] = [];
-  const resLabel = o.product === 'lh' ? `${USE_LABEL[s.use]} (LH 매입)` : USE_LABEL[s.use];
-  if (sc.units > 0) rows.push({ id: fid('rv'), kind: resLabel, type: `${s.unitM2}㎡`, exclusiveM2: s.unitM2, supplyM2: supply, count: sc.units, priceMode: o.product === 'lh' ? 'unit' : 'pyeong', price: 0, src: o.product === 'lh' ? 'scale' : 'need' });
+  if (sc.units > 0) rows.push({ id: fid('rv'), kind: USE_LABEL[s.use], type: `${s.unitM2}㎡`, exclusiveM2: s.unitM2, supplyM2: supply, count: sc.units, priceMode: priceModeFor(o.product), price: 0, src: o.product === 'lh' ? 'scale' : 'need' });
   if (sc.retailM2 > 0) rows.push({ id: fid('rv'), kind: '근린생활시설', type: '상가', exclusiveM2: r1(sc.retailM2 * 0.8), supplyM2: r1(sc.retailM2), count: 1, priceMode: 'pyeong', price: 0, src: 'need' });
   if (rows.length) d.rows = rows;
   // 분양가: 주변 시세 신축 평균으로 자동 (담당자가 고치면 그 값을 쓴다)

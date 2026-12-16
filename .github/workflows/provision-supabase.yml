@@ -21,6 +21,7 @@ jobs:
       DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
       KAKAO_JS_KEY: ${{ secrets.KAKAO_JS_KEY }}
       LAW_OC: ${{ secrets.LAW_OC }}
+      KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
       API: https://api.supabase.com/v1
       PROJECT_NAME: sadakdari-report
       ORG_NAME: 사닥다리종합건설
@@ -168,6 +169,12 @@ jobs:
             supabase secrets set DATA_GO_KR_KEY="$DATA_GO_KR_KEY" --project-ref "$PROJECT_REF" >/dev/null && note secrets:datagokr set
           else
             note secrets:datagokr "not provided (실거래가·건축물대장은 키를 넣은 뒤 사용)"
+          fi
+          # 사업성 검토 주변 학교·상권 (카카오 개발자 REST API 키)
+          if [ -n "$KAKAO_REST_KEY" ]; then
+            supabase secrets set KAKAO_REST_KEY="$KAKAO_REST_KEY" --project-ref "$PROJECT_REF" >/dev/null && note secrets:kakaorest set
+          else
+            note secrets:kakaorest "not provided (주변 학교·상권은 키를 넣은 뒤 사용)"
           fi
           # 사업성 검토 법령·조례 개정 감시 (법제처 국가법령정보 OPEN API 인증키 OC)
           if [ -n "$LAW_OC" ]; then
