@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-16T02:23:42Z",
+  "at": "2026-12-16T02:26:08Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -184,7 +184,7 @@
     {
       "check": "백업 만들기",
       "ok": true,
-      "detail": "최신 백업 854521바이트"
+      "detail": "최신 백업 854544바이트"
     },
     {
       "check": "알림 서버: 서명 키",
@@ -293,8 +293,8 @@
     },
     {
       "check": "일일보고 사진 저장소",
-      "ok": false,
-      "detail": "up=<!doctype html>\n<!--[if lt IE 7]> <html class=\"no-js ie6 oldie\" lang=\"en-US\"> <![endif]-->\n<!--[if IE 7]>    <html class=\"no-js ie7 oldie\" lang=\"en-US\"> <![endi del=[]"
+      "ok": true,
+      "detail": "올리기·지우기 ok"
     },
     {
       "check": "일일보고 저장 규칙",
@@ -419,7 +419,7 @@
     {
       "check": "저장 용량",
       "ok": true,
-      "detail": "{\"db_mb\":36.1,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":75,\"mb\":22.4}},\"files_mb\":39.8,\"backups\":{\"auto\":2,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-16T02:21:57.936976+00:00\",\"daily_reports\":371,\"entries\":388,\"chat_messages\":33,\"site_docs\":{\"total\":1,\"from_chat\":1,\"by_category\":{\"공사일보\":1},\"chat_files_missing\":0},\"doc_deletions\":0,\"data_exports\":0}"
+      "detail": "{\"db_mb\":36.2,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":75,\"mb\":22.4}},\"files_mb\":39.8,\"backups\":{\"auto\":2,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-16T02:24:38.249039+00:00\",\"daily_reports\":371,\"entries\":388,\"chat_messages\":33,\"site_docs\":{\"total\":1,\"from_chat\":1,\"by_category\":{\"공사일보\":1},\"chat_files_missing\":0},\"doc_deletions\":0,\"data_exports\":0}"
     },
     {
       "check": "현장 자료 내려받기: 현장 채팅 파일 읽기",
@@ -724,7 +724,7 @@
     {
       "check": "사업성: 반경 1km 실거래",
       "ok": true,
-      "detail": "동 6곳 · 거래 332건 · 거리 있음 21 · 최대 거리 951m · 준공연도 있음 327"
+      "detail": "동 6곳 · 거래 338건 · 거리 있음 24 · 최대 거리 999m · 준공연도 있음 336"
     },
     {
       "check": "사업성: 지도 키",
@@ -744,17 +744,17 @@
     {
       "check": "사업성: 뉴스·법령 모으기",
       "ok": true,
-      "detail": "{\"queries\":40,\"found\":362,\"added\":125,\"failed\":0}"
+      "detail": "{\"queries\":40,\"found\":360,\"added\":5,\"failed\":0}"
     },
     {
       "check": "사업성: 법령 개정 감시",
       "ok": true,
-      "detail": "{\"watched\":74,\"found\":74,\"changed\":1,\"failed\":0,\"missing\":0}"
+      "detail": "{\"watched\":74,\"found\":74,\"changed\":0,\"failed\":0,\"missing\":0}"
     },
     {
       "check": "사업성: 뉴스·법령 표(admin 읽기)",
       "ok": true,
-      "detail": "\"뉴스 820 · 법령 123 · 공고 57 · 항목별 church 39, cost 51, gov 111, hr 54, industry 101, interior 54, law 157, lh 68, realty 285, safety 80\""
+      "detail": "\"뉴스 821 · 법령 121 · 공고 58 · 항목별 church 39, cost 51, gov 112, hr 54, industry 103, interior 54, law 155, lh 70, realty 282, safety 80\""
     },
     {
       "check": "사업성: 카카오맵 키(사이트 설정)",
@@ -799,7 +799,7 @@
     {
       "check": "업무 분석: 지난주 컨설팅 분석(Opus 배치)",
       "ok": true,
-      "detail": "2026-12-14 주 · 부서 12곳 중 \"뉴스 820 · 법령 123 · 공고 57 · 항목별 church 39, cost 51, gov 111, hr 54, industry 101, interior 54, law 157, lh 68, realty 285, safety 80\"곳 저장 · {\"opus\":12,\"tasks\":110,\"ideas\":68,\"withAsIs\":68,\"evidence\":110}"
+      "detail": "2026-12-14 주 · 부서 12곳 중 \"뉴스 821 · 법령 121 · 공고 58 · 항목별 church 39, cost 51, gov 112, hr 54, industry 103, interior 54, law 155, lh 70, realty 282, safety 80\"곳 저장 · {\"opus\":12,\"tasks\":110,\"ideas\":68,\"withAsIs\":68,\"evidence\":110}"
     }
   ]
 }
