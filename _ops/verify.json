@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-14T09:59:04Z",
+  "at": "2026-12-16T02:23:42Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -44,7 +44,7 @@
     {
       "check": "주차 목록",
       "ok": true,
-      "detail": "[\"2026-12-14\",\"2026-12-07\",\"2026-11-30\",\"2026-11-23\",\"2026-11-16\",\"2026-11-09\",\"2026-11-02\",\"2026-10-26\",\"2026-10-19\",\"2026-10-12\"]"
+      "detail": "[\"2026-12-21\",\"2026-12-14\",\"2026-12-07\",\"2026-11-30\",\"2026-11-23\",\"2026-11-16\",\"2026-11-09\",\"2026-11-02\",\"2026-10-26\",\"2026-10-19\",\"2026-10-12\"]"
     },
     {
       "check": "서버 기능: 계정 관리",
@@ -139,7 +139,7 @@
     {
       "check": "이번 보고일(잠금 기준)",
       "ok": true,
-      "detail": "2026-12-14"
+      "detail": "2026-12-21"
     },
     {
       "check": "새 표: entry_history",
@@ -184,7 +184,7 @@
     {
       "check": "백업 만들기",
       "ok": true,
-      "detail": "최신 백업 880419바이트"
+      "detail": "최신 백업 854521바이트"
     },
     {
       "check": "알림 서버: 서명 키",
@@ -293,8 +293,8 @@
     },
     {
       "check": "일일보고 사진 저장소",
-      "ok": true,
-      "detail": "올리기·지우기 ok"
+      "ok": false,
+      "detail": "up=<!doctype html>\n<!--[if lt IE 7]> <html class=\"no-js ie6 oldie\" lang=\"en-US\"> <![endif]-->\n<!--[if IE 7]>    <html class=\"no-js ie7 oldie\" lang=\"en-US\"> <![endi del=[]"
     },
     {
       "check": "일일보고 저장 규칙",
@@ -414,12 +414,12 @@
     {
       "check": "부서 안 보고: 부서장 열람",
       "ok": true,
-      "detail": "부서 안 보고 부서 3곳(다른 부서 부서장 1곳) · 최근 7일 부서원 보고 8건 중 부서장에게 보임 8건 · 오늘 표시 어긋남 0건 · 부서원 주간보고 켠 부서 1곳, 최근 3주 부서원 주간보고 2건 중 부서장에게 보임 2건"
+      "detail": "부서 안 보고 부서 3곳(다른 부서 부서장 1곳) · 최근 7일 부서원 보고 5건 중 부서장에게 보임 5건 · 오늘 표시 어긋남 0건 · 부서원 주간보고 켠 부서 1곳, 최근 3주 부서원 주간보고 2건 중 부서장에게 보임 2건"
     },
     {
       "check": "저장 용량",
       "ok": true,
-      "detail": "{\"db_mb\":35.1,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":74,\"mb\":22}},\"files_mb\":39.4,\"backups\":{\"auto\":2,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-14T09:57:27.433529+00:00\",\"daily_reports\":352,\"entries\":388,\"chat_messages\":33,\"site_docs\":{\"total\":1,\"from_chat\":1,\"by_category\":{\"공사일보\":1},\"chat_files_missing\":0},\"doc_deletions\":0,\"data_exports\":0}"
+      "detail": "{\"db_mb\":36.1,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":75,\"mb\":22.4}},\"files_mb\":39.8,\"backups\":{\"auto\":2,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-16T02:21:57.936976+00:00\",\"daily_reports\":371,\"entries\":388,\"chat_messages\":33,\"site_docs\":{\"total\":1,\"from_chat\":1,\"by_category\":{\"공사일보\":1},\"chat_files_missing\":0},\"doc_deletions\":0,\"data_exports\":0}"
     },
     {
       "check": "현장 자료 내려받기: 현장 채팅 파일 읽기",
@@ -474,7 +474,7 @@
     {
       "check": "전체 자료실 목록(관리자)",
       "ok": true,
-      "detail": "93건 · 1:1 없음: true"
+      "detail": "94건 · 1:1 없음: true"
     },
     {
       "check": "전체 자료실 파일 열기",
@@ -719,7 +719,12 @@
     {
       "check": "사업성: 실거래가(공공데이터포털)",
       "ok": true,
-      "detail": "2026-10~2026-12 · 토지 2 · 오피스텔 15 · 연립 28 · 상업 11 · 아파트 97 · 분양권 0 · 토지 지분표시 2 · 면적·금액 채워짐 153 · 위치 147 · 토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다."
+      "detail": "2026-10~2026-12 · 토지 2 · 오피스텔 15 · 연립 28 · 상업 11 · 아파트 99 · 분양권 0 · 토지 지분표시 2 · 면적·금액 채워짐 155 · 위치 149 · 토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다."
+    },
+    {
+      "check": "사업성: 반경 1km 실거래",
+      "ok": true,
+      "detail": "동 6곳 · 거래 332건 · 거리 있음 21 · 최대 거리 951m · 준공연도 있음 327"
     },
     {
       "check": "사업성: 지도 키",
@@ -729,7 +734,7 @@
     {
       "check": "사업성: 시장 동향 모으기",
       "ok": true,
-      "detail": "{\"fetched\":8,\"failed\":0,\"skipped\":0,\"remaining\":4471}"
+      "detail": "{\"fetched\":8,\"failed\":0,\"skipped\":0,\"remaining\":4470}"
     },
     {
       "check": "사업성: 시장 동향 통계(admin 읽기)",
@@ -739,17 +744,17 @@
     {
       "check": "사업성: 뉴스·법령 모으기",
       "ok": true,
-      "detail": "{\"queries\":40,\"found\":314,\"added\":33,\"failed\":0}"
+      "detail": "{\"queries\":40,\"found\":362,\"added\":125,\"failed\":0}"
     },
     {
       "check": "사업성: 법령 개정 감시",
       "ok": true,
-      "detail": "{\"watched\":74,\"found\":74,\"changed\":0,\"failed\":0,\"missing\":0}"
+      "detail": "{\"watched\":74,\"found\":74,\"changed\":1,\"failed\":0,\"missing\":0}"
     },
     {
       "check": "사업성: 뉴스·법령 표(admin 읽기)",
       "ok": true,
-      "detail": "\"뉴스 760 · 법령 153 · 공고 87 · 항목별 church 22, cost 15, gov 114, hr 22, industry 40, interior 22, law 169, lh 33, realty 531, safety 32\""
+      "detail": "\"뉴스 820 · 법령 123 · 공고 57 · 항목별 church 39, cost 51, gov 111, hr 54, industry 101, interior 54, law 157, lh 68, realty 285, safety 80\""
     },
     {
       "check": "사업성: 카카오맵 키(사이트 설정)",
@@ -794,7 +799,7 @@
     {
       "check": "업무 분석: 지난주 컨설팅 분석(Opus 배치)",
       "ok": true,
-      "detail": "2026-12-14 주 · 부서 12곳 중 \"뉴스 760 · 법령 153 · 공고 87 · 항목별 church 22, cost 15, gov 114, hr 22, industry 40, interior 22, law 169, lh 33, realty 531, safety 32\"곳 저장 · {\"opus\":12,\"tasks\":110,\"ideas\":68,\"withAsIs\":68,\"evidence\":110}"
+      "detail": "2026-12-14 주 · 부서 12곳 중 \"뉴스 820 · 법령 123 · 공고 57 · 항목별 church 39, cost 51, gov 111, hr 54, industry 101, interior 54, law 157, lh 68, realty 285, safety 80\"곳 저장 · {\"opus\":12,\"tasks\":110,\"ideas\":68,\"withAsIs\":68,\"evidence\":110}"
     }
   ]
 }
