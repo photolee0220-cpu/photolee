@@ -5,10 +5,11 @@ import { Badge, Button, Card, cx, Empty, Field, IconButton, Input, Modal, Segmen
 import { api } from '../lib/client';
 import { memberOrder } from '../lib/derive';
 import {
-  COST_BASIS, DEFAULT_FINANCE, DEFAULT_NEWS_KEYWORDS, DEFAULT_TARGET, PRODUCTS, PROJECT_STATUS, STD_GROUPS, VALUE_SOURCE_LABEL, calc, canFeasibility, fid, maxLandFor, productLabel, productOf, rowIsRetail, rowRevenue, rowTaxable, stdDefault, stdItemsFor, toPy,
+  COST_BASIS, ROLE_LABEL, itemDefault, itemEdited, itemRole, DEFAULT_FINANCE, DEFAULT_NEWS_KEYWORDS, DEFAULT_TARGET, PRODUCTS, PROJECT_STATUS, STD_GROUPS, VALUE_SOURCE_LABEL, calc, canFeasibility, fid, maxLandFor, productLabel, productOf, rowIsRetail, rowRevenue, rowTaxable, stdDefault, stdItemsFor, toPy,
   type CostBasis, type CostItem, type ProductType, type ValueSource, type FeasibilityData, type FeasibilityProject, type FeasibilitySettings, type Result, type RevenueRow,
 } from '../lib/feasibility';
 import { setLawOverrides } from '../lib/lawRules';
+import { applyMarketPrices } from '../lib/market';
 import { LawRulesTab } from './FeasibilityLaw';
 import { judge } from '../lib/feasibilityExport';
 import { settingsChanged, useAppSettings } from '../lib/settings';
@@ -182,7 +183,7 @@ export function RevenueTab({ d, r, setData }: { d: FeasibilityData; r: Result; s
           <span>구분</span><span>타입</span><span className="text-right">전용㎡</span><span className="text-right">공급㎡</span><span className="text-right">세대수</span><span>단가 기준</span><span className="text-right">단가(천원)</span><span className="text-right">금액(천원)</span><span>부가세</span><span />
         </div>
         {d.rows.map((row) => (
-          <div key={row.id} className="grid grid-cols-2 gap-2 border-b border-line px-4 py-3 md:grid-cols-[1.1fr_.8fr_.7fr_.7fr_.6fr_.9fr_1fr_1fr_.8fr_32px] md:items-center md:py-2">
+          <div key={row.id} className={cx('grid grid-cols-2 gap-2 border-b border-l-4 border-b-line px-4 py-3 md:grid-cols-[1.1fr_.8fr_.7fr_.7fr_.6fr_.9fr_1fr_1fr_.8fr_32px] md:items-center md:py-2', lhAuto && !rowIsRetail(row) ? 'border-l-line bg-sunken/40' : ROLE_ROW[row.src === 'market' ? 'market' : row.src === 'input' ? 'edited' : 'need'])}>
             <input className={smallInput} value={row.kind} placeholder="오피스텔" aria-label="구분" onChange={(e) => setRow(row.id, { kind: e.target.value })} />
             <input className={smallInput} value={row.type} placeholder="28A" aria-label="타입" onChange={(e) => setRow(row.id, { type: e.target.value })} />
             <LabeledMobile label="전용㎡"><NumInput value={row.exclusiveM2} onChange={(v) => setRow(row.id, { exclusiveM2: v })} /></LabeledMobile>
@@ -194,7 +195,8 @@ export function RevenueTab({ d, r, setData }: { d: FeasibilityData; r: Result; s
               </select>
             </LabeledMobile>
             <LabeledMobile label="단가(천원)"><NumInput value={row.price} onChange={(v) => setRow(row.id, { price: v })} /></LabeledMobile>
-            <div className={cx('flex flex-col items-end justify-center text-sm font-semibold tabular-nums md:text-right', lhAuto && !rowIsRetail(row) && 'text-ink-3 line-through')}>{won(rowRevenue(row))}{row.src && row.src !== 'default' && <SrcTag src={row.src} />}</div>
+            <div className={cx('flex flex-col items-end justify-center text-sm font-semibold tabular-nums md:text-right', lhAuto && !rowIsRetail(row) && 'text-ink-3 line-through')}>{won(rowRevenue(row))}{!(lhAuto && !rowIsRetail(row)) && row.src && row.src !== 'default' && <SrcTag src={row.src} />}
+              {!(lhAuto && !rowIsRetail(row)) && row.src === 'input' && d.market && <button type="button" onClick={() => setData((x) => { applyMarketPrices(x, row.id); })} className="text-[11px] font-semibold text-brand hover:underline">시세로 되돌리기</button>}</div>
             <LabeledMobile label="부가세">
               <select className={smallInput} value={row.vat ?? 'auto'} aria-label="부가세" onChange={(e) => setRow(row.id, { vat: e.target.value as RevenueRow['vat'] })}>
                 <option value="auto">자동 ({rowTaxable({ ...row, vat: 'auto' }) ? '과세' : '면세'})</option><option value="yes">과세</option><option value="no">면세</option>
@@ -238,14 +240,19 @@ function LabeledMobile({ label, children }: { label: string; children: ReactNode
 export function CostTab({ d, r, setData }: { d: FeasibilityData; r: Result; setData(f: (d: FeasibilityData) => void): void }) {
   // 꺼 둔(빼 둔) 항목은 접어 두고, 누르면 펼친다
   const [showOff, setShowOff] = useState<Set<string>>(() => new Set());
+  // 직접 넣을 칸만 보기 (입력·해당하면 입력·기본값·고친 칸)
+  const [onlyInputs, setOnlyInputs] = useState(false);
+  const visible = (it: CostItem) => !onlyInputs || itemRole(it) !== 'auto' || itemEdited(it);
   const setItem = (gid: string, iid: string, patch: Partial<CostItem>) => setData((x) => {
     const g = x.groups.find((y) => y.id === gid);
     if (g) g.items = g.items.map((i) => (i.id === iid ? { ...i, ...patch } : i));
   });
   return (
     <div className="grid gap-4">
+      <RoleLegend right={<Toggle checked={onlyInputs} onChange={setOnlyInputs} label="직접 넣을 칸만 보기" />} />
       {d.groups.map((g, gi) => {
         const gr = r.groups[gi];
+        if (onlyInputs && !g.items.some((i) => i.on !== false && visible(i))) return null;
         return (
           <Card key={g.id} className="p-0">
             <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
@@ -255,9 +262,10 @@ export function CostTab({ d, r, setData }: { d: FeasibilityData; r: Result; setD
               <span className="w-12 text-right text-[12px] text-ink-3">{r.cost ? ((gr.total / r.cost) * 100).toFixed(1) : 0}%</span>
               <IconButton label="구분 지우기" onClick={() => { if (confirm(`'${g.name}' 구분과 항목을 모두 지울까요?`)) setData((x) => { x.groups.splice(gi, 1); }); }}><Trash2 size={15} /></IconButton>
             </div>
-            {g.items.map((it, ii) => (it.on === false && !showOff.has(g.id) ? null : (
+            {g.items.map((it, ii) => ((it.on === false && !showOff.has(g.id)) || !visible(it) ? null : (
               <CostRow key={it.id} it={it} amount={gr.items[ii]?.amount ?? 0} formula={gr.items[ii]?.formula ?? ''} r={r}
                 onChange={(patch) => setItem(g.id, it.id, patch)}
+                onRevert={itemDefault(it, productOf(d)) != null ? () => setItem(g.id, it.id, { value: itemDefault(it, productOf(d))!, src: 'default' }) : undefined}
                 onRemove={() => setData((x) => { x.groups[gi].items.splice(ii, 1); })} />
             )))}
             {g.items.some((i) => i.on === false) && (
@@ -280,7 +288,9 @@ export function CostTab({ d, r, setData }: { d: FeasibilityData; r: Result; setD
   );
 }
 
-export function CostRow({ it, amount, formula, r, onChange, onRemove }: { it: CostItem; amount: number; formula: string; r: Result; onChange(p: Partial<CostItem>): void; onRemove(): void }) {
+export function CostRow({ it, amount, formula, r, onChange, onRemove, onRevert }: { it: CostItem; amount: number; formula: string; r: Result; onChange(p: Partial<CostItem>): void; onRemove(): void; onRevert?(): void }) {
+  const role = itemRole(it);
+  const edited = itemEdited(it);
   const rate = it.basis === 'land' || it.basis === 'revenue' || it.basis === 'construction';
   const simplePct = it.basis === 'loanPct' || it.basis === 'pfLoan';
   const auto = COST_BASIS.find((b) => b.id === it.basis)?.auto;
@@ -288,11 +298,13 @@ export function CostRow({ it, amount, formula, r, onChange, onRemove }: { it: Co
   // 숫자를 고치면 '직접 입력'으로 표시
   const edit = (p: Partial<CostItem>) => onChange({ ...p, src: 'input' });
   return (
-    <div className={cx('grid gap-2 border-b border-line px-4 py-2.5 md:grid-cols-[1.25fr_1.15fr_2.5fr_1fr_32px] md:items-start', off && 'bg-sunken/50')}>
-      <div className="flex min-w-0 items-center gap-2">
-        <input type="checkbox" checked={!off} onChange={(e) => onChange({ on: e.target.checked })} aria-label={`${it.name || '항목'} 수지표에 넣기`} className="h-4 w-4 shrink-0 accent-[var(--color-brand,#2856b8)]" />
-        <input className={cx(smallInput, off && 'text-ink-3 line-through')} value={it.name} placeholder="항목 이름" aria-label="항목 이름" onChange={(e) => onChange({ name: e.target.value })} />
-        {it.isLand && <Badge tone="note">토지</Badge>}
+    <div className={cx('grid gap-2 border-b border-l-4 border-b-line px-4 py-2.5 md:grid-cols-[1.5fr_1.15fr_2.3fr_1fr_32px] md:items-start', off ? 'border-l-transparent bg-sunken/50' : ROLE_ROW[edited ? 'edited' : role])}>
+      <div className="flex min-w-0 items-start gap-2">
+        <input type="checkbox" checked={!off} onChange={(e) => onChange({ on: e.target.checked })} aria-label={`${it.name || '항목'} 수지표에 넣기`} className="mt-2.5 h-4 w-4 shrink-0 accent-[var(--color-brand,#2856b8)]" />
+        <div className="min-w-0 flex-1">
+          <input className={cx(smallInput, off && 'text-ink-3 line-through')} value={it.name} placeholder="항목 이름" aria-label="항목 이름" onChange={(e) => onChange({ name: e.target.value })} />
+          {!off && <div className="mt-1"><RoleChip role={edited ? 'edited' : role} /></div>}
+        </div>
       </div>
       <select className={cx(smallInput, off && 'opacity-50')} value={it.basis} aria-label="계산 기준" onChange={(e) => onChange({ basis: e.target.value as CostBasis, ...(e.target.value === 'loan' ? { months: it.months ?? 14, draw: it.draw ?? 60 } : {}), ...(e.target.value === 'pf' ? { draw: it.draw ?? 60 } : {}) })}>
         {COST_BASIS.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
@@ -317,7 +329,8 @@ export function CostRow({ it, amount, formula, r, onChange, onRemove }: { it: Co
       <div className="text-right">
         <div className={cx('text-sm font-semibold tabular-nums', off && 'text-ink-3')}>{won(amount)}</div>
         <div className="text-[11.5px] leading-snug text-ink-3">{formula}</div>
-        {it.src && it.src !== 'default' && <SrcTag src={it.src} />}
+        {it.src && it.src !== 'default' && it.src !== 'input' && <SrcTag src={it.src} />}
+        {edited && onRevert && <button type="button" onClick={onRevert} className="mt-0.5 block w-full text-right text-[11.5px] font-semibold text-brand hover:underline">기본값으로 되돌리기</button>}
         {it.note && <div className="text-[11.5px] leading-snug text-ink-3">{it.note}</div>}
       </div>
       <div className="flex justify-end">
@@ -327,9 +340,43 @@ export function CostRow({ it, amount, formula, r, onChange, onRemove }: { it: Co
   );
 }
 
+/* ───────────── 칸 구분 표시 (입력 · 기본값 · 자동 · 시세 자동 · 고친 칸) ───────────── */
+
+type RoleKey = 'need' | 'optional' | 'default' | 'auto' | 'edited' | 'market';
+const ROLE_ROW: Record<RoleKey, string> = {
+  need: 'border-l-warn bg-warn-soft/60', optional: 'border-l-warn/40 bg-warn-soft/25',
+  default: 'border-l-brand', auto: 'border-l-line bg-sunken/40', edited: 'border-l-ink-2', market: 'border-l-ok',
+};
+const ROLE_CHIP: Record<RoleKey, { label: string; cls: string }> = {
+  need: { label: '입력', cls: 'bg-warn-soft text-warn' },
+  optional: { label: '해당하면 입력', cls: 'bg-warn-soft/60 text-warn' },
+  default: { label: '기본값', cls: 'bg-brand-soft text-brand-ink' },
+  auto: { label: '자동 계산', cls: 'bg-sunken text-ink-3' },
+  edited: { label: '직접 고침', cls: 'border border-ink-3 text-ink-2' },
+  market: { label: '시세 자동', cls: 'bg-ok-soft text-ok' },
+};
+export function RoleChip({ role }: { role: RoleKey }) {
+  const c = ROLE_CHIP[role];
+  return <span className={cx('shrink-0 whitespace-nowrap rounded px-1.5 text-[10.5px] font-bold leading-[18px]', c.cls)}>{c.label}</span>;
+}
+/** 색 설명 (수지표 위) */
+export function RoleLegend({ right }: { right?: ReactNode }) {
+  const items: [RoleKey, string][] = [['need', '꼭 직접 넣는 값'], ['default', '회사 기본값 (확인 후 고칠 수 있음)'], ['auto', '시스템이 계산'], ['market', '주변 시세로 자동'], ['edited', '자동·기본값을 사람이 고침']];
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg bg-sunken/60 px-3 py-2 text-[12px] text-ink-2">
+      {items.map(([k, t]) => <span key={k} className="flex items-center gap-1"><RoleChip role={k} />{t}</span>)}
+      <div className="flex-1" />
+      {right}
+    </div>
+  );
+}
+void ROLE_LABEL;
+
 /** 값의 출처 작은 표시 */
 export function SrcTag({ src }: { src: ValueSource }) {
-  const tone = src === 'market' || src === 'public' ? 'bg-brand-soft text-brand-ink' : src === 'need' || src === 'est' ? 'bg-warn-soft text-warn' : src === 'scale' ? 'bg-ok-soft text-ok' : 'bg-sunken text-ink-3';
+  if (src === 'market') return <span className="mt-0.5 inline-block"><RoleChip role="market" /></span>;
+  if (src === 'input') return <span className="mt-0.5 inline-block"><RoleChip role="edited" /></span>;
+  const tone = src === 'public' ? 'bg-brand-soft text-brand-ink' : src === 'need' || src === 'est' ? 'bg-warn-soft text-warn' : src === 'scale' ? 'bg-ok-soft text-ok' : 'bg-sunken text-ink-3';
   return <span className={cx('mt-0.5 inline-block rounded px-1.5 text-[10.5px] font-semibold leading-[16px]', tone)}>{VALUE_SOURCE_LABEL[src]}</span>;
 }
 

@@ -3,15 +3,15 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { Button, Card, cx, Field, Select, Toggle } from '../components/ui';
 import { api } from '../lib/client';
 import {
-  DEFAULT_BUILD_PY, DEFAULT_FINANCE, DEFAULT_TARGET, PRODUCTS, PROJECT_STATUS, VALUE_SOURCE_LABEL, calc, fid, maxLandFor, missingInputs, productLabel, productOf, rowIsRetail, toPy,
+  DEFAULT_BUILD_PY, DEFAULT_FINANCE, DEFAULT_TARGET, PRODUCTS, requiredInputs, PROJECT_STATUS, VALUE_SOURCE_LABEL, calc, fid, maxLandFor, missingInputs, productLabel, productOf, rowIsRetail, toPy,
   type FeasibilityData, type FeasibilityProject, type FeasibilitySettings, type ProductType, type ProjectStatus, type Result,
 } from '../lib/feasibility';
 import { exportFeasibilityExcel, judge } from '../lib/feasibilityExport';
 import { feasibilityReportHtml } from '../lib/feasibilityReport';
-import { gapText, gapTone, marketGaps, referenceValues } from '../lib/market';
+import { applyMarketPrices, gapText, gapTone, marketGaps, referenceValues } from '../lib/market';
 import logoUrl from '../assets/logo.png';
 import { useStore } from '../state/store';
-import { CostTab, HistoryTab, PrintModal, ResultTab, RevenueTab, SnapshotModal, SrcTag } from './Feasibility';
+import { CostTab, HistoryTab, PrintModal, ResultTab, RevenueTab, RoleChip, SnapshotModal, SrcTag } from './Feasibility';
 import { MarketTab } from './FeasibilityMarket';
 import { ScaleTab } from './FeasibilityScale';
 import { SiteMap } from './SiteMap';
@@ -114,7 +114,7 @@ export function ReportView({ initial, settings, onClose, onSaved, onDeleted }: {
           {sheet === 'summary' && <SummarySheet d={d} r={r} settings={settings} onPrint={setPrintKind} onExcel={excel} />}
           {sheet === 'proforma' && <ProformaSheet d={d} r={r} setData={setData} onSheet={setSheet} />}
           {sheet === 'scale' && <ScaleTab d={d} setData={setData} onApplied={() => setSheet('market')} />}
-          {sheet === 'market' && <MarketTab d={d} setQuiet={setQuiet} />}
+          {sheet === 'market' && <MarketTab d={d} setQuiet={setQuiet} setData={setData} />}
           {sheet === 'history' && <HistoryTab p={p} r={r} byName={byName} onRestore={(x) => { setP((prev) => ({ ...prev, data: structuredClone(x) })); setDirty(true); setSheet('proforma'); toast('기록의 숫자를 불러왔습니다. [저장]을 눌러야 반영됩니다.'); }} />}
         </div>
       </div>
@@ -399,16 +399,19 @@ function CoreInputs({ d, r, setData }: { d: FeasibilityData; r: Result; setData(
   const setFin = (k: 'loan' | 'rate', v: number) => setData((x) => { x.finance = { ...(x.finance ?? { ...DEFAULT_FINANCE }), [k]: v }; });
   const landTotal = Number(landItem?.value) || 0;
   const perPyManwon = landPy > 0 ? landTotal / landPy / 10 : 0;
-  const done = miss.length === 0;
+  const req = requiredInputs(d);
+  const filled = req.filter((x) => x.done).length;
+  const done = filled === req.length && miss.length === 0;
   return (
     <Card className={cx('mb-5 p-4', done ? 'border-ok/40' : 'border-warn/50 bg-warn-soft/30')}>
-      <div className="flex flex-wrap items-baseline gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <p className="text-[14px] font-bold">핵심 입력</p>
-        <span className="text-[12px] text-ink-3">{done ? '결과를 좌우하는 값이 모두 들어 있습니다' : `입력 필요 ${miss.length}개`}</span>
+        <span className={cx('rounded-full px-2 py-0.5 text-[12px] font-bold', done ? 'bg-ok-soft text-ok' : 'bg-warn-soft text-warn')}>직접 넣을 칸 {req.length}개 중 {filled}개 완료</span>
+        <span className="text-[12px] text-ink-3">{req.filter((x) => !x.done).map((x) => x.label).join(' · ') || '결과를 좌우하는 값이 모두 들어 있습니다'}</span>
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <div className="rounded-lg bg-surface p-3 sm:col-span-2 lg:col-span-1">
-          <div className="flex items-center gap-2"><b className="text-[13.5px]">토지 매입가</b>{miss.includes('land') ? <SrcTag src="need" /> : <SrcTag src={landItem?.src ?? 'input'} />}
+          <div className="flex items-center gap-2"><b className="text-[13.5px]">토지 매입가</b><RoleChip role="need" />
             <div className="flex-1" />
             <div className="flex rounded-md border border-line text-[11.5px]">
               {(['py', 'total'] as const).map((m) => <button key={m} type="button" onClick={() => setLandMode(m)} className={cx('px-2 py-0.5', landMode === m ? 'bg-ink text-bg' : 'text-ink-3')}>{m === 'py' ? '평당' : '총액'}</button>)}
@@ -428,7 +431,7 @@ function CoreInputs({ d, r, setData }: { d: FeasibilityData; r: Result; setData(
           </ul>
         </div>
         <div className="rounded-lg bg-surface p-3">
-          <b className="text-[13.5px]">공사비 · 공사기간</b>
+          <div className="flex items-center gap-2"><b className="text-[13.5px]">공사비 · 공사기간</b><RoleChip role={buildItem?.src === 'input' ? 'edited' : 'default'} /></div>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <Field label="평당 공사비" hint="750~800"><NumInput value={buildItem ? Math.round(Number(buildItem.value) / 10) : 0} suffix="만원" onChange={(v) => setData((x) => { const it = x.groups.find((g) => g.isConstruction)?.items.find((i) => i.key === 'build') ?? x.groups.find((g) => g.isConstruction)?.items.find((i) => i.basis === 'gfa'); if (it) { it.value = v * 10; it.src = 'input'; } })} /></Field>
             <Field label="공사기간"><NumInput value={d.months} suffix="개월" onChange={(v) => setData((x) => { x.months = v; })} /></Field>
@@ -436,7 +439,7 @@ function CoreInputs({ d, r, setData }: { d: FeasibilityData; r: Result; setData(
           <p className="mt-1 text-[12px] text-ink-3">연면적(지상+지하) {r.gfaPy.toFixed(1)}평 × 평당 → 직접공사비 {buildItem ? eok(Number(buildItem.value) * r.gfaPy) : '-'}</p>
         </div>
         <div className="rounded-lg bg-surface p-3">
-          <b className="text-[13.5px]">대출</b>
+          <div className="flex items-center gap-2"><b className="text-[13.5px]">대출</b><RoleChip role="need" /><span className="text-[11.5px] text-ink-3">금리는 기본값 8%</span></div>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <Field label="대출금액"><NumInput value={fin.loan ?? 0} suffix="천원" onChange={(v) => setFin('loan', v)} /></Field>
             <Field label="대출금리"><NumInput value={fin.rate ?? DEFAULT_FINANCE.rate} suffix="%" onChange={(v) => setFin('rate', v)} /></Field>
@@ -445,7 +448,7 @@ function CoreInputs({ d, r, setData }: { d: FeasibilityData; r: Result; setData(
         </div>
         {lh && (
           <div className="rounded-lg bg-surface p-3">
-            <b className="text-[13.5px]">LH 토지 감정가</b>
+            <div className="flex items-center gap-2"><b className="text-[13.5px]">LH 토지 감정가</b><RoleChip role={d.lhLandAppraisal ? 'edited' : 'default'} /></div>
             <div className="mt-2"><NumInput value={d.lhLandAppraisal ?? null} placeholder={landTotal ? landTotal.toLocaleString() : ''} suffix="천원" onChange={(v) => setData((x) => { x.lhLandAppraisal = v; })} onEmpty={() => setData((x) => { x.lhLandAppraisal = null; })} /></div>
             <p className="mt-1 text-[12px] text-ink-3">비우면 토지 매입가와 같다고 봅니다 (보수적으로). {r.lh ? eok(r.lh.appraisal) : ''}</p>
             {ref.landMean && <ul className="mt-1 text-[12px] text-ink-2"><RefLine label={`주변 토지 평균가 평당 ${ref.landMean.perPy.toLocaleString()}만원`} v={ref.landMean.value} onUse={() => setData((x) => { x.lhLandAppraisal = ref.landMean!.value; })} /></ul>}
@@ -453,16 +456,17 @@ function CoreInputs({ d, r, setData }: { d: FeasibilityData; r: Result; setData(
         )}
         {!lh && (
           <div className="rounded-lg bg-surface p-3 sm:col-span-2 lg:col-span-2">
-            <div className="flex items-center gap-2"><b className="text-[13.5px]">분양가</b>{miss.includes('revenue') ? <SrcTag src="need" /> : <SrcTag src="input" />}</div>
+            <div className="flex items-center gap-2"><b className="text-[13.5px]">분양가</b><span className="text-[11.5px] text-ink-3">주변 시세 신축 평균으로 자동 · 고치면 그 값을 씁니다</span></div>
             <ul className="mt-2 grid gap-2 text-[12.5px]">
               {d.rows.map((row) => {
                 const rr = ref.rows.find((x) => x.id === row.id);
                 return (
                   <li key={row.id}>
-                    <div className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate font-semibold">{row.kind || '타입'} {row.type} · {row.count}{rowIsRetail(row) ? '개' : '세대'}</span>
+                    <div className="flex items-center gap-2"><RoleChip role={row.src === 'market' ? 'market' : row.src === 'input' ? 'edited' : 'need'} /><span className="min-w-0 flex-1 truncate font-semibold">{row.kind || '타입'} {row.type} · {row.count}{rowIsRetail(row) ? '개' : '세대'}</span>
                       <div className="w-[170px]"><NumInput value={row.price} suffix={row.priceMode === 'unit' ? '천원/호' : '천원/공급평'} onChange={(v) => setData((x) => { const t = x.rows.find((y) => y.id === row.id); if (t) { t.price = v; t.src = 'input'; } })} /></div>
                     </div>
-                    {rr && <div className="mt-1 text-ink-2"><RefLine label={`주변 ${rr.kindLabel} 전용평당 중위 ${rr.median.toLocaleString()}만원 → 공급평당 (${rr.count}건)`} v={rr.perSupplyPy} onUse={() => setData((x) => { const t = x.rows.find((y) => y.id === row.id); if (t) { t.price = rr.perSupplyPy; t.priceMode = 'pyeong'; t.src = 'market'; } })} /></div>}
+                    {rr && <p className="mt-1 text-[12px] text-ink-3">주변 {rr.kindLabel} {rr.basis ?? '평균'} 전용평당 {rr.median.toLocaleString()}만원 ({rr.count}건) → 공급평당 {rr.perSupplyPy.toLocaleString()}천원
+                      {row.src === 'input' && <button type="button" onClick={() => setData((x) => { applyMarketPrices(x, row.id); })} className="ml-2 font-semibold text-brand hover:underline">시세로 되돌리기</button>}</p>}
                   </li>
                 );
               })}

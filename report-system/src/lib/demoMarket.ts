@@ -27,10 +27,15 @@ export function demoTrades(q: TradesQuery, today: string): TradesResult {
   const months = recentMonths(today, q.months);
   const center = DEMO_CENTER[q.lawdCd] ?? { lat: 37.5, lng: 127.0 };
   const scale = 0.7 + r() * 0.8;
+  // 반경 조회: 이웃 동 두 곳을 더하고, 위치를 반경 안팎으로 흩는다 (가상의 값)
+  const rad = q.radiusM && q.radiusM > 0 ? q.radiusM : 0;
+  const dongs = rad ? [q.dong, '△△동', '□□동'] : [q.dong];
+  const site = q.lat != null && q.lng != null ? { lat: q.lat, lng: q.lng } : center;
+  const spread = (rad || 600) / 111_000;
   const trades: Trade[] = [];
   let n = 0;
   for (const kind of q.kinds) {
-    const per = kind === 'land' ? 0.9 : kind === 'commercial' || kind === 'presale' ? 0.5 : kind === 'apt' ? 1.2 : 1.6;
+    const per = (kind === 'land' ? 0.9 : kind === 'commercial' || kind === 'presale' ? 0.5 : kind === 'apt' ? 1.2 : 1.6) * (rad ? 1 + rad / 1500 : 1);
     months.forEach((ym, mi) => {
       const k = Math.floor(per + r() * per * 1.5);
       for (let i = 0; i < k; i++) {
@@ -39,21 +44,23 @@ export function demoTrades(q: TradesQuery, today: string): TradesResult {
         const area = kind === 'land' ? 120 + r() * 380 : kind === 'commercial' ? 60 + r() * 240 : kind === 'apt' || kind === 'presale' ? 59 + r() * 26 : 18 + r() * 40;
         const jibun = kind === 'land' ? `${Math.floor(1 + r() * 9)}**` : `${Math.floor(10 + r() * 600)}-${Math.floor(1 + r() * 30)}`;
         trades.push({
-          id: `dt${n++}`, kind, ym, day: Math.floor(1 + r() * 27), dong: q.dong, jibun,
+          id: `dt${n++}`, kind, ym, day: Math.floor(1 + r() * 27), dong: dongs[Math.floor(r() * dongs.length)], jibun,
           name: kind === 'officetel' ? `예시오피스텔${Math.floor(1 + r() * 6)}` : kind === 'rowhouse' ? `예시빌라${Math.floor(1 + r() * 9)}` : kind === 'apt' || kind === 'presale' ? `예시아파트${Math.floor(1 + r() * 4)}` : '',
           areaM2: Math.round(area * 10) / 10, priceManwon: Math.round(unitPy * toPy(area) / 10) * 10,
           floor: kind === 'land' ? null : Math.floor(1 + r() * 12), buildYear: kind === 'land' ? null : Math.floor(1995 + r() * 30),
           use: kind === 'land' ? demoLandUse(r, DEMO_ZONE[q.lawdCd] ?? '제2종일반주거') : kind === 'commercial' ? (r() > 0.5 ? '제2종근린생활' : '업무') : '',
           ...(kind === 'land' ? { share: r() < 0.15 } : {}),
-          lat: kind === 'land' ? null : center.lat + (r() - 0.5) * 0.012, lng: kind === 'land' ? null : center.lng + (r() - 0.5) * 0.015,
+          lat: kind === 'land' ? null : site.lat + (r() - 0.5) * 1.6 * spread, lng: kind === 'land' ? null : site.lng + (r() - 0.5) * 2 * spread,
         });
       }
     });
   }
+  const dist = (t: Trade) => (t.lat == null || t.lng == null ? null : Math.round(Math.hypot((t.lat - site.lat) * 110_540, (t.lng - site.lng) * 111_320 * Math.cos(site.lat * Math.PI / 180))));
+  const list = trades.map((t) => ({ ...t, dist: dist(t) })).filter((t) => !rad || t.dist == null || t.dist <= rad);
   return {
-    trades: trades.sort((a, b) => b.ym.localeCompare(a.ym) || (b.day ?? 0) - (a.day ?? 0)),
-    from: months[0], to: months[months.length - 1], site: center, source: 'demo',
-    note: '체험판: 가상의 거래입니다. 토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다.', fetchedAt: new Date().toISOString(),
+    trades: list.sort((a, b) => b.ym.localeCompare(a.ym) || (b.day ?? 0) - (a.day ?? 0)),
+    from: months[0], to: months[months.length - 1], site: center, source: 'demo', radiusM: rad, dongs,
+    note: `체험판: 가상의 거래입니다.${rad ? ` 반경 ${rad >= 1000 ? `${rad / 1000}km` : `${rad}m`}에 걸치는 동 ${dongs.length}곳을 모았습니다.` : ''} 토지 거래는 지번 일부가 가려져 나와 동 단위로만 거릅니다.`, fetchedAt: new Date().toISOString(),
   };
 }
 

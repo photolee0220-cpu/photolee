@@ -30,7 +30,7 @@ export const hasKakao = () => !!kakaoJsKey;
 
 type MapKind = 'road' | 'sky';
 
-export function KakaoMap({ site, trades, outline, height = 380, onFail }: { site: { lat: number; lng: number }; trades: Trade[]; outline?: [number, number][] | null; height?: number; onFail?(msg: string): void }) {
+export function KakaoMap({ site, trades, outline, radiusM, height = 380, onFail }: { site: { lat: number; lng: number }; trades: Trade[]; outline?: [number, number][] | null; radiusM?: number; height?: number; onFail?(msg: string): void }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<any>(null);
   const layers = useRef<{ circles: any[]; overlays: any[] }>({ circles: [], overlays: [] });
@@ -84,7 +84,7 @@ export function KakaoMap({ site, trades, outline, height = 380, onFail }: { site
       const siteOv = new kakao.maps.CustomOverlay({ position: center, content: pin, yAnchor: 1, zIndex: 10 });
       siteOv.setMap(m);
       layers.current.overlays.push(siteOv);
-      if (radius) for (const r of [300, 500]) {
+      if (radius) for (const r of radiusM && radiusM > 0 ? [radiusM] : [300, 500]) {
         const c = new kakao.maps.Circle({ center, radius: r, strokeWeight: 1.5, strokeColor: '#257de0', strokeOpacity: 0.8, strokeStyle: 'dash', fillColor: '#257de0', fillOpacity: r === 300 ? 0.05 : 0.02 });
         c.setMap(m);
         layers.current.circles.push(c);
@@ -93,7 +93,7 @@ export function KakaoMap({ site, trades, outline, height = 380, onFail }: { site
     }).catch((e) => { const msg = e instanceof Error ? e.message : '카카오맵을 불러오지 못했습니다.'; setErr(msg); onFail?.(msg); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [site.lat, site.lng, trades, radius, outline]);
+  }, [site.lat, site.lng, trades, radius, outline, radiusM]);
 
   // 지도 종류 · 지적편집도
   useEffect(() => {
@@ -108,7 +108,7 @@ export function KakaoMap({ site, trades, outline, height = 380, onFail }: { site
       <div className="mb-2 flex flex-wrap items-center gap-2 text-[12.5px]">
         <Segmented<MapKind> value={kind} onChange={setKind} options={[{ id: 'road', label: '일반' }, { id: 'sky', label: '스카이뷰' }]} />
         <Toggle checked={district} onChange={setDistrict} label="지적편집도 (용도지역 색)" />
-        <Toggle checked={radius} onChange={setRadius} label={<span className="inline-flex items-center gap-1"><CircleIcon size={12} />반경 300·500m</span>} />
+        <Toggle checked={radius} onChange={setRadius} label={<span className="inline-flex items-center gap-1"><CircleIcon size={12} />{radiusM && radiusM > 0 ? `반경 ${radiusM >= 1000 ? `${radiusM / 1000}km` : `${radiusM}m`}` : '반경 300·500m'}</span>} />
         <div className="flex-1" />
         <a href={`https://map.kakao.com/link/roadview/${site.lat},${site.lng}`} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 items-center gap-1 rounded-lg border border-line px-2.5 font-semibold hover:bg-sunken"><Camera size={14} />로드뷰<ExternalLink size={12} /></a>
         <a href={`https://map.kakao.com/link/map/사업지,${site.lat},${site.lng}`} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 items-center gap-1 rounded-lg border border-line px-2.5 font-semibold hover:bg-sunken">카카오맵에서 열기<ExternalLink size={12} /></a>

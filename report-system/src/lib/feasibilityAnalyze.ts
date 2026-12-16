@@ -1,6 +1,6 @@
 import { api } from './client';
 import { PRODUCTS, type FeasibilityProject, type FeasibilitySettings, type ProductType } from './feasibility';
-import { TRADE_KINDS, type BuildingInfo, type TradesResult } from './market';
+import { DEFAULT_RADIUS, TRADE_KINDS, type BuildingInfo, type TradesResult } from './market';
 import { computeScale } from './siteScale';
 import { fillData, productScale, type StepKey, type StepState } from './feasibilityAuto';
 
@@ -27,8 +27,8 @@ export async function analyzeSite(o: {
   let trades: TradesResult | null = null;
   try {
     if (land.lawdCd && land.dong) {
-      trades = await api.feasibility.trades({ lawdCd: land.lawdCd, dong: land.dong, addrPrefix: land.addrPrefix ?? '', kinds: TRADE_KINDS.map((k) => k.id), months: 24 });
-      o.onStep('market', 'ok', `최근 2년 ${trades.trades.length}건`);
+      trades = await api.feasibility.trades({ lawdCd: land.lawdCd, dong: land.dong, addrPrefix: land.addrPrefix ?? '', kinds: TRADE_KINDS.map((k) => k.id), months: 24, radiusM: DEFAULT_RADIUS, lat: land.lat ?? null, lng: land.lng ?? null });
+      o.onStep('market', 'ok', `반경 1km · 최근 2년 ${trades.trades.length}건`);
     } else o.onStep('market', 'skip', '동 정보가 없어 건너뜀');
   } catch (e) { o.onStep('market', 'skip', e instanceof Error ? e.message : ''); }
 

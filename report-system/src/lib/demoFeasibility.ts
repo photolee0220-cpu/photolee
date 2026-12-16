@@ -103,7 +103,7 @@ function samples(today: string): FeasibilityProject[] {
   const at = `${today}T09:00:00.000Z`;
   const setKey = (d: FeasibilityData, key: string, patch: Partial<CostItem>) => { const it = d.groups.flatMap((g) => g.items).find((i) => i.key === key); if (it) Object.assign(it, patch); };
   const parcel = (i: number) => ({ ...DEMO_PARCELS[i].land, fetchedAt: at });
-  const trades = (i: number) => demoTrades({ lawdCd: DEMO_PARCELS[i].land.lawdCd!, dong: DEMO_PARCELS[i].land.dong!, addrPrefix: '', kinds: ['land', 'officetel', 'rowhouse', 'apt', 'presale', 'commercial'], months: 24 }, today);
+  const trades = (i: number) => demoTrades({ lawdCd: DEMO_PARCELS[i].land.lawdCd!, dong: DEMO_PARCELS[i].land.dong!, addrPrefix: '', kinds: ['land', 'officetel', 'rowhouse', 'apt', 'presale', 'commercial'], months: 24, radiusM: 1000, lat: DEMO_PARCELS[i].land.lat, lng: DEMO_PARCELS[i].land.lng }, today);
 
   // ① LH 매입 (○○동 100-1, 서울 3종 → 한시 완화 용적률 300%): 주소 → 규모 → 시세로 채운 뒤 토지가·대출은 담당자 입력 (예시)
   const s0 = { ...productScale(parcel(0), 'lh'), widthEW: DEMO_PARCELS[0].dims[0], depthNS: DEMO_PARCELS[0].dims[1], basements: 1 };

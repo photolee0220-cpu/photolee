@@ -41,6 +41,8 @@ export interface Trade {
   use: string;
   /** 토지 지분거래 (서버가 표시, 예전 자료는 없음) */
   share?: boolean;
+  /** 사업지에서 거리 (m, 위치를 찾은 거래만) */
+  dist?: number | null;
   lat: number | null;
   lng: number | null;
 }
@@ -63,6 +65,27 @@ export interface KindSummary {
   mean?: number | null; max12?: number | null; max12Ym?: string | null; recent?: number | null; recentYm?: string | null;
   /** 토지: 비교 조건(지목 대 · 같은 용도지역 · 지분 제외)으로 빠진 거래 수 */
   excluded?: number;
+  /** 분양가 기준: 신축(준공 N년 이내) 평균 · 위아래 10% 제외. 신축이 적으면 전체로 */
+  newAvg?: number | null; newCount?: number; newBasis?: 'new' | 'all';
+}
+
+/** 분양가 자동 계산에 쓰는 신축 기준 (준공 후 몇 년 이내) · 최소 거래 수 · 위아래 잘라낼 비율 */
+export const NEW_BUILD_YEARS = 5;
+const NEW_MIN = 3;
+const TRIM = 0.1;
+/** 위아래 10%를 빼고 낸 평균 */
+export function trimmedMean(xs: number[]): number | null {
+  const s = xs.filter((x) => Number.isFinite(x) && x > 0).sort((a, b) => a - b);
+  if (!s.length) return null;
+  const k = s.length >= 5 ? Math.floor(s.length * TRIM) : 0;
+  const t = s.slice(k, s.length - k);
+  return t.reduce((a, x) => a + x, 0) / t.length;
+}
+/** 신축(준공 5년 이내) 평균, 신축 거래가 3건 미만이면 전체 평균 (둘 다 위아래 10% 제외) */
+export function newBuildAvg(list: Trade[], thisYear = new Date().getFullYear()): { avg: number | null; count: number; basis: 'new' | 'all' } {
+  const fresh = list.filter((t) => t.buildYear != null && t.buildYear >= thisYear - NEW_BUILD_YEARS);
+  if (fresh.length >= NEW_MIN) return { avg: trimmedMean(fresh.map(pyManwon)), count: fresh.length, basis: 'new' };
+  return { avg: trimmedMean(list.map(pyManwon)), count: list.length, basis: 'all' };
 }
 
 /** 토지 거래의 지목 · 용도지역 */
@@ -94,6 +117,7 @@ export function summarize(trades: Trade[], kind: TradeKind, zoning?: string | nu
     kind, count: xs.length, median: median(xs), p25: quantile(xs, 0.25), p75: quantile(xs, 0.75),
     mean, max12: top ? pyManwon(top) : null, max12Ym: top?.ym ?? null, recent: newest ? pyManwon(newest) : null, recentYm: newest?.ym ?? null,
     excluded: all.length - list.length,
+    ...(kind === 'land' ? {} : (() => { const n = kind === 'presale' ? { avg: trimmedMean(xs), count: xs.length, basis: 'new' as const } : newBuildAvg(list); return { newAvg: n.avg, newCount: n.count, newBasis: n.basis }; })()),
   };
 }
 
@@ -106,7 +130,15 @@ export interface TradesQuery {
   addrPrefix: string;
   kinds: TradeKind[];
   months: number;
+  /** 반경(m). 0이면 같은 동만 · 반경이면 사업지 위치가 필요 */
+  radiusM?: number;
+  lat?: number | null;
+  lng?: number | null;
 }
+/** 주변 시세 반경 선택지 (0 = 같은 동만) */
+export const RADIUS_OPTIONS = [0, 500, 1000, 2000];
+export const DEFAULT_RADIUS = 1000;
+export const radiusLabel = (m: number) => (m <= 0 ? '같은 동만' : m >= 1000 ? `반경 ${m / 1000}km` : `반경 ${m}m`);
 export interface TradesResult {
   trades: Trade[];
   /** 조회 기간 YYYY-MM */
@@ -116,11 +148,14 @@ export interface TradesResult {
   source: 'public' | 'demo';
   /** 아직 못 가져온 달이 있으면 안내 */
   note: string | null;
+  /** 반경 조회였으면 반경과 모은 동 */
+  radiusM?: number;
+  dongs?: string[];
   fetchedAt: string;
 }
 
 /** 수지표에 같이 저장하는 시세 요약 (보고서·엑셀용) */
-export interface MarketSnapshot { at: string; months: number; dong: string; kinds: KindSummary[]; source: 'public' | 'demo' }
+export interface MarketSnapshot { at: string; months: number; dong: string; kinds: KindSummary[]; source: 'public' | 'demo'; radiusM?: number; dongs?: string[] }
 
 /* ───────────── 괴리율 ───────────── */
 
@@ -210,8 +245,9 @@ export function marketGaps(d: FeasibilityData, snap: MarketSnapshot | null): Gap
     const m = sum(k);
     const lhRes = r.lh && kindForRow(row.kind) !== 'commercial' ? exclPyTotalRes : 0;
     const perExcl = r.lh ? (lhRes ? (r.lh.total - r.lh.retail) / lhRes / 10 : 0) : override && exclPyTotal ? override / exclPyTotal / 10 : rowRevenue(row) / row.count / toPy(row.exclusiveM2) / 10;
+    const mk = m.newAvg ?? m.median;
     rows.push({
-      key: row.id, label: `${row.kind} ${row.type} (전용 평당)`, ours: perExcl || null, market: m.median, count: m.count, gap: gapOf(perExcl || null, m.median),
+      key: row.id, label: `${row.kind} ${row.type} (전용 평당) vs 신축 평균`, ours: perExcl || null, market: mk, count: m.newAvg != null ? m.newCount ?? m.count : m.count, gap: gapOf(perExcl || null, mk),
       note: !perExcl ? '매출 단가를 넣으면 비교합니다' : k === 'commercial' ? '상가 실거래는 건물면적 기준이라 참고용' : r.lh ? 'LH 매입가(감정가+건물값)를 전용면적으로 나눈 값' : override ? '매출 합계(직접 입력)를 전용면적 비율로 나눈 값' : '',
     });
   }
@@ -229,7 +265,7 @@ export interface RefValues {
   landMax: { perPy: number; value: number; ym: string | null; count: number } | null;
   landMean: { perPy: number; value: number; count: number } | null;
   /** 매출 줄별: 주변 실거래 전용평당 중위를 공급평당(천원)으로 바꾼 값 */
-  rows: { id: string; perSupplyPy: number; median: number; count: number; kindLabel: string }[];
+  rows: { id: string; perSupplyPy: number; median: number; count: number; kindLabel: string; basis?: string }[];
   /** LH: 주변 연립·다세대(없으면 오피스텔) 전용평당 중위 × 전용 평 합계 (천원) */
   lhTotal: { value: number; median: number; count: number; kindLabel: string } | null;
 }
@@ -244,7 +280,8 @@ export function referenceValues(d: FeasibilityData): RefValues {
     const kind = kind0 === 'apt' && k('presale') ? 'presale' : kind0;
     const m = kind ? k(kind) : null;
     if (!m || !r.exclusiveM2 || !r.supplyM2) return [];
-    return [{ id: r.id, perSupplyPy: Math.round(m.median! * 10 * (r.exclusiveM2 / r.supplyM2)), median: Math.round(m.median!), count: m.count, kindLabel: kindLabel(kind!) }];
+    const base = m.newAvg ?? m.median!;
+    return [{ id: r.id, perSupplyPy: Math.round(base * 10 * (r.exclusiveM2 / r.supplyM2)), median: Math.round(base), count: m.newAvg != null ? m.newCount ?? m.count : m.count, kindLabel: kindLabel(kind!), basis: m.newAvg != null ? (m.newBasis === 'new' ? `신축 ${NEW_BUILD_YEARS}년 이내 평균` : '전체 평균') : '중위' }];
   });
   const lhKind = k('rowhouse') ? 'rowhouse' : k('officetel') ? 'officetel' : null;
   const lm = snap?.kinds.find((y) => y.kind === 'land') ?? null;
@@ -257,4 +294,19 @@ export function referenceValues(d: FeasibilityData): RefValues {
     rows,
     lhTotal: lhKind && exclPy > 0 ? { value: Math.round(k(lhKind)!.median! * 10 * exclPy), median: Math.round(k(lhKind)!.median!), count: k(lhKind)!.count, kindLabel: kindLabel(lhKind) } : null,
   };
+}
+
+/** 분양가 자동: 매출 표의 각 줄을 주변 시세(신축 평균)로 채운다. 사람이 고친 줄(src 'input')은 건드리지 않는다. 바뀐 줄 수를 돌려준다 */
+export function applyMarketPrices(d: FeasibilityData, force?: string): number {
+  const ref = referenceValues(d);
+  let n = 0;
+  for (const row of d.rows) {
+    if (row.src === 'input' && row.id !== force) continue;
+    // LH 매입의 주거 줄은 단가를 쓰지 않는다 (토지 감정가 + 건물값)
+    if (d.product === 'lh' && d.lhAuto && !/상가|근생|근린|업무|사무/.test(row.kind)) continue;
+    const rr = ref.rows.find((x) => x.id === row.id);
+    if (!rr) continue;
+    if (row.price !== rr.perSupplyPy || row.priceMode !== 'pyeong' || row.src !== 'market') { row.price = rr.perSupplyPy; row.priceMode = 'pyeong'; row.src = 'market'; n++; }
+  }
+  return n;
 }

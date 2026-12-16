@@ -1254,6 +1254,29 @@ async function feasCaller(authHeader: string): Promise<Response | null> {
 }
 
 /** 사업지 주변 실거래 (같은 법정동) */
+/** 반경 안에 걸치는 법정동 (브이월드 행정구역 읍면동 지도, 사각형으로 넉넉히 찾는다) */
+async function nearbyDongs(lat: number, lng: number, radiusM: number): Promise<{ lawdCd: string; dong: string; prefix: string }[]> {
+  const vkey = vworldKey();
+  if (!vkey) return [];
+  const domain = await vworldDomain(vkey);
+  const dLat = radiusM / 110_540, dLng = radiusM / (111_320 * Math.cos(lat * Math.PI / 180));
+  const u = new URL('https://api.vworld.kr/req/data');
+  Object.entries({ service: 'data', request: 'GetFeature', data: 'LT_C_ADEMD_INFO', key: vkey, domain, format: 'json', crs: 'EPSG:4326', size: '100', page: '1', geometry: 'false', attribute: 'true',
+    geomFilter: `BOX(${lng - dLng},${lat - dLat},${lng + dLng},${lat + dLat})` }).forEach(([k, v]) => u.searchParams.set(k, v));
+  const r = await (await fetch(u.toString(), { signal: AbortSignal.timeout(12_000) })).json().catch(() => null);
+  const feats = (r?.response?.result?.featureCollection?.features ?? []) as { properties?: Record<string, string> }[];
+  const out = feats.map((f) => f.properties ?? {}).filter((p) => /^\d{8,10}$/.test(String(p.emd_cd ?? '')) && p.emd_kor_nm)
+    .map((p) => ({ lawdCd: String(p.emd_cd).slice(0, 5), dong: String(p.emd_kor_nm).trim(), prefix: String(p.full_nm ?? '').trim() }));
+  return out.filter((x, i) => out.findIndex((y) => y.lawdCd === x.lawdCd && y.dong === x.dong) === i).slice(0, 40);
+}
+const distM = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
+  const R = 6371_000, rad = Math.PI / 180;
+  const dLa = (b.lat - a.lat) * rad, dLn = (b.lng - a.lng) * rad;
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLn / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+};
+
+/** 사업지 주변 실거래: 같은 법정동, 또는 반경(m) 안 (반경에 걸치는 동의 거래를 모아 위치를 아는 거래는 실제 거리로 거른다) */
 async function trades(service: Db, body: Record<string, unknown>, authHeader: string): Promise<Response> {
   const denied = await feasCaller(authHeader);
   if (denied) return denied;
@@ -1264,15 +1287,25 @@ async function trades(service: Db, body: Record<string, unknown>, authHeader: st
   const kinds = (Array.isArray(body.kinds) ? body.kinds : KINDS).filter((k): k is TradeKind => KINDS.includes(k as TradeKind));
   const months = Math.min(36, Math.max(3, Number(body.months) || 24));
   const yms = Array.from({ length: months }, (_, i) => kstYm(months - 1 - i));
-  const jobs = kinds.flatMap((kind) => yms.map((ym) => ({ kind, ym })));
+  const radiusM = Math.min(3000, Math.max(0, Number(body.radiusM) || 0));
+  const site = Number.isFinite(Number(body.lat)) && Number.isFinite(Number(body.lng)) && Number(body.lat) !== 0 ? { lat: Number(body.lat), lng: Number(body.lng) } : null;
+  // 조회할 동: 반경이면 반경에 걸치는 동 (옆 구 포함), 아니면 사업지 동 하나
+  let areas = [{ lawdCd, dong, prefix: String(body.addrPrefix ?? '').trim() }];
+  if (radiusM > 0 && site) {
+    const near = await nearbyDongs(site.lat, site.lng, radiusM).catch(() => []);
+    if (near.length) areas = [...areas, ...near.filter((x) => !(x.lawdCd === lawdCd && x.dong === dong))];
+  }
+  const sigungu = [...new Set(areas.map((a) => a.lawdCd))].slice(0, 4);
+  const want = new Map(areas.map((a) => [`${a.lawdCd}|${a.dong}`, a.prefix]));
+  const jobs = sigungu.flatMap((cd) => kinds.flatMap((kind) => yms.map((ym) => ({ cd, kind, ym }))));
   const got: Record<string, unknown>[] = [];
   let failed = 0;
   let lastErr = '';
   const errs = new Map<TradeKind, string>();
   const started = Date.now();
-  await pool(jobs, 6, async ({ kind, ym }) => {
-    if (Date.now() - started > 90_000) { failed++; return; }
-    try { (await rtmsCached(service, kind, lawdCd, ym)).forEach((r) => { if (String(r.dong) === dong) got.push({ ...r, kind }); }); }
+  await pool(jobs, 8, async ({ cd, kind, ym }) => {
+    if (Date.now() - started > 100_000) { failed++; return; }
+    try { (await rtmsCached(service, kind, cd, ym)).forEach((r) => { const k = `${cd}|${String(r.dong)}`; if (want.has(k)) got.push({ ...r, kind, lawdCd: cd, prefix: want.get(k) }); }); }
     catch (e) { failed++; lastErr = e instanceof Error ? e.message : ''; errs.set(kind, lastErr.slice(0, 120)); }
   });
   const KLABEL: Record<TradeKind, string> = { land: '토지', officetel: '오피스텔', rowhouse: '연립·다세대', commercial: '상업·업무', apt: '아파트', presale: '분양권' };
@@ -1281,14 +1314,17 @@ async function trades(service: Db, body: Record<string, unknown>, authHeader: st
   // 위치: 지번이 다 나온 거래만 (토지는 일부 가려져 나와 뺀다), 한 번 찾은 위치는 보관
   const vkey = vworldKey();
   const domain = vkey ? await vworldDomain(vkey) : '';
-  const prefix = String(body.addrPrefix ?? '').trim();
+  const addrOf = (t: Record<string, unknown>) => `${String(t.prefix ?? '')} ${t.jibun}`.trim();
   const coords = new Map<string, { lat: number; lng: number } | null>();
-  const addrs = [...new Set(got.filter((t) => t.kind !== 'land' && /^\d+(-\d+)?$/.test(String(t.jibun))).map((t) => `${prefix} ${t.jibun}`))].slice(0, 60);
-  if (vkey && prefix && addrs.length) {
-    const { data: cached } = await service.from('geocode_cache').select('addr, lat, lng').in('addr', addrs);
-    (cached ?? []).forEach((c) => coords.set(c.addr, c.lat == null ? null : { lat: c.lat, lng: c.lng }));
-    const todo = addrs.filter((a) => !coords.has(a)).slice(0, 40);
+  const addrs = [...new Set(got.filter((t) => t.kind !== 'land' && t.prefix && /^\d+(-\d+)?$/.test(String(t.jibun))).map(addrOf))].slice(0, radiusM ? 400 : 60);
+  if (vkey && addrs.length) {
+    for (let i = 0; i < addrs.length; i += 150) {
+      const { data: cached } = await service.from('geocode_cache').select('addr, lat, lng').in('addr', addrs.slice(i, i + 150));
+      (cached ?? []).forEach((c) => coords.set(c.addr, c.lat == null ? null : { lat: c.lat, lng: c.lng }));
+    }
+    const todo = addrs.filter((a) => !coords.has(a)).slice(0, radiusM ? 90 : 40);
     await pool(todo, 6, async (addr) => {
+      if (Date.now() - started > 130_000) return;
       try {
         const u = new URL('https://api.vworld.kr/req/address');
         Object.entries({ service: 'address', request: 'getcoord', version: '2.0', crs: 'epsg:4326', address: addr, refine: 'true', simple: 'true', format: 'json', type: 'parcel', key: vkey, domain }).forEach(([k, v]) => u.searchParams.set(k, v));
@@ -1301,11 +1337,21 @@ async function trades(service: Db, body: Record<string, unknown>, authHeader: st
       } catch { /* 위치 없이 */ }
     });
   }
-  const list = got.map((t, i): Record<string, unknown> => ({ id: `t${i}`, ...t, lat: coords.get(`${prefix} ${t.jibun}`)?.lat ?? null, lng: coords.get(`${prefix} ${t.jibun}`)?.lng ?? null }))
+  let outside = 0;
+  const list = got.map((t, i): Record<string, unknown> => {
+    const c = coords.get(addrOf(t)) ?? null;
+    const dist = c && site ? Math.round(distM(site, c)) : null;
+    const { prefix: _p, lawdCd: _l, ...rest } = t;
+    return { id: `t${i}`, ...rest, lat: c?.lat ?? null, lng: c?.lng ?? null, dist };
+  }).filter((t) => { const out = radiusM > 0 && t.dist != null && Number(t.dist) > radiusM; if (out) outside++; return !out; })
     .sort((a, b) => String(b.ym).localeCompare(String(a.ym)) || Number(b.day ?? 0) - Number(a.day ?? 0));
+  const notes = [
+    failed ? `${failed}개 달 자료를 아직 못 받았습니다 (${[...errs].map(([k, m]) => `${KLABEL[k]}: ${m}`).join(' / ') || '시간 초과'}). 잠시 뒤 [다시 불러오기]를 눌러 주세요.` : '',
+    radiusM ? `반경 ${radiusM >= 1000 ? `${radiusM / 1000}km` : `${radiusM}m`}에 걸치는 동 ${areas.length}곳의 거래를 모아, 위치를 아는 거래는 실제 거리로 걸렀습니다${outside ? ` (반경 밖 ${outside}건 제외)` : ''}. 토지는 지번이 가려져 나와 동 단위로만 거릅니다.` : '토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다.',
+  ].filter(Boolean);
   return json({
     trades: list, from: yms[0], to: yms[yms.length - 1], site: null, source: 'public', fetchedAt: new Date().toISOString(),
-    note: failed ? `${failed}개 달 자료를 아직 못 받았습니다 (${[...errs].map(([k, m]) => `${KLABEL[k]}: ${m}`).join(' / ') || '시간 초과'}). 잠시 뒤 [다시 불러오기]를 눌러 주세요.` : '토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다.',
+    radiusM, dongs: areas.map((a) => a.dong), note: notes.join(' '),
   });
 }
 

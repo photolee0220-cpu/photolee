@@ -2,7 +2,7 @@ import type { Member } from './types';
 import type { LandInfo, ScaleInput } from './siteScale';
 import type { BuildingInfo, MarketResult, MarketSnapshot, TradeKind, TradesQuery, TradesResult } from './market';
 import type { NewsResult } from './news';
-import { rp, type LawWatchState, type RuleOverride } from './lawRules';
+import { rp, ruleParams, type LawWatchState, type RuleOverride } from './lawRules';
 
 /**
  * 사업성 검토 (시행): 매출 · 지출 · 손익 개략
@@ -41,7 +41,7 @@ export interface RevenueRow {
 }
 
 /** 지출 항목의 계산 기준 */
-export type CostBasis = 'amount' | 'gfa' | 'units' | 'qty' | 'land' | 'revenue' | 'construction' | 'loanPct' | 'pfLoan' | 'agent' | 'loan' | 'bridge' | 'pf' | 'lhLand' | 'lhGap';
+export type CostBasis = 'amount' | 'gfa' | 'units' | 'qty' | 'land' | 'revenue' | 'construction' | 'loanPct' | 'pfLoan' | 'agent' | 'propertyTax' | 'loan' | 'bridge' | 'pf' | 'lhLand' | 'lhGap';
 export const COST_BASIS: { id: CostBasis; label: string; hint: string; auto?: boolean }[] = [
   { id: 'amount', label: '금액 직접', hint: '금액(천원)' },
   { id: 'gfa', label: '연면적(평) × 단가', hint: '평당 단가(천원)' },
@@ -53,6 +53,7 @@ export const COST_BASIS: { id: CostBasis; label: string; hint: string; auto?: bo
   { id: 'loanPct', label: '대출금 × 요율', hint: '요율(%)', auto: true },
   { id: 'pfLoan', label: 'PF 이자 (대출금 × 금리 × 공사기간 × 인출%)', hint: '평균 인출률(%)', auto: true },
   { id: 'agent', label: '분양대행 (주거 세대 × 단가 + 상가 매출 × %)', hint: '세대당(천원) · 상가(%)' },
+  { id: 'propertyTax', label: '재산세 (공시지가 자동)', hint: '법규 기준표 세율', auto: true },
   { id: 'loan', label: '(예전) 대출 이자 직접', hint: '원금 · 연이율(%) · 개월 · 평균 인출률(%)' },
   { id: 'bridge', label: '(예전) 브릿지 이자', hint: '연이율(%)', auto: true },
   { id: 'pf', label: '(예전) 본PF 이자', hint: '연이율(%) · 평균 인출률(%)', auto: true },
@@ -63,7 +64,7 @@ export const COST_BASIS: { id: CostBasis; label: string; hint: string; auto?: bo
 /** 값이 어디서 왔는지 (화면에 작은 표시) */
 /** 값의 출처: 공공데이터(사실) · 법·조례 계산 · 회사 기준값 · 직접 입력 · 입력 필요 (est는 예전 자료의 추정값) */
 export type ValueSource = 'default' | 'input' | 'scale' | 'market' | 'public' | 'need' | 'est';
-export const VALUE_SOURCE_LABEL: Record<ValueSource, string> = { default: '회사 기준값', input: '직접 입력', scale: '법·조례 계산', market: '실거래 시세', public: '공공데이터', need: '입력 필요', est: '추정 (예전)' };
+export const VALUE_SOURCE_LABEL: Record<ValueSource, string> = { default: '회사 기준값', input: '직접 입력', scale: '법·조례 계산', market: '시세 자동', public: '공공데이터', need: '입력 필요', est: '추정 (예전)' };
 
 export interface CostItem {
   id: string;
@@ -292,7 +293,7 @@ export const STD_ITEMS: StdItem[] = [
   { key: 'ad', group: 'sales', name: '광고·홍보비', basis: 'revenue', value: 2, only: SALE, note: '매출의 2%' },
   { key: 'model', group: 'sales', name: '홍보관', basis: 'qty', value: 2500, extra: { qty: 200 }, only: SALE, off: SALE, note: '평당 250만원 × 200평. 필요할 때 켜세요' },
   { key: 'preserve', group: 'tax', name: '보존등기비', basis: 'construction', value: 3.16, note: '원시취득 2.8% + 농특세 0.2% + 지방교육세 0.16% (법규 기준표)' },
-  { key: 'property', group: 'tax', name: '재산세·도시계획분', basis: 'amount', value: 0, note: '공시지가 × 면적 × 공정시장가액비율 × 세율 × 보유 연수' },
+  { key: 'property', group: 'tax', name: '재산세·도시지역분', basis: 'propertyTax', value: 0, note: '개별공시지가 × 대지면적으로 자동 계산 (세율은 법규 기준표)' },
   { key: 'jongbu', group: 'tax', name: '종합부동산세', basis: 'land', value: 0.5, note: '토지가의 0.5% (회사 기준, 늘 넣음)' },
   { key: 'trust', group: 'trust', name: '신탁수수료', basis: 'revenue', value: 0.3, note: '매출의 0.3%' },
   { key: 'hug', group: 'trust', name: '분양보증 수수료', basis: 'revenue', value: 0.3, only: SALE, off: SALE, note: '주택 30세대 이상 분양 시' },
@@ -428,6 +429,13 @@ export function calc(d: FeasibilityData, opts: CalcOpts = {}): Result {
       case 'revenue': return { id: i.id, amount: revenue * rate * applied, formula: `매출 ${won(revenue)} × ${n(i.value)}%` };
       case 'construction': return { id: i.id, amount: construction * rate * applied, formula: `공사비 ${won(construction)} × ${n(i.value)}%` };
       case 'loanPct': return { id: i.id, amount: loan * rate, formula: `대출 ${won(loan)} × ${n(i.value)}%` };
+      case 'propertyTax': {
+        const op = n(d.site?.land?.officialPrice);
+        if (!op || !(n(d.landM2) > 0)) return { id: i.id, amount: 0, formula: '공시지가가 없어 계산 못 함 — 계산 기준을 [금액 직접]으로 바꿔 넣어 주세요' };
+        const t = propertyTaxYear(op * n(d.landM2));
+        const years = Math.max(1, Math.ceil((pre + months) / 12));
+        return { id: i.id, amount: t.total / 1000 * years, formula: `공시지가 ${op.toLocaleString('ko-KR')}원/㎡ × ${n(d.landM2)}㎡ → 연 ${won(t.total / 1000)} (재산세 ${won(t.tax / 1000)} + 도시지역분 ${won(t.urban / 1000)} + 교육세 ${won(t.edu / 1000)}) × ${years}년` };
+      }
       case 'pfLoan': return { id: i.id, amount: loan * loanRate / 100 * months / 12 * rate, formula: `대출 ${won(loan)} × 금리 ${loanRate}% × ${months}개월/12 × ${n(i.value)}%` };
       case 'agent': {
         const resUnits = units;
@@ -504,6 +512,48 @@ export function calc(d: FeasibilityData, opts: CalcOpts = {}): Result {
     margin: revenue > 0 ? profit / revenue : null, costReturn: cost > 0 ? profit / cost : null, roe: equity > 0 ? profit / equity : null, equity,
     constructionProfit, companyProfit: constructionProfit != null ? profit + constructionProfit : null, loan, lh,
   };
+}
+
+/** 토지 재산세 1년치 (원): 공시지가 총액 → 과세표준(공정시장가액비율) → 종합합산 누진세율 + 도시지역분 + 지방교육세 */
+export function propertyTaxYear(officialTotalWon: number) {
+  const p = ruleParams('property_tax');
+  const base = officialTotalWon * p.fair / 100;
+  const t1 = 50_000_000, t2 = 100_000_000;
+  const tax = base <= t1 ? base * p.r1 / 100 : base <= t2 ? t1 * p.r1 / 100 + (base - t1) * p.r2 / 100 : t1 * p.r1 / 100 + (t2 - t1) * p.r2 / 100 + (base - t2) * p.r3 / 100;
+  const urban = base * p.urban / 100;
+  const edu = tax * p.edu / 100;
+  return { base, tax, urban, edu, total: tax + urban + edu };
+}
+
+/* ───────────── 칸 구분: 직접 넣을 것 · 기본값 · 자동 계산 ───────────── */
+
+export type ItemRole = 'need' | 'optional' | 'default' | 'auto';
+export const ROLE_LABEL: Record<ItemRole, string> = { need: '입력', optional: '해당하면 입력', default: '기본값', auto: '자동 계산' };
+/** 지출 항목의 칸 성격: 토지 매입가는 꼭 입력 · 금액 직접은 해당하면 입력 · 단가×수량은 회사 기본값 · 나머지는 자동 계산 */
+export function itemRole(i: Pick<CostItem, 'isLand' | 'basis'>): ItemRole {
+  if (i.isLand) return 'need';
+  if (i.basis === 'amount' || i.basis === 'loan') return 'optional';
+  if (i.basis === 'gfa' || i.basis === 'units' || i.basis === 'qty') return 'default';
+  return 'auto';
+}
+/** 기본값·자동 칸을 사람이 고쳤는지 */
+export const itemEdited = (i: CostItem) => i.src === 'input' && (itemRole(i) === 'default' || itemRole(i) === 'auto');
+/** 표준 항목의 기본값 (되돌리기용) */
+export function itemDefault(i: CostItem, product: ProductType, s?: FeasibilitySettings | null): number | null {
+  const std = STD_ITEMS.find((x) => x.key === i.key);
+  return std ? stdDefault(std, product, s).value : null;
+}
+
+/** 직접 넣어야 하는 값과 채움 여부 (핵심 입력 진행 표시) */
+export function requiredInputs(d: FeasibilityData): { key: string; label: string; done: boolean; auto?: boolean }[] {
+  const land = d.groups.flatMap((g) => g.items).find((i) => i.isLand);
+  const out: { key: string; label: string; done: boolean; auto?: boolean }[] = [
+    { key: 'land', label: '토지 매입가', done: Number(land?.value) > 0 },
+    { key: 'loan', label: '대출금액', done: Number(d.finance?.loan) > 0 },
+  ];
+  const lh = productOf(d) === 'lh' && !!d.lhAuto;
+  d.rows.filter((r) => !lh || rowIsRetail(r)).forEach((r) => out.push({ key: `row:${r.id}`, label: `분양가 · ${r.kind || '타입'} ${r.type}`.trim(), done: Number(r.price) > 0, auto: r.src === 'market' }));
+  return out;
 }
 
 /** 목표 수익률(매출 대비)이 되는 최대 토지매입비 (토지비가 늘면 이익률이 줄어드므로 나눠 찾기) */

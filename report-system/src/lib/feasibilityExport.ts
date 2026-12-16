@@ -1,7 +1,7 @@
 import { triggerDownload } from './fileTypes';
 import { computeScale, SOURCE_LABEL, USE_LABEL } from './siteScale';
 import { gapText, kindLabel, marketGaps } from './market';
-import { COST_BASIS, DEFAULT_TARGET, PROJECT_STATUS, calc, maxLandFor, productLabel, productOf, rowRevenue, toPy, type FeasibilityProject, type FeasibilitySettings } from './feasibility';
+import { COST_BASIS, DEFAULT_TARGET, ROLE_LABEL, itemEdited, itemRole, PROJECT_STATUS, calc, maxLandFor, productLabel, productOf, rowRevenue, toPy, type FeasibilityProject, type FeasibilitySettings } from './feasibility';
 
 /** 사업성 검토 내보내기: 엑셀 수지표 · 인쇄용 1장 요약 (금액 단위 천원) */
 
@@ -74,10 +74,22 @@ export async function exportFeasibilityExcel(p: FeasibilityProject, s: Feasibili
   ws.addRow([]);
 
   add(['지출', '', '', '', '', ''], { bold: true, fill: head });
+  const yellow = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFFFF2CC' } };
+  const blue = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFDDEBF7' } };
+  const violet = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFEDE7F6' } };
+  const lg = ws.addRow(['칸 구분', '노란색 = 직접 넣는 값', '파란색 = 회사 기본값 (확인 후 고칠 수 있음)', '보라색 = 기본값·자동을 사람이 고친 값 · 색 없음 = 자동 계산']);
+  lg.font = { name: '맑은 고딕', size: 9, color: { argb: 'FF6B7380' } };
+  lg.getCell(2).fill = yellow; lg.getCell(3).fill = blue; lg.getCell(4).fill = violet;
   add(['구분', '항목', '계산 기준', '산출 근거', '금액', '비율'], { bold: true, fill: sub });
   d.groups.forEach((g, gi) => {
     const gr = r.groups[gi];
-    g.items.forEach((it, ii) => add([ii === 0 ? g.name : '', it.name, COST_BASIS.find((b) => b.id === it.basis)?.label ?? '', gr.items[ii].formula + (it.note ? ` · ${it.note}` : ''), gr.items[ii].amount, r.cost ? `${((gr.items[ii].amount / r.cost) * 100).toFixed(1)}%` : ''], { num: [5] }));
+    g.items.forEach((it, ii) => {
+      const role = itemRole(it);
+      const edited = itemEdited(it);
+      const row = add([ii === 0 ? g.name : '', it.name, `${COST_BASIS.find((b) => b.id === it.basis)?.label ?? ''} · ${edited ? '직접 고침' : ROLE_LABEL[role]}`, gr.items[ii].formula + (it.note ? ` · ${it.note}` : ''), gr.items[ii].amount, r.cost ? `${((gr.items[ii].amount / r.cost) * 100).toFixed(1)}%` : ''], { num: [5] });
+      const f = edited ? violet : role === 'need' || role === 'optional' ? yellow : role === 'default' ? blue : null;
+      if (f && it.on !== false) { row.getCell(2).fill = f; row.getCell(5).fill = f; }
+    });
     add(['', `${g.name} 소계`, '', '', gr.total, r.cost ? `${((gr.total / r.cost) * 100).toFixed(1)}%` : ''], { bold: true, fill: sub, num: [5] });
   });
   add(['지출 합계', '', '', '', r.cost, '100%'], { bold: true, fill: head, num: [5] });
