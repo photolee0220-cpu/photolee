@@ -111,7 +111,7 @@ function ServerNotConnected() {
       <div className="max-w-[420px] rounded-2xl border border-line bg-surface p-6 text-center shadow-card">
         <h1 className="text-[19px] font-extrabold">서버 연결 전입니다</h1>
         <p className="mt-2 text-[14px] leading-relaxed text-ink-2">
-          사닥다리 업무보고 시스템 서버 연결 정보가 아직 입력되지 않았습니다. 관리자가 연결을 마치면 이 주소에서 바로 로그인할 수 있습니다.
+          SD오피스 서버 연결 정보가 아직 입력되지 않았습니다. 관리자가 연결을 마치면 이 주소에서 바로 로그인할 수 있습니다.
         </p>
       </div>
     </div>

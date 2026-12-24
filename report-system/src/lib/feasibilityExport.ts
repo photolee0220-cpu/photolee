@@ -17,7 +17,7 @@ export const judge = (margin: number | null, s: Pick<FeasibilitySettings, 'good'
 export async function exportFeasibilityExcel(p: FeasibilityProject, s: FeasibilitySettings) {
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
-  wb.creator = '사닥다리 업무보고 시스템';
+  wb.creator = 'SD오피스 · 사닥다리종합건설';
   const ws = wb.addWorksheet('수지표', { pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
   ws.columns = [{ width: 16 }, { width: 26 }, { width: 18 }, { width: 46 }, { width: 18 }, { width: 10 }];
   const d = p.data;

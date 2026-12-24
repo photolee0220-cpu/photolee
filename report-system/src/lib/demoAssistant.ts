@@ -37,11 +37,11 @@ export function createDemoAssistant(ctx: {
       }
       if (/일정|캘린더/.test(q) && /(등록|넣|잡아)/.test(q)) {
         const site = ctx.sites()[0];
-        const action: AssistantAction = { id: newId('act'), type: 'calendar_event', title: '시무식', startDate: '2027-01-04', endDate: '2027-01-04', time: '10:00', siteId: null, memo: '전 직원 참석, 업무보고 시스템 안내', summary: "캘린더에 '시무식' 등록 · 2027-01-04 10:00", reason: '' };
+        const action: AssistantAction = { id: newId('act'), type: 'calendar_event', title: '시무식', startDate: '2027-01-04', endDate: '2027-01-04', time: '10:00', siteId: null, memo: '전 직원 참석, SD오피스 안내', summary: "캘린더에 '시무식' 등록 · 2027-01-04 10:00", reason: '' };
         return delay({ model: 'demo', actions: [action], reply: `**시무식** 일정을 1월 4일 10시로 등록하는 것을 제안합니다.${site ? '' : ''} 날짜가 다르면 말씀해 주세요.\n\n${note}` });
       }
       if (/공지|초안|안내문/.test(q)) {
-        return delay({ model: 'demo', actions: [], reply: `**[공지] 2027년 시무식 및 업무보고 시스템 전사 도입 안내**\n\n안녕하세요. 2027년 시무식을 아래와 같이 진행합니다.\n\n- 일시: 2027년 1월 4일(월) 오전 10시\n- 장소: 본사 대회의실\n- 내용: 대표이사 신년사, 2027년 업무보고 시스템 전 현장 도입 안내\n\n시무식 이후부터 **모든 현장에서 일일보고를 업무보고 시스템으로** 올립니다. 휴대폰에 앱 설치와 알림 켜기를 미리 해 주시면 당일 안내가 빨라집니다.\n\n${note}` });
+        return delay({ model: 'demo', actions: [], reply: `**[공지] 2027년 시무식 및 SD오피스 전사 도입 안내**\n\n안녕하세요. 2027년 시무식을 아래와 같이 진행합니다.\n\n- 일시: 2027년 1월 4일(월) 오전 10시\n- 장소: 본사 대회의실\n- 내용: 대표이사 신년사, 2027년 SD오피스 전 현장 도입 안내\n\n시무식 이후부터 **모든 현장에서 일일보고를 SD오피스으로** 올립니다. 휴대폰에 앱 설치와 알림 켜기를 미리 해 주시면 당일 안내가 빨라집니다.\n\n${note}` });
       }
       const sites = ctx.sites().filter((s) => !s.archived);
       return delay({ model: 'demo', actions: [], reply: `시스템 기록을 찾아 정리해 드립니다. 예를 들면 이런 일을 할 수 있습니다.\n\n- 일일·주간보고 작성 현황, 안 쓴 사람\n- 현장별·사람별 보고 요약 (진행 중 현장 ${sites.length}곳)\n- 대표님 지시사항 처리 상태\n- 캘린더 일정·휴가자 정리\n- 공지·안내문 초안\n- 채팅방 인원 넣기·빼기, 일정 등록 (제안 → [실행])\n\n${note}` });

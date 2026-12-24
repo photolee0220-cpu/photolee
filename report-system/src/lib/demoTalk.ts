@@ -159,7 +159,7 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
         acks: Object.fromEntries(allIds.slice(0, Math.ceil(allIds.length * 0.5)).map((id) => [id, ago(60 * 19)])),
       },
       {
-        id: 'nt_2', title: '업무보고 시스템으로 소통 채널 통일', authorId: ceo ?? '', createdAt: ago(60 * 24 * 3), updatedAt: ago(60 * 24 * 3), requireAck: false, pinned: false,
+        id: 'nt_2', title: 'SD오피스로 소통 채널 통일', authorId: ceo ?? '', createdAt: ago(60 * 24 * 3), updatedAt: ago(60 * 24 * 3), requireAck: false, pinned: false,
         body: '앞으로 업무 연락은 이 시스템의 채팅방으로 통일합니다. 텔레그램·카카오톡 업무방은 이번 달까지만 사용합니다.',
         reads: Object.fromEntries(allIds.map((id) => [id, ago(60 * 24 * 2)])), acks: {},
       },

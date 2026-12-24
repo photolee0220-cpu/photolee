@@ -43,7 +43,7 @@ export function AdminPage() {
           <Logo size={34} />
           <div className="flex-1 leading-tight">
             <p className="text-[15px] font-bold">관리자 페이지</p>
-            <p className="text-[12px] text-ink-3">사닥다리 업무보고 시스템</p>
+            <p className="text-[12px] text-ink-3">SD오피스 · 사닥다리종합건설</p>
           </div>
           <Button size="sm" tone="ghost" onClick={() => setView(defaultView(me))}><ArrowLeft size={15} />보고 화면으로</Button>
         </div>
@@ -615,7 +615,7 @@ function MemberForm({ member, onClose }: { member: Member | null; onClose(): voi
   };
 
   if (created) {
-    const text = `[사닥다리 업무보고 시스템]\n접속 주소: ${location.origin}${location.pathname}\n아이디: ${created.username}\n임시 비밀번호: ${created.password}\n처음 로그인하면 비밀번호를 바꿔주세요.`;
+    const text = `[SD오피스 · 사닥다리종합건설]\n접속 주소: ${location.origin}${location.pathname}\n아이디: ${created.username}\n임시 비밀번호: ${created.password}\n처음 로그인하면 비밀번호를 바꿔주세요.`;
     return (
       <Modal open onClose={onClose} title="계정을 만들었습니다" footer={<>
         <Button onClick={() => navigator.clipboard?.writeText(text).catch(() => undefined)}>안내문 복사</Button>

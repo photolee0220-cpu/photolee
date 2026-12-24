@@ -245,7 +245,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Logo size={44} />
             <div className="min-w-0 leading-tight">
               <p className="truncate text-[15px] font-bold tracking-[-0.02em]">사닥다리종합건설</p>
-              <p className="mt-0.5 text-[12.5px] font-medium text-ink-3">업무보고 시스템</p>
+              <p className="mt-0.5 text-[12.5px] font-medium text-ink-3">SD오피스</p>
             </div>
           </div>
           <div className="px-3">
