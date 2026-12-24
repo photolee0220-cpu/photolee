@@ -102,6 +102,24 @@ async function send(db: SupabaseClient, memberIds: string[], payload: Payload, k
 /** 회사 유튜브 채널의 최근 영상 (채널 RSS). 한 시간 동안은 저장해 둔 목록을 쓴다 */
 type Video = { id: string; title: string; published: string; thumbnail: string };
 const unesc = (t: string) => t.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+/** 피드 대신 채널 동영상 페이지에서 최근 영상 (영상 번호·제목만, 올린 날짜는 없음) */
+async function youtubePage(channelId: string): Promise<Video[]> {
+  try {
+    const html = await (await fetch(`https://www.youtube.com/channel/${channelId}/videos`, { headers: { 'Accept-Language': 'ko', 'User-Agent': 'Mozilla/5.0' } })).text();
+    const out: Video[] = [];
+    const seen = new Set<string>();
+    for (const m of html.matchAll(/"videoRenderer":\{"videoId":"([\w-]{11})"[\s\S]{0,1500}?"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/g)) {
+      if (seen.has(m[1])) continue;
+      seen.add(m[1]);
+      let title = m[2];
+      try { title = JSON.parse(`"${m[2]}"`); } catch { /* 그대로 */ }
+      out.push({ id: m[1], title, published: '', thumbnail: `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg` });
+      if (out.length >= 15) break;
+    }
+    return out;
+  } catch { return []; }
+}
+
 async function youtube(db: SupabaseClient, channelUrl: string): Promise<{ videos: Video[] } | { error: string }> {
   const u = channelUrl.trim();
   if (!/^https:\/\/(www\.|m\.)?youtube\.com\/[@A-Za-z0-9_.\/-]+$/.test(u)) return { error: '유튜브 채널 주소가 맞지 않습니다.' };
@@ -117,13 +135,21 @@ async function youtube(db: SupabaseClient, channelUrl: string): Promise<{ videos
       channelId = page.match(/"(?:externalId|channelId)":"(UC[\w-]{22})"/)?.[1] ?? page.match(/channel\/(UC[\w-]{22})/)?.[1];
     }
     if (!channelId) throw new Error('no channel id');
-    const xml = await (await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`)).text();
-    const videos: Video[] = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(([, e]) => ({
+    const res = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    const xml = res.ok ? await res.text() : '';
+    let videos: Video[] = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(([, e]) => ({
       id: e.match(/<yt:videoId>([^<]+)<\/yt:videoId>/)?.[1] ?? '',
       title: unesc(e.match(/<title>([^<]*)<\/title>/)?.[1] ?? ''),
       published: e.match(/<published>([^<]+)<\/published>/)?.[1] ?? '',
       thumbnail: e.match(/<media:thumbnail url="([^"]+)"/)?.[1] ?? '',
     })).filter((v) => v.id);
+    // 피드가 비면(유튜브가 가끔 빈 응답·오류를 줌) 채널의 동영상 페이지에서 목록을 읽는다
+    if (!videos.length) videos = await youtubePage(channelId);
+    // 그래도 비면 예전에 받아 둔 목록을 지키고(덮어쓰지 않음) 그것을 보여 준다
+    if (!videos.length) {
+      if (c?.videos?.length) return { videos: c.videos };
+      return { error: '유튜브에서 영상 목록을 가져오지 못했습니다. 잠시 뒤 다시 열어 주세요.' };
+    }
     await db.from('app_settings').upsert({ key: 'youtube_cache', value: { url: u, at: Date.now(), channelId, videos } });
     return { videos };
   } catch {
