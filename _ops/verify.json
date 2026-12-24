@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-24T07:56:18Z",
+  "at": "2026-12-24T08:01:53Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -184,7 +184,7 @@
     {
       "check": "백업 만들기",
       "ok": true,
-      "detail": "최신 백업 1005053바이트"
+      "detail": "최신 백업 1007429바이트"
     },
     {
       "check": "알림 서버: 서명 키",
@@ -419,7 +419,7 @@
     {
       "check": "저장 용량",
       "ok": true,
-      "detail": "{\"db_mb\":42.8,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":96,\"mb\":33}},\"files_mb\":50.4,\"backups\":{\"auto\":3,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-24T07:54:50.55725+00:00\",\"daily_reports\":458,\"entries\":445,\"chat_messages\":33,\"site_docs\":{\"total\":1,\"from_chat\":1,\"by_category\":{\"공사일보\":1},\"chat_files_missing\":0},\"doc_deletions\":0,\"data_exports\":0}"
+      "detail": "{\"db_mb\":43,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":96,\"mb\":33}},\"files_mb\":50.4,\"backups\":{\"auto\":3,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-24T07:58:23.966377+00:00\",\"daily_reports\":459,\"entries\":445,\"chat_messages\":33,\"site_docs\":{\"total\":1,\"from_chat\":1,\"by_category\":{\"공사일보\":1},\"chat_files_missing\":0},\"doc_deletions\":0,\"data_exports\":0}"
     },
     {
       "check": "현장 자료 내려받기: 현장 채팅 파일 읽기",
@@ -724,7 +724,7 @@
     {
       "check": "사업성: 반경 1km 실거래",
       "ok": true,
-      "detail": "동 6곳 · 거래 384건 · 거리 있음 23 · 최대 거리 951m · 준공연도 있음 377"
+      "detail": "동 6곳 · 거래 377건 · 거리 있음 26 · 최대 거리 959m · 준공연도 있음 375"
     },
     {
       "check": "사업성: 단독·다가구 실거래",
@@ -753,8 +753,8 @@
     },
     {
       "check": "사업성: 뉴스·법령 모으기",
-      "ok": true,
-      "detail": "{\"queries\":40,\"found\":351,\"added\":176,\"failed\":0}"
+      "ok": false,
+      "detail": "{\"queries\":40,\"found\":0,\"added\":0,\"failed\":0}"
     },
     {
       "check": "사업성: 법령 개정 감시",
