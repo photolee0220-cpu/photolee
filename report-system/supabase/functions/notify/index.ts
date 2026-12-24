@@ -125,7 +125,7 @@ async function youtube(db: SupabaseClient, channelUrl: string): Promise<{ videos
   if (!/^https:\/\/(www\.|m\.)?youtube\.com\/[@A-Za-z0-9_.\/-]+$/.test(u)) return { error: '유튜브 채널 주소가 맞지 않습니다.' };
   const { data: cache } = await db.from('app_settings').select('value').eq('key', 'youtube_cache').maybeSingle();
   const c = cache?.value as { url?: string; at?: number; channelId?: string; videos?: Video[] } | undefined;
-  if (c?.url === u && c.videos && Date.now() - (c.at ?? 0) < 3600000) return { videos: c.videos };
+  if (c?.url === u && c.videos?.length && Date.now() - (c.at ?? 0) < 3600000) return { videos: c.videos };
   try {
     let channelId = c?.url === u ? c.channelId : undefined;
     const direct = u.match(/\/channel\/(UC[\w-]{22})/);
