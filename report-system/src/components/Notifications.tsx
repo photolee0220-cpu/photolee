@@ -116,7 +116,7 @@ function NotificationSettings({ onClose }: { onClose(): void }) {
             <p className="flex items-center gap-2 font-semibold text-ink"><Smartphone size={17} />아이폰은 홈 화면에 추가해야 알림을 받을 수 있습니다</p>
             <ol className="list-decimal space-y-0.5 pl-5 text-[13.5px]">
               <li>사파리 아래쪽 <b>공유</b> 버튼 → <b>홈 화면에 추가</b></li>
-              <li>홈 화면에 생긴 <b>SD오피스</b> 아이콘으로 열기 (예전에 설치했다면 이름이 <b>업무보고</b>로 보일 수 있음)</li>
+              <li>홈 화면에 생긴 <b>SD오피스</b> 아이콘으로 열기</li>
               <li>다시 이 알림 창에서 <b>알림 켜기</b> (iOS 16.4 이상)</li>
             </ol>
           </div>
@@ -188,7 +188,7 @@ export function NotificationGate() {
               <p className="flex items-center gap-2 font-semibold text-ink"><Smartphone size={17} />아이폰은 먼저 홈 화면에 추가해야 합니다</p>
               <ol className="list-decimal space-y-0.5 pl-5 text-[13.5px]">
                 <li>사파리 아래쪽 <b>공유</b> 버튼 → <b>홈 화면에 추가</b></li>
-                <li>홈 화면에 생긴 <b>SD오피스</b> 아이콘으로 열기 (예전에 설치했다면 이름이 <b>업무보고</b>로 보일 수 있음)</li>
+                <li>홈 화면에 생긴 <b>SD오피스</b> 아이콘으로 열기</li>
                 <li>로그인하면 이 창이 다시 뜹니다 → <b>알림 켜기</b></li>
               </ol>
             </div>
