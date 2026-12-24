@@ -506,31 +506,36 @@ export function DailyBoard({ date, data, reload, scope = { kind: 'company' } }: 
   const hq = count(of('hq'));
   const site = count(of('site'));
   const all = count(people);
-  const away = people.filter((m) => { const st = statusOf(data, m.id); return st && st.kind !== 'half'; });
   const dow = dowOf(date);
   // 고른 탭이 없거나 볼 사람이 없는 탭이면, 내 소속 탭(또는 사람이 있는 탭)으로
   let tab: BoardTab = saved ?? (affiliationOf(me) === 'site' && writesDaily(me) ? 'site' : 'hq');
   if (!of(tab).length && of(tab === 'hq' ? 'site' : 'hq').length) tab = tab === 'hq' ? 'site' : 'hq';
   const team = scope.kind === 'team';
+  // 위 요약은 고른 탭(본사·현장) 사람만 센다. 부서 화면(탭 없음)은 전체
+  const cur = team ? all : tab === 'hq' ? hq : site;
+  const curPeople = team ? people : of(tab);
+  const away = curPeople.filter((m) => { const st = statusOf(data, m.id); return st && st.kind !== 'half'; });
+  const curLabel = team ? '' : tab === 'hq' ? '본사 ' : '현장 ';
 
   return (
     <div>
       <Card className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3 p-4">
         <div>
-          <p className="text-[12.5px] font-bold text-ink-3">{dayLabel(date)} 작성</p>
-          <p className="mt-1 text-[24px] font-extrabold tabular leading-none">{all.done}<span className="text-[14px] font-bold text-ink-3"> / {isWorkday(date) ? `${all.expected}명` : '선택'}</span></p>
+          <p className="text-[12.5px] font-bold text-ink-3">{dayLabel(date)} {curLabel}작성</p>
+          <p className="mt-1 text-[24px] font-extrabold tabular leading-none">{cur.done}<span className="text-[14px] font-bold text-ink-3"> / {isWorkday(date) ? `${cur.expected}명` : '선택'}</span></p>
+          {!team && isWorkday(date) && <p className="mt-1 text-[11.5px] text-ink-3 tabular">전체 {all.done} / {all.expected}명</p>}
         </div>
         <div className="min-w-0 flex-1 space-y-1.5">
           {!isWorkday(date) ? (
             <p className="text-[13px] text-ink-3">{dow === 6 ? '토요일은 쓴 사람만 표시합니다 (미작성으로 세지 않음)' : '일요일은 작성하지 않는 날입니다'}</p>
-          ) : all.missing.length ? (
+          ) : cur.missing.length ? (
             <div className="flex flex-wrap items-center gap-1">
-              <span className="mr-0.5 text-[12px] font-semibold text-ink-3">미작성</span>
-              {all.missing.map((m) => (
+              <span className="mr-0.5 text-[12px] font-semibold text-ink-3">{curLabel}미작성 {cur.missing.length}명</span>
+              {cur.missing.map((m) => (
                 <button key={m.id} onClick={() => !team && openDrawer({ type: 'person', id: m.id })} className="rounded-md bg-sunken px-1.5 py-0.5 text-[12px] font-semibold text-ink-2 hover:bg-line">{m.name}</button>
               ))}
             </div>
-          ) : <p className="text-[13px] font-semibold text-ok">{all.expected ? '모두 작성했습니다' : '작성 대상이 없습니다'}</p>}
+          ) : <p className="text-[13px] font-semibold text-ok">{cur.expected ? `${curLabel}모두 작성했습니다` : `${curLabel}작성 대상이 없습니다`}</p>}
           {away.length > 0 && (
             <div className="flex flex-wrap items-center gap-1">
               <span className="mr-0.5 text-[12px] font-semibold text-ink-3">근무 상태</span>
