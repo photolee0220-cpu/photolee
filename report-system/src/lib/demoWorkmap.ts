@@ -1,6 +1,6 @@
 import { ApiError, newId } from './api';
 import type { Department, Member, WeekId } from './types';
-import { isOwner, type Grade, type IdeaLevel, type WorkAnalysis, type WorkIdea, type WorkmapApi, type WorkRun } from './workmapTypes';
+import { MIN_WEEKS, isOwner, type Grade, type IdeaLevel, type WorkAnalysis, type WorkFeature, type WorkIdea, type WorkJob, type WorkmapApi, type WorkPlan, type WorkQuery, type WorkRun } from './workmapTypes';
 import { shiftWeek } from './week';
 
 /** 체험판 업무 분석: AI 대신 정해진 견본 분석을 보여 준다 (부서 이름으로 고른다) */
@@ -129,7 +129,7 @@ const RICH: Partial<WorkAnalysis> = {
       steps: ['이번 주: 프롬프트를 공무 담당 2명에게 공유해 써 보기', '반응이 좋으면 시스템 채팅방에 "수급 정리" 버튼으로 개발'], hoursSaved: 1, savingsBasis: '주 3회 × 20분 정리', errorReduction: '미확정 물량 놓침 방지', risks: '대화에 단가 등 민감 정보가 있으면 회사 계정으로만 사용', kpi: '타설 전날 수급 미확정 건 0건' },
   ],
   humanTasks: [{ task: '협력업체 협의·조율', reason: '현장 상황 판단과 협상, 관계 유지가 핵심이라 사람이 해야 함' }, { task: '기성 지급 최종 승인', reason: '금전 책임이 따르는 결정' }],
-  ceoPoints: ['기성 대조 자동화는 금전 리스크를 줄이는 효과가 커서 1순위 추천 (개발 2주)', '공정회의 자료 자동화 후 공무 인력 주 6시간을 현장 지원으로 돌릴 수 있음', '현장 일일보고 품질이 자동화 효과를 좌우함 → 보고 양식 통일 필요'],
+  ceoPoints: ['기성 대조 자동화는 금전 리스크를 줄이는 효과가 커서 1순위 추천 (개발 2주)', '공정회의 자료 자동화 후 공무 인력 주 6시간을 현장 지원으로 돌릴 수 있음'],
   questions: ['기성 서류는 주로 PDF인가요, 엑셀인가요?', '공정회의 자료 양식이 현장마다 다른가요?'],
 };
 
@@ -162,6 +162,39 @@ export function createDemoWorkmap(ctx: { me(): Member; departments(): Department
   const run = (w: WeekId) => depts().map((d) => analyze(w, d, weekIndex(w))).filter(Boolean) as WorkAnalysis[];
   const delay = <T,>(v: T, ms = 60) => new Promise<T>((r) => setTimeout(() => r(v), ms));
 
+  const J = `${ctx.key}-workjobs`;
+  const weeksOf = (q: WorkQuery) => Math.max(0, Math.round((Date.parse(`${q.to}T00:00:00Z`) - Date.parse(`${q.from}T00:00:00Z`)) / (7 * 86400000)) + (new Date(`${q.to}T00:00:00Z`).getUTCDay() === 0 ? 0 : 1));
+  const chosen = (q: { departmentIds: string[] }) => depts().filter((d) => !q.departmentIds.length || q.departmentIds.includes(d.id));
+  const planOf = (q: WorkQuery): WorkPlan => {
+    const weeks = weeksOf(q);
+    const departments = chosen(q).map((d) => {
+      const s = SAMPLES.find((x) => x.match.test(d.name));
+      const reports = s ? Math.round(s.reports * weeks * 0.9) : 2;
+      return { id: d.id, name: d.name, reports, weeks: s ? weeks : 1, skip: reports < 4 ? `보고가 적어 건너뜀 (${reports}건)` : null };
+    });
+    const active = departments.filter((d) => !d.skip).length;
+    const done = read<WorkJob[]>(J, []).filter((j) => j.status === 'done').length;
+    const newDigests = done ? active * Math.max(0, weeks - 4) : active * weeks;
+    return { from: q.from, to: q.to, weeks, departments, newDigests, reusedDigests: active * weeks - newDigests, model: q.deep ? 'claude-opus-5-5' : 'claude-sonnet-5-5',
+      estimateKrw: Math.ceil(newDigests * 2 + active * (q.deep ? 160 : 55)), leftKrw: Math.max(0, read<number>(`${ctx.key}-aibudget`, 10000) - 6840) };
+  };
+  const periodResults = (j: WorkJob): WorkAnalysis[] => chosen(j).map((d) => {
+    const a = analyze(j.id, d, 0);
+    if (!a) return null;
+    const weeks = weeksOf({ from: j.from, to: j.to, departmentIds: [], deep: false });
+    const tasks = a.tasks ?? a.recurring.map((r) => ({ task: r.task, category: a.categories[0]?.name ?? '', times: r.times, evidence: r.note, tools: [], output: '', hoursPerWeek: r.times, replaceability: 'partial' as const, score: 50, reason: r.note }));
+    // 이미 있는 기능으로 되는 일 예시
+    const ideas = a.ideas.map((i) => (i.task === '작업 사진 정리' ? { ...i, existingFeature: '자료실 > 사진 모아 보기 (현장·날짜별로 이미 모여 있음)', how: '사진을 새로 분류하지 말고 자료실의 사진 모아 보기에서 현장·날짜로 찾아 씁니다.', system: '' } : i));
+    return { ...a, ideas, issues: [], weekId: j.id, reportCount: a.reportCount * weeks, categories: [], recurring: [], tasks: tasks.map((t) => ({ ...t, times: t.times * Math.max(1, weeks - 1), weeks: Math.max(2, weeks - 1) })) };
+  }).filter((x) => x && x.reportCount >= 4) as WorkAnalysis[];
+  const demoFeatures = (res: WorkAnalysis[]): WorkFeature[] => {
+    const name = (id: string) => depts().find((d) => d.id === id)?.name ?? '';
+    return res.flatMap((a) => a.ideas.filter((i) => i.level !== 'human' && i.system && !i.existingFeature).map((i) => ({
+      title: i.title || i.task, where: i.system.split('/')[0].replace(/^화면:\s*/, '').trim(), input: '', does: i.how, output: '', notify: '',
+      departments: [name(a.departmentId)], hoursSaved: i.hoursSaved ?? (i.impact === 'high' ? 3 : 1.5), effort: i.effort,
+    }))).sort((x, y) => y.hoursSaved - x.hoursSaved).slice(0, 8);
+  };
+
   const R = `${ctx.key}-workruns`;
   const runsOf = () => read<WorkRun[]>(R, []);
   const setRun = (r: WorkRun) => write(R, [...runsOf().filter((x) => x.weekId !== r.weekId), r]);
@@ -169,22 +202,34 @@ export function createDemoWorkmap(ctx: { me(): Member; departments(): Department
 
   return {
     async list() { guard(); return delay(read<WorkAnalysis[]>(A, []).sort((a, b) => b.weekId.localeCompare(a.weekId))); },
-    async ensureRecent() {
+    async jobs() {
       guard();
-      // 처음: 최근 4주를 바로 분석 (체험판은 견본이라 곧바로 끝난다)
-      for (const i of [0, 1, 2, 3]) {
-        const w = shiftWeek(ctx.reportWeek, -i);
-        if (runsOf().some((r) => r.weekId === w)) continue;
-        save(w);
-        setRun({ weekId: w, status: 'done', total: depts().length, done: depts().length, error: null, startedAt: new Date().toISOString() });
+      // 체험판: 시작하고 4초 뒤 끝난 것으로 (견본 결과)
+      const list = read<WorkJob[]>(J, []);
+      let changed = false;
+      for (const j of list) {
+        if ((j.status === 'running' || j.status === 'digesting') && Date.now() - Date.parse(j.createdAt) > 4000) {
+          const res = periodResults(j);
+          write(`${J}-${j.id}`, res);
+          Object.assign(j, { status: 'done', done: j.total, finishedAt: new Date().toISOString(), features: demoFeatures(res) });
+          changed = true;
+        } else if (j.status === 'digesting' && Date.now() - Date.parse(j.createdAt) > 1500) { j.status = 'running'; changed = true; }
       }
-      await delay(null);
+      if (changed) write(J, list);
+      return delay([...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
     },
-    async generate(weekId) {
+    async results(jobId) { guard(); return delay(read<WorkAnalysis[]>(`${J}-${jobId}`, [])); },
+    async plan(q) { guard(); return delay(planOf(q)); },
+    async start(q) {
       guard();
-      setRun({ weekId, status: 'running', total: depts().length, done: 0, error: null, startedAt: new Date().toISOString() });
-      await delay(null);
+      const p = planOf(q);
+      if (p.weeks < MIN_WEEKS) throw new ApiError(`분석 기간은 최소 ${MIN_WEEKS}주입니다.`);
+      const job: WorkJob = { id: newId('wj'), from: p.from, to: p.to, departmentIds: q.departmentIds, deep: q.deep, status: p.newDigests ? 'digesting' : 'running',
+        total: p.departments.filter((d) => !d.skip).length, done: 0, error: null, model: p.model, features: [], createdAt: new Date().toISOString(), finishedAt: null };
+      write(J, [job, ...read<WorkJob[]>(J, [])]);
+      return delay(job);
     },
+    async removeJob(id) { guard(); write(J, read<WorkJob[]>(J, []).filter((j) => j.id !== id)); await delay(null); },
     async runs() {
       guard();
       // 체험판: 시작하고 4초 뒤 끝난 것으로

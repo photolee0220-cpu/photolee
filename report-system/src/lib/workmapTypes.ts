@@ -16,6 +16,8 @@ export interface WorkCategory { name: string; count: number; examples: string[];
 /** 업무 목록 한 줄 (컨설팅 분석) */
 export interface WorkTask {
   task: string; category: string; times: number;
+  /** 기간 분석: 나온 주 수 */
+  weeks?: number;
   /** 보고 원문 인용 */
   evidence: string;
   tools: string[]; output: string;
@@ -56,6 +58,8 @@ export interface WorkIdeaSuggestion {
   errorReduction?: string;
   risks?: string;
   kpi?: string;
+  /** 새로 만들 필요 없이 SD오피스에 이미 있는 기능으로 되면 그 기능 이름 */
+  existingFeature?: string;
 }
 
 export interface WorkAnalysis {
@@ -103,20 +107,73 @@ export interface WorkIdea extends Partial<Pick<WorkIdeaSuggestion, 'title' | 'ap
   impact: Grade;
   status: IdeaStatus;
   note: string;
-  /** 어느 주 분석에서 담았나 */
+  /** 어느 주 분석에서 담았나 (기간 분석이면 기간 끝 날짜) */
   weekId: WeekId;
+  /** 기간 분석에서 담았으면 그 분석 */
+  jobId?: string;
   createdAt: string;
   updatedAt: string;
 }
 
+/* ───────────── 기간 분석 (요청할 때만, 최소 4주) ───────────── */
+
+/** 최소 분석 기간 (주) */
+export const MIN_WEEKS = 4;
+export const PERIOD_OPTIONS = [4, 8, 12];
+
+/** 분석 요청 */
+export interface WorkQuery {
+  /** 시작 월요일 · 끝 일요일 (YYYY-MM-DD) */
+  from: string;
+  to: string;
+  /** 비우면 전체 부서 */
+  departmentIds: string[];
+  /** 정밀 분석 (Opus). 기본은 Sonnet */
+  deep: boolean;
+}
+
+/** 분석 전 미리보기: 부서별 보고 수 · 건너뛸 부서 · 예상 비용 */
+export interface WorkPlan {
+  from: string; to: string; weeks: number;
+  departments: { id: string; name: string; reports: number; weeks: number; skip: string | null }[];
+  /** 새로 요약할 주 (부서 × 주) · 이미 요약해 둔 주 */
+  newDigests: number; reusedDigests: number;
+  model: string;
+  estimateKrw: number;
+  /** 이번 달 남은 예산 (원) */
+  leftKrw: number;
+}
+
+/** SD오피스에 만들면 좋은 기능 (여러 부서의 시스템 개선안을 합친 것) */
+export interface WorkFeature {
+  title: string;
+  /** 붙일 화면 · 넣는 것 · 시스템이 하는 일 · 결과 · 알림 */
+  where: string; input: string; does: string; output: string; notify: string;
+  departments: string[];
+  hoursSaved: number;
+  effort: Grade;
+}
+
+export type WorkJobStatus = 'digesting' | 'running' | 'done' | 'error';
+/** 기간 분석 한 번 */
+export interface WorkJob {
+  id: string; from: string; to: string; departmentIds: string[]; deep: boolean;
+  status: WorkJobStatus; total: number; done: number; error: string | null;
+  model: string | null; features: WorkFeature[]; createdAt: string; finishedAt: string | null;
+}
+
 export interface WorkmapApi {
-  /** 저장된 분석 전부 (최근 것부터) */
+  /** 기간 분석 목록 (최근 것부터) · 진행 중이면 결과를 모으러 간다 */
+  jobs(): Promise<WorkJob[]>;
+  /** 그 분석의 부서별 결과 */
+  results(jobId: string): Promise<WorkAnalysis[]>;
+  /** 분석 전 미리보기 (AI를 쓰지 않음) */
+  plan(q: WorkQuery): Promise<WorkPlan>;
+  /** 분석 시작 (뒤에서 진행) */
+  start(q: WorkQuery): Promise<WorkJob>;
+  removeJob(id: string): Promise<void>;
+  /** (예전) 주간 분석 */
   list(): Promise<WorkAnalysis[]>;
-  /** 최근 4주 중 아직 분석하지 않은 주를 분석 시작 */
-  ensureRecent(): Promise<void>;
-  /** 그 주를 (다시) 분석 시작. 결과는 뒤에서 만들어진다 */
-  generate(weekId: WeekId): Promise<void>;
-  /** 진행 상태 (진행 중이면 결과를 모으러 간다) */
   runs(): Promise<WorkRun[]>;
   /** 이번 달 AI 사용액과 예산 (원) */
   budget(): Promise<AiBudget>;

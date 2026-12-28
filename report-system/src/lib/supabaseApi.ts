@@ -6,10 +6,10 @@ import { createSupabaseIssues } from './supabaseIssues';
 import { createSupabaseCafe } from './supabaseCafe';
 import { createSupabaseFeasibility, createSupabaseNews } from './supabaseFeasibility';
 import { parseSummary } from './summary';
-import { currentWeekId, shiftWeek, todayIso } from './week';
+import { todayIso } from './week';
 import { checkAttachable, extOf, triggerDownload } from './fileTypes';
 import type { AiSummary, AppSettings, Attachment, CalendarEvent, Comment, DailyComment, DailyPhoto, DailyReport, DayStatus, Department, Directive, Entry, Grant, MemoData, Member, Photo, QuickLink, Site, SiteSummary, Snapshot, StageDef, YouTubeVideo } from './types';
-import type { WorkAnalysis, WorkIdea, WorkRun } from './workmapTypes';
+import type { WorkAnalysis, WorkIdea, WorkJob, WorkRun } from './workmapTypes';
 import type { Briefing } from './briefingTypes';
 
 const BUCKET = 'site-photos';
@@ -504,8 +504,14 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
       const toIdea = (r: Row): WorkIdea => ({
         ...(r.extra ?? {}),
         id: r.id, departmentId: r.department_id, task: r.task, level: r.level, how: r.how, system: r.system, effort: r.effort, impact: r.impact,
-        status: r.status, note: r.note ?? '', weekId: r.week_id ?? '', createdAt: r.created_at, updatedAt: r.updated_at,
+        status: r.status, note: r.note ?? '', weekId: r.week_id ?? '', jobId: r.job_id ?? undefined, createdAt: r.created_at, updatedAt: r.updated_at,
       });
+      const toJob = (r: Row): WorkJob => ({
+        id: r.id, from: r.period_from, to: r.period_to, departmentIds: r.department_ids ?? [], deep: !!r.deep, status: r.status,
+        total: Number(r.total ?? 0), done: Number(r.done ?? 0), error: r.error ?? null, model: r.model ?? null, features: r.features ?? [],
+        createdAt: r.created_at, finishedAt: r.finished_at ?? null,
+      });
+      const readJobs = async () => (check(await sb.from('work_jobs').select('*').order('created_at', { ascending: false }).limit(30)) as Row[]).map(toJob);
       const call = async (body: Record<string, unknown>) => {
         const { data, error } = await sb.functions.invoke('weekly-summary', { body });
         if (error) {
@@ -516,23 +522,24 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
         if (data?.error) throw new ApiError(data.error);
         return data;
       };
-      const lastMonday = () => { const w = currentWeekId(); return new Date().getDay() === 1 ? w : shiftWeek(w, -1); };
       const readRuns = async () => (check(await sb.from('work_runs').select('week_id, status, total, done, error, started_at').order('week_id', { ascending: false })) as Row[])
         .map((r): WorkRun => ({ weekId: r.week_id, status: r.status, total: r.total, done: r.done, error: r.error, startedAt: r.started_at }));
       return {
         async list() {
           return (check(await sb.from('work_analyses').select('*').order('week_id', { ascending: false })) as Row[]).map(toAnalysis);
         },
-        async ensureRecent() {
-          const weeks = [0, 1, 2, 3].map((i) => shiftWeek(lastMonday(), -i));
-          const runs = await readRuns();
-          const have = new Set(runs.map((r) => r.weekId));
-          // 예산이 모자라 쉬었던 주는 달이 바뀌면(한국 시간) 다시 분석한다
-          const monthKst = (iso: string) => new Date(Date.parse(iso) + 9 * 3600000).toISOString().slice(0, 7);
-          const retry = runs.filter((r) => weeks.includes(r.weekId) && r.status === 'error' && /예산/.test(r.error ?? '') && monthKst(r.startedAt) !== monthKst(new Date().toISOString())).map((r) => r.weekId);
-          for (const w of [...weeks.filter((x) => !have.has(x)), ...retry]) await call({ mode: 'workmap', weekId: w });
+        // 기간 분석: 요청할 때만 (최소 4주). 진행 중이면 결과를 모으러 간다
+        async jobs() {
+          const jobs = await readJobs();
+          if (jobs.some((j) => j.status === 'digesting' || j.status === 'running')) { await call({ mode: 'workmap-collect' }).catch(() => undefined); return readJobs(); }
+          return jobs;
         },
-        async generate(weekId) { await call({ mode: 'workmap', weekId }); },
+        async results(jobId) {
+          return (check(await sb.from('work_job_results').select('*').eq('job_id', jobId)) as Row[]).map((r) => ({ ...toAnalysis({ ...r, week_id: jobId }), categories: [], recurring: [] }));
+        },
+        async plan(q) { return (await call({ mode: 'workmap-plan', ...q })).plan; },
+        async start(q) { return toJob((await call({ mode: 'workmap-start', ...q })).job); },
+        async removeJob(id) { check(await sb.from('work_jobs').delete().eq('id', id)); },
         async runs() {
           const runs = await readRuns();
           if (runs.some((r) => r.status === 'running')) { await call({ mode: 'workmap-collect' }).catch(() => undefined); return readRuns(); }
@@ -561,7 +568,7 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
         async saveIdea(i) {
           const { title, approach, asIs, toBe, toolPrompt, steps, hoursSaved, savingsBasis, errorReduction, risks, kpi } = i;
           const row = { department_id: i.departmentId, task: i.task, level: i.level, how: i.how, system: i.system, effort: i.effort, impact: i.impact,
-            status: i.status, note: i.note, week_id: i.weekId || null, updated_at: new Date().toISOString(),
+            status: i.status, note: i.note, week_id: /^\d{4}-\d{2}-\d{2}$/.test(i.weekId) ? i.weekId : null, job_id: i.jobId ?? null, updated_at: new Date().toISOString(),
             extra: { title, approach, asIs, toBe, toolPrompt, steps, hoursSaved, savingsBasis, errorReduction, risks, kpi } };
           const r = i.id && isUuid(i.id)
             ? check(await sb.from('work_ideas').update(row).eq('id', i.id).select().single())

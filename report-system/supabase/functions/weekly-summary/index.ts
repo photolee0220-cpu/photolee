@@ -227,7 +227,13 @@ async function workmap(service: Db, body: Record<string, unknown>, authHeader: s
   if (!apiKey) return json({ error: 'AI용 API 키가 아직 설정되지 않았습니다.' }, 503);
   const client = new Anthropic({ apiKey });
 
-  if (body.mode === 'workmap-collect') return json(await workmapCollect(service, client));
+  if (body.mode === 'workmap-collect') { const r = await workmapCollect(service, client); return json({ ...r, jobs: await collectPeriodJobs(service, client) }); }
+  if (body.mode === 'workmap-plan') { const p = await periodPlan(service, body); return 'error' in p ? json({ error: p.error }, 400) : json({ plan: p.plan }); }
+  if (body.mode === 'workmap-start') {
+    const { data: aiRow0 } = await service.from('app_settings').select('value').eq('key', 'ai_enabled').maybeSingle();
+    if ((aiRow0?.value as Record<string, boolean> | null)?.master === false) return json({ error: '관리자가 AI 기능을 꺼 두었습니다.' }, 403);
+    return periodStart(service, client, body);
+  }
 
   const weekId = String(body.weekId ?? '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(weekId) || new Date(`${weekId}T00:00:00Z`).getUTCDay() !== 1) return json({ error: '보고 주(월요일)가 맞지 않습니다.' }, 400);
@@ -375,6 +381,293 @@ async function workmapCollect(service: Db, client: Anthropic) {
     } catch (e) { console.error('workmap usage backfill', e instanceof Error ? e.message : e); }
   }
   return { runs: out };
+}
+
+/* ───────────── 업무 분석 3단계: 요청할 때만, 최소 4주 기간 분석 ───────────── */
+// 1) 주마다 부서 보고를 Haiku가 '한 일 목록'으로 줄여 work_digests에 보관 (한 번 만든 주는 다시 쓰지 않음, 보고 수가 바뀌면 다시)
+// 2) 기간 안의 요약을 모아 부서마다 한 번 본 분석 (기본 Sonnet, 정밀 분석만 Opus) — 둘 다 Message Batches(요금 절반)
+// 3) 끝나면 여러 부서의 'SD오피스 기능' 개선안을 하나의 목록으로 합친다 (작은 요청 한 번)
+// 보고 쓰는 방식이 아니라 부서의 실제 일을 줄이거나 대신할 방법만 찾는다
+
+const DIGEST_MODEL = 'claude-haiku-5-5';
+const PERIOD_MODEL = 'claude-sonnet-5-5';
+const DEEP_MODEL = 'claude-opus-5-5';
+const MIN_PERIOD_WEEKS = 4;
+const MIN_PERIOD_REPORTS = 4;
+
+const DIGEST_SYSTEM = `건설사 한 부서의 한 주치 보고(일일보고·주간보고) 원문을 읽고, 이 부서가 실제로 한 "일"만 짧은 목록으로 정리합니다.
+- 한 줄에 일 하나: 일 이름 | 이번 주 횟수 | 쓴 도구·문서(엑셀·한글·PDF·카톡·전화·현장 방문 등 보고에 나온 것만) | 결과물 | 걸린 점(지연·재작업·기다림·옮겨 적기, 있을 때만) | "짧은 원문 인용"
+- 일 이름은 구체적으로 씁니다 (예: 협력업체 기성 서류 검토, 레미콘 수급 확인, 감리 지적 사항 조치). 같은 일은 합치고 횟수를 셉니다.
+- 보고를 잘 썼는지, 양식, 성실도는 평가하지 않습니다. 사람 이름은 빼고 "담당"으로 씁니다.
+- 최대 25줄. 목록만 출력합니다.`;
+
+const PERIOD_SYSTEM = `당신은 건설업 전문 경영 컨설턴트이자 업무 자동화 설계자입니다.
+고객사는 교회 건축 전문 종합건설사입니다. 경영진은 부서마다 실제로 하는 일을 보고, 그 일을 더 빠르게 하거나 AI·시스템으로 대신할 방법을 찾아 실제로 바꾸려 합니다.
+
+## 입력
+한 부서의 여러 주(최소 4주) 업무 요약입니다. 각 주는 그 주 보고에서 뽑은 "한 일 목록"(일 | 횟수 | 도구 | 결과물 | 걸린 점 | 원문 인용)입니다.
+
+## 가장 중요한 규칙
+- 분석 대상은 "보고"가 아니라 보고에 적힌 "일"입니다. 보고 양식·보고 방법·보고 품질·보고 시간 단축·보고 통일 같은 제안은 절대 하지 마세요. 보고가 부실하다는 지적도 하지 마세요.
+- 여러 주에 걸쳐 반복되는 일을 먼저 봅니다. 한 번만 나온 일은 뒤로 미룹니다. times는 기간 전체 횟수, weeks는 나온 주 수입니다.
+- 모든 판단은 요약에 실제로 있는 일에 근거합니다. evidence에는 요약의 원문 인용을 그대로 씁니다. 없는 일을 만들어 내지 마세요.
+- 추상어 금지: "효율화", "AI 활용", "체계화", "디지털 전환"만 쓰지 말고 항상 무엇을(어떤 문서·데이터), 무엇으로, 언제, 결과물이 무엇인지 씁니다.
+- 사람 이름, 개인 평가는 쓰지 않습니다. 부서 단위로만 씁니다. 한국어, 간결한 보고서 문체.
+
+## 해결 방법 (approach)
+- system: SD오피스(사내 업무 시스템)에 새 기능을 만드는 방법. 만들 가치가 있으면 적극 제안합니다. system 칸에 "화면 위치 / 넣는 것 / 시스템·AI가 하는 일 / 결과 / 저장·알림"을 한 문단으로 씁니다.
+- external: 엑셀·Claude 같은 외부 도구를 쓰는 방법. toolPrompt에 직원이 그대로 복사해 쓸 한국어 프롬프트를 씁니다.
+- process: 일하는 순서·역할·양식(업무 서류)을 바꾸는 방법.
+- SD오피스에 이미 있는 기능으로 되면 새로 만들자고 하지 말고 existingFeature에 그 기능 이름을 쓰고 어떻게 쓰면 되는지 how에 씁니다. 해당 없으면 빈 문자열.
+- SD오피스에 지금 있는 기능: 일일보고(현장 사진), 주간 부서·현장 보고, 대표 지시사항, 캘린더, 부서·현장 채팅방·공지·안전방, 신규 교회건축 문의 카드, 자료실(회의록·공사일보·PDF 보관·내용 검색·AI 요약·질문), 이슈 기록(문제·해결 기록), AI 비서, 사업성 검토(토지·규모·실거래·수지표), 건설 뉴스, 내 메모·할 일 알림, 직원 복지(카페 예약), 푸시 알림, 예약 작업(정해진 시간 자동 실행). Claude API(문서·사진 읽기, 초안, 분류, 요약, 대조)를 붙일 수 있습니다.
+
+## 대체 가능성
+서류 작성·옮겨 적기·대조·정리·요약·분류·일정 계산·반복 안내는 full을 먼저 검토하고, 판단은 사람이 하되 준비를 AI가 하면 partial, 법적 책임·서명, 현장 지휘·위험 판단, 건축주·협력업체와의 신뢰·협상, 최종 금액 결정은 human.
+
+## 출력 (짧게, 중복 없이)
+- summary: 2~3문장. 이 부서 일의 구조, 가장 시간이 드는 반복 일, 먼저 바꿀 것.
+- replaceRate(%), hoursObserved(요약으로 확인되는 주간 업무 시간 추정), hoursSavable(개선안을 모두 적용하면 줄일 주간 시간). 보수적으로.
+- tasks: 업무 5~8개. task, category, times, weeks, evidence, tools, output, hoursPerWeek, replaceability, score(0~100), reason(한 문장).
+- ideas: 개선안 3~5개, 효과 큰 순서. task, title, level(replace/assist/human), approach, asIs, toBe, how, system, existingFeature, toolPrompt, steps(3~4개, 첫 단계는 이번 주에 할 수 있는 것), hoursSaved, savingsBasis(계산식), errorReduction, effort, impact, risks, kpi. 해당 없는 칸은 빈 문자열.
+- humanTasks: 사람이 계속 해야 하는 일 1~3개와 이유.
+- ceoPoints: 대표님께 보고·결정할 포인트 1~3개 (투자·인력 재배치·리스크).
+- questions: 부서에 확인할 질문 0~3개.`;
+
+const PERIOD_SCHEMA = obj({
+  summary: S, replaceRate: I, hoursObserved: N, hoursSavable: N,
+  tasks: { type: 'array', items: obj({
+    task: S, category: S, times: I, weeks: I, evidence: S, tools: SA, output: S, hoursPerWeek: N,
+    replaceability: { type: 'string', enum: ['full', 'partial', 'human'] }, score: I, reason: S,
+  }) },
+  ideas: { type: 'array', items: obj({
+    task: S, title: S, level: { type: 'string', enum: ['replace', 'assist', 'human'] },
+    approach: { type: 'string', enum: ['system', 'external', 'process'] },
+    asIs: S, toBe: S, how: S, system: S, existingFeature: S, toolPrompt: S, steps: SA,
+    hoursSaved: N, savingsBasis: S, errorReduction: S, effort: GRADE, impact: GRADE, risks: S, kpi: S,
+  }) },
+  humanTasks: { type: 'array', items: obj({ task: S, reason: S }) },
+  ceoPoints: SA,
+  questions: SA,
+});
+
+const FEATURE_SYSTEM = `여러 부서의 업무 분석에서 나온 "SD오피스 새 기능" 제안 목록입니다. 같은 기능이거나 하나로 만들 수 있는 것은 합쳐 3~8개의 기능 목록으로 정리합니다.
+- title: 기능 이름 (짧게). where: 붙일 화면. input: 사람이 넣는 것. does: 시스템·AI가 하는 일. output: 결과물. notify: 저장·알림 (없으면 빈 문자열).
+- departments: 도움 받는 부서 이름들. hoursSaved: 합친 주간 절감 시간. effort: 만들기 어려움(low/mid/high).
+- 효과가 크고 여러 부서에 쓰이는 것부터. 새로 지어내지 말고 받은 제안만 합칩니다. 한국어.`;
+const FEATURE_SCHEMA = obj({ features: { type: 'array', items: obj({
+  title: S, where: S, input: S, does: S, output: S, notify: S, departments: SA, hoursSaved: N, effort: GRADE,
+}) } });
+
+/** 그 날짜가 든 주의 월요일 (YYYY-MM-DD) */
+const mondayOf = (iso: string) => { const d = new Date(`${iso}T00:00:00Z`); const w = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - w); return d.toISOString().slice(0, 10); };
+const weekLabel = (m: string) => { const a = new Date(`${m}T00:00:00Z`), b = new Date(`${addDays(m, 6)}T00:00:00Z`); return `${a.getUTCMonth() + 1}/${a.getUTCDate()}~${b.getUTCMonth() + 1}/${b.getUTCDate()}`; };
+
+interface PeriodDept { id: string; name: string; perWeek: Map<string, string[]>; reports: number }
+/** 기간(월요일 ~ 일요일) 안의 부서별·주별 보고 원문. 주간보고는 그 다음 주 월요일에 쓰므로 한 주 뒤 것을 붙인다 */
+async function gatherPeriod(service: Db, fromIso: string, toIso: string, deptIds: string[]) {
+  const from = mondayOf(fromIso);
+  const lastMonday = mondayOf(toIso);
+  const weeks: string[] = [];
+  for (let w = from; w <= lastMonday; w = addDays(w, 7)) weeks.push(w);
+  const to = addDays(lastMonday, 6);
+  let dq = service.from('departments').select('id, name').eq('active', true).order('sort');
+  if (deptIds.length) dq = dq.in('id', deptIds);
+  const [{ data: depts }, { data: daily }, { data: entries }, { data: sites }] = await Promise.all([
+    dq,
+    service.from('daily_reports').select('date, department_id, site_id, content').gte('date', from).lte('date', to).eq('internal', false).neq('content', '').order('date').limit(20000),
+    service.from('entries').select('week_id, kind, department_id, site_id, content').gte('week_id', addDays(from, 7)).lte('week_id', addDays(lastMonday, 7)).eq('internal', false).neq('content', '').limit(20000),
+    service.from('sites').select('id, name'),
+  ]);
+  const siteName = new Map((sites ?? []).map((s) => [s.id, s.name]));
+  const out: PeriodDept[] = (depts ?? []).map((d) => ({ id: d.id, name: d.name, perWeek: new Map(weeks.map((w) => [w, [] as string[]])), reports: 0 }));
+  const byId = new Map(out.map((d) => [d.id, d]));
+  for (const r of daily ?? []) {
+    const d = byId.get(r.department_id); if (!d) continue;
+    const text = plainText(r.content); if (!text) continue;
+    d.perWeek.get(mondayOf(r.date))?.push(`[일일보고 ${r.date}${r.site_id ? ` · ${siteName.get(r.site_id) ?? '현장'}` : ''}]\n${text}`); d.reports++;
+  }
+  for (const e of entries ?? []) {
+    const d = byId.get(e.department_id); if (!d) continue;
+    const text = plainText(e.content); if (!text) continue;
+    d.perWeek.get(addDays(e.week_id, -7))?.push(`[주간보고${e.kind === 'site' && e.site_id ? ` · ${siteName.get(e.site_id) ?? '현장'}` : ' · 부서 업무'}]\n${text}`); d.reports++;
+  }
+  return { from, to, weeks, depts: out };
+}
+
+async function periodPlan(service: Db, body: Record<string, unknown>) {
+  const deptIds = Array.isArray(body.departmentIds) ? (body.departmentIds as unknown[]).map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x)) : [];
+  const fromIso = String(body.from ?? ''), toIso = String(body.to ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromIso) || !/^\d{4}-\d{2}-\d{2}$/.test(toIso) || fromIso > toIso) return { error: '분석 기간이 맞지 않습니다.' };
+  const g = await gatherPeriod(service, fromIso, toIso, deptIds);
+  if (g.weeks.length < MIN_PERIOD_WEEKS) return { error: `분석 기간은 최소 ${MIN_PERIOD_WEEKS}주입니다 (지금 ${g.weeks.length}주).` };
+  if (g.weeks.length > 26) return { error: '한 번에 26주(약 6개월)까지 분석할 수 있습니다.' };
+  const { data: have } = await service.from('work_digests').select('department_id, week_id, report_count, digest').in('department_id', g.depts.map((d) => d.id)).in('week_id', g.weeks);
+  const dig = new Map((have ?? []).map((x) => [`${x.department_id}|${x.week_id}`, x]));
+  const deep = body.deep === true;
+  const model = deep ? DEEP_MODEL : PERIOD_MODEL;
+  const missing: { dept: PeriodDept; week: string; lines: string[] }[] = [];
+  let reused = 0;
+  let inAnalysis = 0;
+  const departments = g.depts.map((d) => {
+    const weeksWith = [...d.perWeek.values()].filter((l) => l.length).length;
+    const skip = d.reports < MIN_PERIOD_REPORTS ? `보고가 적어 건너뜀 (${d.reports}건)` : null;
+    if (!skip) {
+      for (const [w, lines] of d.perWeek) {
+        if (!lines.length) continue;
+        const x = dig.get(`${d.id}|${w}`);
+        if (x && x.report_count === lines.length) { reused++; inAnalysis += x.digest.length / 1.2; } else { missing.push({ dept: d, week: w, lines }); inAnalysis += 1500 / 1.2; }
+      }
+    }
+    return { id: d.id, name: d.name, reports: d.reports, weeks: weeksWith, skip };
+  });
+  const active = departments.filter((d) => !d.skip);
+  const digestIn = missing.reduce((n, m) => n + Math.min(60_000, m.lines.join('\n').length) / 1.2 + 500, 0);
+  const estUsd = costUsd(DIGEST_MODEL, digestIn, missing.length * 700, true)
+    + costUsd(model, inAnalysis + active.length * 3500, active.length * (deep ? 14000 : 6000), true)
+    + (active.length > 1 ? costUsd(PERIOD_MODEL, 3000, 2500) : 0);
+  const budget = await budgetState(service);
+  return {
+    plan: {
+      from: g.from, to: g.to, weeks: g.weeks.length, departments, newDigests: missing.length, reusedDigests: reused, model,
+      estimateKrw: Math.ceil(estUsd * budget.krwPerUsd), leftKrw: Math.max(0, Math.floor((budget.capUsd - budget.spentUsd) * budget.krwPerUsd)),
+    },
+    g, missing, estUsd, budget, deep, model, active, deptIds,
+  };
+}
+
+async function periodStart(service: Db, client: Anthropic, body: Record<string, unknown>): Promise<Response> {
+  const p = await periodPlan(service, body);
+  if ('error' in p) return json({ error: p.error }, 400);
+  if (!p.active.length) return json({ error: `기간 안에 보고가 ${MIN_PERIOD_REPORTS}건 이상인 부서가 없습니다.` }, 400);
+  if (p.budget.spentUsd + p.estUsd > p.budget.capUsd) return json({ error: `이번 달 AI 예산이 모자랍니다. 예상 ${p.plan.estimateKrw.toLocaleString('ko-KR')}원 · 남은 예산 ${p.plan.leftKrw.toLocaleString('ko-KR')}원. 예산을 늘리거나 기간·부서를 줄여 주세요.` }, 402);
+  const { data: busy } = await service.from('work_jobs').select('id').in('status', ['digesting', 'running']).limit(1);
+  if (busy?.length) return json({ error: '이미 진행 중인 분석이 있습니다. 끝난 뒤 다시 시작해 주세요.' }, 409);
+  const counts = Object.fromEntries(p.g.depts.flatMap((d) => [...d.perWeek].map(([w, l]) => [`${d.id}|${w}`, l.length])));
+  const meta = { counts, active: p.active.map((d) => d.id), reports: Object.fromEntries(p.active.map((d) => [d.id, d.reports])), weeks: p.g.weeks, estimateUsd: p.estUsd, estimateKrw: p.plan.estimateKrw };
+  const { data: job, error } = await service.from('work_jobs').insert({
+    period_from: p.g.from, period_to: p.g.to, department_ids: p.deptIds, deep: p.deep,
+    status: p.missing.length ? 'digesting' : 'running', total: p.missing.length || p.active.length, done: 0, model: p.model, meta,
+  }).select().single();
+  if (error || !job) return json({ error: '분석을 기록하지 못했습니다.' }, 500);
+  try {
+    if (p.missing.length) {
+      const batch = await client.messages.batches.create({ requests: p.missing.map((m) => ({
+        custom_id: `${m.dept.id}|${m.week}`,
+        params: { model: DIGEST_MODEL, max_tokens: 1500, system: DIGEST_SYSTEM, messages: [{ role: 'user', content: `부서: ${m.dept.name}\n기간: ${weekLabel(m.week)} (한 주)\n\n${m.lines.join('\n---\n').slice(0, 60_000)}` }] },
+      })) } as never);
+      await service.from('work_jobs').update({ batch_id: batch.id }).eq('id', job.id);
+    } else await submitPeriodAnalysis(service, client, job);
+  } catch (e) {
+    const msg = e instanceof Anthropic.APIError ? billingMessage(e.message) ?? `AI 요청이 실패했습니다 (${e.status ?? '연결 오류'}).` : e instanceof Error ? e.message : '분석을 시작하지 못했습니다.';
+    await service.from('work_jobs').update({ status: 'error', error: msg, finished_at: new Date().toISOString() }).eq('id', job.id);
+    return json({ error: msg }, 502);
+  }
+  const { data: fresh } = await service.from('work_jobs').select('*').eq('id', job.id).single();
+  return json({ job: fresh });
+}
+
+/** 요약을 모아 부서마다 본 분석을 보낸다 */
+// deno-lint-ignore no-explicit-any
+async function submitPeriodAnalysis(service: Db, client: Anthropic, job: any) {
+  const meta = job.meta as { active: string[]; weeks: string[]; counts: Record<string, number> };
+  const [{ data: digs }, { data: depts }] = await Promise.all([
+    service.from('work_digests').select('department_id, week_id, report_count, digest').in('department_id', meta.active).in('week_id', meta.weeks),
+    service.from('departments').select('id, name').in('id', meta.active),
+  ]);
+  const name = new Map((depts ?? []).map((d) => [d.id, d.name]));
+  const deep = !!job.deep;
+  const requests = meta.active.map((id) => {
+    const parts = meta.weeks.map((w) => {
+      const x = (digs ?? []).find((g) => g.department_id === id && g.week_id === w);
+      return x ? `### ${weekLabel(w)} (보고 ${x.report_count}건)\n${x.digest}` : `### ${weekLabel(w)}\n(보고 없음)`;
+    });
+    return {
+      custom_id: id,
+      params: {
+        model: deep ? DEEP_MODEL : PERIOD_MODEL, max_tokens: deep ? 24000 : 12000, system: PERIOD_SYSTEM,
+        output_config: { effort: deep ? 'high' : 'medium', format: { type: 'json_schema', schema: PERIOD_SCHEMA } },
+        messages: [{ role: 'user', content: `## 분석 대상\n- 부서: ${name.get(id) ?? ''}\n- 기간: ${weekLabel(meta.weeks[0]).split('~')[0]} ~ ${weekLabel(meta.weeks[meta.weeks.length - 1]).split('~')[1]} (${meta.weeks.length}주)\n\n## 주별 업무 요약\n${parts.join('\n\n')}` }],
+      },
+    };
+  });
+  const batch = await client.messages.batches.create({ requests } as never);
+  await service.from('work_jobs').update({ status: 'running', batch_id: batch.id, total: requests.length, done: 0 }).eq('id', job.id);
+}
+
+/** 진행 중인 기간 분석: 요약 단계 → 본 분석 단계 → 기능 합치기 */
+async function collectPeriodJobs(service: Db, client: Anthropic) {
+  const { data: jobs } = await service.from('work_jobs').select('*').in('status', ['digesting', 'running']).not('batch_id', 'is', null);
+  const out: { id: string; status: string; done: number }[] = [];
+  for (const job of jobs ?? []) {
+    try {
+      const b = await client.messages.batches.retrieve(job.batch_id);
+      const c = b.request_counts;
+      const finished = c.succeeded + c.errored + c.canceled + c.expired;
+      if (b.processing_status !== 'ended') { await service.from('work_jobs').update({ done: finished }).eq('id', job.id); out.push({ id: job.id, status: job.status, done: finished }); continue; }
+      const use = { input_tokens: 0, output_tokens: 0 };
+      let usedModel = '';
+      const errors: string[] = [];
+      let saved = 0;
+      const meta = job.meta as { counts: Record<string, number>; reports: Record<string, number> };
+      for await (const r of await client.messages.batches.results(job.batch_id)) {
+        if (r.result.type !== 'succeeded') { errors.push(r.result.type); continue; }
+        const m = r.result.message;
+        use.input_tokens += m.usage.input_tokens + (m.usage.cache_creation_input_tokens ?? 0); use.output_tokens += m.usage.output_tokens; usedModel = m.model;
+        // deno-lint-ignore no-explicit-any
+        const text = m.content.filter((x: any) => x.type === 'text').map((x: any) => x.text).join('').trim();
+        if (job.status === 'digesting') {
+          if (!text) { errors.push('empty'); continue; }
+          const [dept, week] = r.custom_id.split('|');
+          await service.from('work_digests').upsert({ department_id: dept, week_id: week, report_count: Number(meta.counts?.[r.custom_id] ?? 0), digest: text.slice(0, 6000), model: m.model, created_at: new Date().toISOString() });
+          saved++;
+        } else {
+          if (m.stop_reason !== 'end_turn') { errors.push(String(m.stop_reason)); continue; }
+          try {
+            const result = JSON.parse(text);
+            await service.from('work_job_results').upsert({ job_id: job.id, department_id: r.custom_id, report_count: Number(meta.reports?.[r.custom_id] ?? 0), result, model: m.model, created_at: new Date().toISOString() });
+            saved++;
+          } catch { errors.push('parse'); }
+        }
+      }
+      if (usedModel) await recordUsage(service, job.status === 'digesting' ? 'workmap-digest' : 'workmap', usedModel, use, true, Math.max(1, saved), job.batch_id);
+      if (job.status === 'digesting') {
+        await submitPeriodAnalysis(service, client, job);
+        out.push({ id: job.id, status: 'running', done: 0 });
+        continue;
+      }
+      // 본 분석 끝: 여러 부서의 시스템 기능 제안을 하나로
+      let features: unknown[] = [];
+      if (saved) {
+        const [{ data: res }, { data: depts }] = await Promise.all([
+          service.from('work_job_results').select('department_id, result').eq('job_id', job.id),
+          service.from('departments').select('id, name'),
+        ]);
+        const name = new Map((depts ?? []).map((d) => [d.id, d.name]));
+        // deno-lint-ignore no-explicit-any
+        const sys = (res ?? []).flatMap((x: any) => ((x.result?.ideas ?? []) as any[]).filter((i) => i.approach === 'system' && !i.existingFeature).map((i) => `- [${name.get(x.department_id) ?? ''}] ${i.title} · ${i.system} · 주 ${i.hoursSaved}시간 · 난이도 ${i.effort}`));
+        if (sys.length) {
+          try {
+            const msg = await client.messages.create({
+              model: PERIOD_MODEL, max_tokens: 4000, system: FEATURE_SYSTEM,
+              output_config: { format: { type: 'json_schema', schema: FEATURE_SCHEMA } },
+              messages: [{ role: 'user', content: sys.join('\n') }],
+            } as never) as unknown as { model: string; usage: { input_tokens: number; output_tokens: number }; content: { type: string; text?: string }[] };
+            await recordUsage(service, 'workmap-feature', msg.model, msg.usage, false, 1, job.id);
+            features = JSON.parse(msg.content.filter((x) => x.type === 'text').map((x) => x.text ?? '').join('')).features ?? [];
+          } catch (e) { console.error('workmap features', e instanceof Error ? e.message : e); }
+        }
+      }
+      await service.from('work_jobs').update({
+        status: saved ? 'done' : 'error', done: job.total, features, finished_at: new Date().toISOString(),
+        error: errors.length ? `${errors.length}개 부서 실패 (${[...new Set(errors)].join(', ')})` : null,
+      }).eq('id', job.id);
+      out.push({ id: job.id, status: saved ? 'done' : 'error', done: job.total });
+    } catch (e) {
+      out.push({ id: job.id, status: 'check-failed', done: 0 });
+      console.error('workmap period collect', job.id, e instanceof Error ? e.message : e);
+    }
+  }
+  return out;
 }
 
 /* ───────────── 자료실 AI (mode 'library-ask' / 'library-summary') ───────────── */
@@ -1676,7 +1969,7 @@ Deno.serve(async (req) => {
   const service = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
   const body = await req.json().catch(() => ({}));
   // 업무 분석: 예약 작업(비밀값) 또는 찐관리자(admin 계정)
-  if (body.mode === 'workmap' || body.mode === 'workmap-collect') return workmap(service, body, req.headers.get('Authorization') ?? '');
+  if (body.mode === 'workmap' || body.mode === 'workmap-collect' || body.mode === 'workmap-plan' || body.mode === 'workmap-start') return workmap(service, body, req.headers.get('Authorization') ?? '');
   if (body.mode === 'library-ask' || body.mode === 'library-summary') return library(service, body, req.headers.get('Authorization') ?? '');
   // 이슈 기록장: 예약 작업(비밀값) 또는 찐관리자(admin 계정)
   if (body.mode === 'issues-scan' || body.mode === 'issues-step') return issues(service, body, req.headers.get('Authorization') ?? '');
