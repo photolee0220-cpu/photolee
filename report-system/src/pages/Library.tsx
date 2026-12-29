@@ -74,9 +74,9 @@ export function LibraryPage() {
     const load = () => api.talk.archive.list().then((x) => { if (alive) setItems(x); }).catch((e) => { if (alive) { setItems(docsToItems(data)); toast(e instanceof Error ? e.message : '자료를 불러오지 못했습니다.', 'error'); } });
     void load();
     return () => { alive = false; };
-    // 자료실은 들어올 때 한 번 읽는다 (새로 올라온 것은 다시 들어오면 보인다)
+    // 들어올 때, 그리고 현장 서류 수가 바뀔 때(방금 올린 자료) 다시 읽는다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [!!data, full]);
+  }, [!!data, full, data?.docs.length]);
 
   if (!data || !items || !snap) return <div className="flex justify-center py-20"><Spinner /></div>;
   const placeOf = (x: ArchiveItem) => (x.siteId ? siteNames.get(x.siteId) ?? '현장' : x.roomName ?? '본사');
@@ -99,7 +99,7 @@ export function LibraryPage() {
     return { key: 'etc', label: '기타 자료', kind: 'report' };
   };
   const t = q.trim().toLowerCase();
-  const hits = t ? items.filter((x) => contentHits.has(x.id) || `${x.name} ${placeOf(x)} ${x.category ?? ''} ${members.get(x.authorId)?.name ?? ''} ${x.text ?? ''}`.toLowerCase().includes(t)) : [];
+  const hits = t ? items.filter((x) => contentHits.has(x.id) || `${x.name} ${placeOf(x)} ${x.category ?? ''} ${members.get(x.authorId)?.name ?? ''} `.toLowerCase().includes(t) || (x.text ?? '').toLowerCase().replace(/\s+/g, '').includes(t.replace(/\s+/g, ''))) : [];
   const allSites = visibleSites(snap!);
   const uploadable = allSites.filter((s) => me.isCeo || me.isAdmin || data.rooms.some((r) => r.room.siteId === s.id));
   const openItem = (x: ArchiveItem, list?: ArchiveItem[]) => {
@@ -206,7 +206,9 @@ function FileIcon({ x }: { x: ArchiveItem }) {
 function snippet(text: string | undefined, q: string) {
   if (!text || !q) return '';
   const t = text.replace(/\s+/g, ' ');
-  const i = t.toLowerCase().indexOf(q);
+  // 글자 사이에 빈칸이 낀 예전 PDF도 찾은 자리를 보여 준다
+  const at = t.toLowerCase().indexOf(q);
+  const i = at >= 0 ? at : t.toLowerCase().search(new RegExp([...q.replace(/\s+/g, '')].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*')));
   if (i < 0) return '';
   return `${i > 30 ? '…' : ''}${t.slice(Math.max(0, i - 30), i + q.length + 60)}…`;
 }

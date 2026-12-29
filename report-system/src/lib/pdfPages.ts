@@ -62,10 +62,16 @@ export async function pdfText(url: string, maxPages = 40): Promise<string> {
     const page = await doc.getPage(i);
     const tc = await page.getTextContent();
     let line = '';
+    // 글자가 한 자씩 따로 들어 있는 PDF가 많다: 실제로 벌어진 곳에만 빈칸을 넣는다 (안 그러면 '양 생'이 되어 검색에 안 걸린다)
+    let end: { x: number; y: number } | null = null;
     for (const it of tc.items) {
       if (!('str' in it)) continue;
+      const [, , , , x, y] = it.transform as number[];
+      const h = it.height || Math.abs((it.transform as number[])[3]) || 10;
+      if (it.str && line && end && !/\s$/.test(line) && !/^\s/.test(it.str) && (Math.abs(y - end.y) > h * 0.5 || x - end.x > h * 0.18 || x < end.x - h)) line += ' ';
       line += it.str;
-      if (it.hasEOL) { out.push(line.trim()); line = ''; } else line += ' ';
+      if (it.str) end = { x: x + it.width, y };
+      if (it.hasEOL) { out.push(line.trim()); line = ''; end = null; }
     }
     if (line.trim()) out.push(line.trim());
     page.cleanup();

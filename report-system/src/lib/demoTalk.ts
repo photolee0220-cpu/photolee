@@ -616,7 +616,7 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
         const m = ctx.me();
         const t = q.trim();
         if (!t) return [];
-        return delay(st.docs.filter((d) => canSeeDocs(m, d.siteId) && `${d.title} ${d.note} ${d.fileName} ${d.text}`.includes(t)).map((d) => d.id));
+        return delay(st.docs.filter((d) => canSeeDocs(m, d.siteId) && `${d.title} ${d.note} ${d.fileName} ${d.text}`.replace(/\s+/g, '').includes(t.replace(/\s+/g, ''))).map((d) => d.id));
       },
       async corpus(from) {
         const m = ctx.me();

@@ -330,6 +330,11 @@ jobs:
             a=$(curl -sS "$URL/rest/v1/$tb?select=*" -H "apikey: $ANON" | jq 'if type == "array" then length else 0 end')
             [ "$a" = 0 ] && rec "$tb: 로그인 안 한 사람 차단" 1 "0건" || rec "$tb: 로그인 안 한 사람 차단" 0 "$a"
           done
+          # 자료실 본문 검색: 빈칸이 낀 PDF도 찾는 조건식이 실제 서버에서 되는지 (건수만)
+          ex=$(curl -sS -G "$URL/rest/v1/site_docs" "${H[@]}" --data-urlencode 'select=id' --data-urlencode 'text=ilike.%공사%' | jq 'if type == "array" then length else -1 end')
+          ls=$(curl -sS -G "$URL/rest/v1/site_docs" "${H[@]}" --data-urlencode 'select=id' --data-urlencode 'or=(title.ilike.%공사%,text.imatch."공[[:space:]]*사")')
+          ln=$(echo "$ls" | jq 'if type == "array" then length else -1 end')
+          [ "$ln" -ge "$ex" ] && [ "$ln" -ge 0 ] && rec "자료실 검색: 빈칸이 낀 PDF도 찾기" 1 "그대로 ${ex}건 → 빈칸 무시 ${ln}건" || rec "자료실 검색: 빈칸이 낀 PDF도 찾기" 0 "$(echo "$ls" | head -c 150)"
           # 채팅 공감 · 자료실
           for tb in chat_reactions file_texts file_summaries; do
             r=$(curl -sS "$URL/rest/v1/$tb?select=*&limit=1" "${H[@]}")

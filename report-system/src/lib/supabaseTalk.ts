@@ -313,8 +313,10 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
         const t = q.trim().replace(/[,()%*\\]/g, ' ').trim();
         if (!t) return [];
         const p = `%${t}%`;
+        // 예전에 올린 PDF는 '양 생'처럼 글자 사이에 빈칸이 있을 수 있어, 본문은 빈칸을 무시하고 찾는다
+        const loose = [...t.replace(/[\s"'.+?^$|{}[\]]/g, '')].slice(0, 40).join('[[:space:]]*');
         const rows = check(await sb.from('site_docs').select('id')
-          .or(`title.ilike.${p},note.ilike.${p},file_name.ilike.${p},text.ilike.${p}`).limit(500)) as Row[];
+          .or(`title.ilike.${p},note.ilike.${p},file_name.ilike.${p},text.ilike.${p}${loose ? `,text.imatch."${loose}"` : ''}`).limit(500)) as Row[];
         return rows.map((r) => r.id as string);
       },
       async corpus(from) {
