@@ -318,21 +318,18 @@ jobs:
           [ "$c" = 401 ] && rec "업무 분석: 로그인 안 한 사람 거절" 1 "401" || rec "업무 분석: 로그인 안 한 사람 거절" 0 "HTTP $c"
           b=$(curl -sS -X POST "$URL/functions/v1/weekly-summary" "${H[@]}" -H "Content-Type: application/json" -d '{"mode":"workmap","weekId":"2026-11-17"}')
           echo "$b" | grep -q "보고 주" && rec "업무 분석: admin 통과·형식 검사" 1 "ok" || rec "업무 분석: admin 통과·형식 검사" 0 "$(echo "$b" | head -c 150)"
-          dow=$(TZ=Asia/Seoul date +%u); W=$(TZ=Asia/Seoul date -d "-$((dow - 1)) days" +%F)
-          # 이미 분석한 주는 다시 돌리지 않는다 (점검 때마다 AI 비용이 나가지 않게)
-          have=$(curl -sS "$URL/rest/v1/work_runs?week_id=eq.$W&select=status" "${H[@]}" | jq 'length')
-          st="skip"
-          [ "$have" = 0 ] && st=$(curl -sS -X POST "$URL/functions/v1/weekly-summary" "${H[@]}" -H "Content-Type: application/json" -d "{\"mode\":\"workmap\",\"weekId\":\"$W\"}")
-          # 컨설팅 분석은 AI 배치로 돈다: 결과를 모으며 최대 25분 기다린다
-          for i in $(seq 1 50); do
-            curl -sS -X POST "$URL/functions/v1/weekly-summary" "${H[@]}" -H "Content-Type: application/json" -d '{"mode":"workmap-collect"}' >/dev/null
-            run=$(curl -sS "$URL/rest/v1/work_runs?week_id=eq.$W&select=status,total,done" "${H[@]}")
-            [ "$(echo "$run" | jq -r '.[0].status // "none"')" != running ] && break
-            sleep 30
+          # 업무 분석은 요청할 때만 (점검은 AI를 쓰지 않는 미리보기·형식 검사만)
+          T=$(TZ=Asia/Seoul date +%F); F=$(TZ=Asia/Seoul date -d '-27 days' +%F); F3=$(TZ=Asia/Seoul date -d '-13 days' +%F)
+          pl=$(curl -sS -X POST "$URL/functions/v1/weekly-summary" "${H[@]}" -H "Content-Type: application/json" -d "{\"mode\":\"workmap-plan\",\"from\":\"$F\",\"to\":\"$T\",\"departmentIds\":[],\"deep\":false}")
+          echo "$pl" | jq -e '.plan.weeks >= 4 and (.plan.estimateKrw | type == "number")' >/dev/null && rec "업무 분석: 기간 미리보기(AI 안 씀)" 1 "$(echo "$pl" | jq -r '.plan | "\(.weeks)주 · 부서 \([.departments[] | select(.skip == null)] | length)곳 · 새 요약 \(.newDigests) · 재사용 \(.reusedDigests) · 예상 \(.estimateKrw)원 · \(.model)"')" || rec "업무 분석: 기간 미리보기(AI 안 씀)" 0 "$(echo "$pl" | head -c 150)"
+          sh=$(curl -sS -X POST "$URL/functions/v1/weekly-summary" "${H[@]}" -H "Content-Type: application/json" -d "{\"mode\":\"workmap-plan\",\"from\":\"$F3\",\"to\":\"$T\",\"departmentIds\":[]}")
+          echo "$sh" | grep -q "최소 4주" && rec "업무 분석: 4주보다 짧으면 거절" 1 "ok" || rec "업무 분석: 4주보다 짧으면 거절" 0 "$(echo "$sh" | head -c 150)"
+          c=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$URL/functions/v1/weekly-summary" -H "apikey: $ANON" -H "Content-Type: application/json" -d '{"mode":"workmap-plan","from":"2026-11-02","to":"2026-11-29"}')
+          [ "$c" = 401 ] && rec "업무 분석 미리보기: 로그인 안 한 사람 거절" 1 "401" || rec "업무 분석 미리보기: 로그인 안 한 사람 거절" 0 "HTTP $c"
+          for tb in work_jobs work_digests work_job_results; do
+            a=$(curl -sS "$URL/rest/v1/$tb?select=*" -H "apikey: $ANON" | jq 'if type == "array" then length else 0 end')
+            [ "$a" = 0 ] && rec "$tb: 로그인 안 한 사람 차단" 1 "0건" || rec "$tb: 로그인 안 한 사람 차단" 0 "$a"
           done
-          an=$(curl -sS "$URL/rest/v1/work_analyses?week_id=eq.$W&select=model,result" "${H[@]}")
-          n=$(echo "$an" | jq 'length')
-          shape=$(echo "$an" | jq -c '{opus: ([.[] | select(.model | test("opus"))] | length), tasks: ([.[].result.tasks // [] | length] | add // 0), ideas: ([.[].result.ideas // [] | length] | add // 0), withAsIs: ([.[].result.ideas // [] | .[] | select((.asIs // "") != "")] | length), evidence: ([.[].result.tasks // [] | .[] | select((.evidence // "") != "")] | length)}')
           # 채팅 공감 · 자료실
           for tb in chat_reactions file_texts file_summaries; do
             r=$(curl -sS "$URL/rest/v1/$tb?select=*&limit=1" "${H[@]}")
@@ -464,7 +461,6 @@ jobs:
           r=$(curl -sS "$URL/rest/v1/app_settings?key=eq.ai_budget&select=value" "${H[@]}")
           echo "$r" | jq -e '.[0].value.monthlyKrw >= 0' >/dev/null && rec "AI 월 예산 설정" 1 "$(echo "$r" | jq -c '.[0].value')" || rec "AI 월 예산 설정" 0 "$(echo "$r" | head -c 120)"
           run=$(curl -sS "$URL/rest/v1/work_runs?week_id=eq.$W&select=status,total,done,error" "${H[@]}")
-          echo "$run" | jq -e '.[0].status == "done" or ((.[0].error // "") | test("예산|잔액|한도"))' >/dev/null && rec "업무 분석: 지난주 컨설팅 분석(Opus 배치)" 1 "$W 주 · 부서 $(echo "$run" | jq '.[0].total')곳 중 $n곳 저장 · $shape" || rec "업무 분석: 지난주 컨설팅 분석(Opus 배치)" 0 "start=$(echo "$st" | head -c 80) status=$(echo "$run" | jq -r '.[0].status // "none"') saved=$n"
           cat "$RUNNER_TEMP/r.json"
       - name: Publish result
         if: always()
