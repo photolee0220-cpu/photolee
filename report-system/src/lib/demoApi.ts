@@ -989,7 +989,8 @@ export const demoApi: Api = {
     },
     async pushMembers() {
       requireAdmin();
-      return [];
+      const off = new Set(await demoApi.talk.notices.pushOff());
+      return state.members.filter((m) => m.active && !off.has(m.id)).map((m) => m.id);
     },
     async changeUsername(memberId, username) {
       requireAdmin();

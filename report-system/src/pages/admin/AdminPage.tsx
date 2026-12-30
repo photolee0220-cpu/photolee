@@ -1,5 +1,5 @@
 import {
-  ListOrdered, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, Bell, Building2, CheckCircle2, DatabaseBackup, Download, HardDrive, KeyRound, Layers, ListPlus, MessagesSquare, Pencil, Plus, ShieldCheck, Sparkles, Trash2, UserPlus, Users,
+  ListOrdered, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, Bell, BellOff, Building2, CheckCircle2, DatabaseBackup, Download, HardDrive, KeyRound, Layers, ListPlus, MessagesSquare, Pencil, Plus, ShieldCheck, Sparkles, Trash2, UserPlus, Users,
 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Logo } from '../../components/AppShell';
@@ -453,7 +453,10 @@ function MembersAdmin() {
   const [resetting, setResetting] = useState<Member | null>(null);
   const [addAdmin, setAddAdmin] = useState('');
   const [q, setQ] = useState('');
-  const [pushOn, setPushOn] = useState<Set<string>>(() => new Set());
+  // 알림을 켠 기기가 한 대라도 있는 사람. 불러오지 못하면 null (모두 안 켠 것처럼 보이지 않게)
+  const [pushOn, setPushOn] = useState<Set<string> | null>(null);
+  const [offOnly, setOffOnly] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [order, setOrderRaw] = useState<'dept' | 'name'>(() => { try { return localStorage.getItem('sadakdari-member-order') === 'name' ? 'name' : 'dept'; } catch { return 'dept'; } });
   const setOrder = (v: 'dept' | 'name') => { setOrderRaw(v); try { localStorage.setItem('sadakdari-member-order', v); } catch { /* 저장 못 해도 괜찮다 */ } };
   const appSettings = useAppSettings();
@@ -467,7 +470,16 @@ function MembersAdmin() {
   const rankOf = (m: Member) => (m.departmentId && deptRank.has(m.departmentId) ? deptRank.get(m.departmentId)! : -1);
   const byName = (a: Member, b: Member) => a.name.localeCompare(b.name, 'ko');
   const own = (m: Member) => (m.sort && m.sort > 0 ? m.sort : 1e6);
+  const active = snap.members.filter((m) => m.active);
+  const isOff = (m: Member) => !!pushOn && m.active && !pushOn.has(m.id);
+  const offs = active.filter(isOff);
+  const offSite = offs.filter((m) => m.affiliation === 'site').length;
+  const copyGuide = () => {
+    const text = `[SD오피스] 휴대폰 알림을 켜 주세요\n\n지금은 공지와 피드백 알림이 휴대폰에 뜨지 않는 상태입니다. 한 번만 켜 두시면 됩니다.\n\n■ 안드로이드(갤럭시 등)\n1. SD오피스에 로그인합니다.\n2. [알림 켜기]를 누르고 '허용'을 누릅니다.\n\n■ 아이폰\n1. 사파리에서 SD오피스를 열고 아래쪽 공유 버튼 → [홈 화면에 추가]\n2. 홈 화면에 생긴 SD오피스 아이콘으로 열어 로그인합니다.\n3. [알림 켜기]를 누르고 '허용'을 누릅니다.\n\n${new URL(import.meta.env.BASE_URL, window.location.origin).href}`;
+    void navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2500); }).catch(() => undefined);
+  };
   const list = snap.members
+    .filter((m) => !offOnly || isOff(m))
     .filter((m) => !q || m.name.includes(q) || m.username.includes(q) || (depts.get(m.departmentId ?? '')?.name ?? '').includes(q))
     // 부서별: 부서 순서 → [부서 관리 → 사람 순서]에서 정한 순서 → 이름 / 이름순: 이름만
     .sort((a, b) => Number(b.active) - Number(a.active) || (order === 'dept' ? rankOf(a) - rankOf(b) || own(a) - own(b) : 0) || byName(a, b));
@@ -512,12 +524,25 @@ function MembersAdmin() {
             <h2 className="text-[18px] font-extrabold">인원 <span className="text-ink-3">{snap.members.filter((m) => m.active).length}명</span></h2>
             <p className="text-[13px] text-ink-3">아이디와 임시 비밀번호를 만들어 전달하면, 처음 로그인할 때 본인이 비밀번호를 바꿉니다.</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Segmented<'dept' | 'name'> value={order} onChange={setOrder} options={[{ id: 'dept', label: '부서별' }, { id: 'name', label: '이름순' }]} />
             <Input id="member-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="이름·부서 검색" className="!w-40" />
             <Button tone="primary" onClick={() => setEditing('new')}><UserPlus size={16} />인원 추가</Button>
           </div>
         </div>
+        {pushOn && (offs.length > 0 ? (
+          <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-warn/40 bg-warn-soft px-4 py-3">
+            <BellOff size={20} className="shrink-0 text-warn" />
+            <div className="min-w-[200px] flex-1">
+              <p className="text-[14.5px] font-bold">알림을 안 켠 사람 {offs.length}명 <span className="font-normal text-ink-3">/ 전체 {active.length}명 (본사 {offs.length - offSite} · 현장 {offSite})</span></p>
+              <p className="text-[12.5px] text-ink-2">공지를 올려도 휴대폰에 알림이 뜨지 않습니다. 안내문을 복사해 보내 주세요.</p>
+            </div>
+            <div className="flex gap-2">
+              <Button size="sm" onClick={copyGuide}>{copied ? '복사했습니다' : '안내문 복사'}</Button>
+              <Button size="sm" tone="primary" aria-pressed={offOnly} onClick={() => setOffOnly((v) => !v)}>{offOnly ? '모두 보기' : '안 켠 사람만 보기'}</Button>
+            </div>
+          </div>
+        ) : <p className="mb-3 flex items-center gap-1.5 text-[13px] font-semibold text-ok"><Bell size={15} />{active.length}명 모두 알림을 켰습니다</p>)}
         <div className="overflow-x-auto rounded-2xl border border-line bg-surface shadow-card">
           <table className="w-full min-w-[720px] text-[13.5px]">
             <thead>
@@ -545,7 +570,7 @@ function MembersAdmin() {
                       <span className="mt-0.5 block text-[11.5px] text-ink-3">{m.noticeAckAt && (m.noticeAckVersion ?? 0) >= noticeVersion ? `안내 확인 ${formatDate(m.noticeAckAt)}` : <span className="font-semibold text-warn">안내 확인 전</span>}</span>
                     )}</td>
                   <td className="px-3 py-2.5"><span className="flex items-center gap-1.5">{m.active ? (m.mustChangePassword ? <Badge tone="note">첫 로그인 전</Badge> : <Badge tone="ok">사용 중</Badge>) : <Badge>중지</Badge>}
-                    {pushOn.has(m.id) && <span title="알림 켬" className="text-brand-ink"><Bell size={14} /></span>}</span></td>
+                    {pushOn && m.active && (pushOn.has(m.id) ? <span title="알림 켬" className="text-brand-ink"><Bell size={14} /></span> : <Badge tone="warn"><BellOff size={12} />알림 안 켬</Badge>)}</span></td>
                   <td className="px-3 py-2.5">
                     <div className="flex justify-end gap-1">
                       <IconButton label="비밀번호 초기화" onClick={() => setResetting(m)}><KeyRound size={16} /></IconButton>
