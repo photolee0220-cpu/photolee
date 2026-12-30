@@ -70,6 +70,8 @@ async function internalMemberIds(db: SupabaseClient): Promise<Set<string>> {
 }
 
 async function send(db: SupabaseClient, memberIds: string[], payload: Payload, kind: string) {
+  // 공지는 휴대폰이 꺼져 있어도 3일 안에 켜면 뜨고, 절전 중에도 바로 깨운다
+  const notice = kind.startsWith('notice') || kind.startsWith('urgent');
   if (!memberIds.length) return { sent: 0, failed: 0 };
   const keys = await vapid(db);
   const siteUrl = (await secret(db, 'site_url')) ?? '';
@@ -82,7 +84,7 @@ async function send(db: SupabaseClient, memberIds: string[], payload: Payload, k
   await Promise.all(((subs ?? []) as Sub[]).map(async (s) => {
     try {
       const req = webpush.generateRequestDetails({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, body, {
-        vapidDetails: { subject: SUBJECT, publicKey: keys.publicKey, privateKey: keys.privateKey }, TTL: 6 * 3600,
+        vapidDetails: { subject: SUBJECT, publicKey: keys.publicKey, privateKey: keys.privateKey }, TTL: (notice ? 72 : 6) * 3600, ...(notice ? { urgency: 'high' as const } : {}),
       });
       const res = await fetch(req.endpoint, { method: req.method, headers: req.headers as Record<string, string>, body: req.body as Uint8Array });
       if (res.ok) sent++;
@@ -230,11 +232,7 @@ Deno.serve(async (req) => {
     if (action === 'notice' || action === 'notice-remind') {
       const { data: n } = await db.from('notices').select('id, title, body, author_id, require_ack, urgent').eq('id', input.noticeId).maybeSingle();
       if (!n) return json({ error: 'not found' }, 404);
-      // 일반 공지는 쉬는 시간에는 알림을 보내지 않는다(화면 배지로는 보인다). 긴급 공지는 언제든 보낸다
-      if (!n.urgent) {
-        const { data: cfg } = await db.from('app_settings').select('value').eq('key', 'talk').maybeSingle();
-        if (inQuiet(cfg?.value?.quiet)) return json({ skipped: 'quiet' });
-      }
+      // 공지는 알림 쉬는 시간과 상관없이 언제든 보낸다
       const [{ data: people }, { data: reads }] = await Promise.all([
         db.from('members').select('id').eq('active', true),
         db.from('notice_reads').select('member_id, read_at, ack_at').eq('notice_id', n.id),

@@ -69,7 +69,10 @@ export function RoomList({ data, activeId, onOpen, onNotices, noticesActive }: {
     if (filter === 'dm' && r.room.kind !== 'dm') return false;
     if (filter === 'group' && (r.room.kind === 'site' || r.room.kind === 'dm')) return false;
     return !q.trim() || roomTitle(r.room, members, me.id).includes(q.trim());
-  }).sort((a, b) => Number(!!b.starred) - Number(!!a.starred));
+  }).sort((a, b) => Number(!!b.starred) - Number(!!a.starred)
+    // 최근 대화가 위로. 시각이 같거나 대화가 없는 방은 늘 같은 자리에 둔다 (안 그러면 방을 누를 때마다 순서가 바뀐다)
+    || (b.last?.createdAt ?? '').localeCompare(a.last?.createdAt ?? '') || a.room.sort - b.room.sort
+    || roomTitle(a.room, members, me.id).localeCompare(roomTitle(b.room, members, me.id), 'ko') || a.room.id.localeCompare(b.room.id));
   const unreadOf = (k: RoomFilter) => data.rooms.filter((r) => (k === 'site' ? r.room.kind === 'site' : k === 'dm' ? r.room.kind === 'dm' : r.room.kind !== 'site' && r.room.kind !== 'dm')).reduce((n, r) => n + r.unread, 0);
   return (
     <div className="flex h-full min-h-0 flex-col">
