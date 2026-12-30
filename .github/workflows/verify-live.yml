@@ -217,6 +217,21 @@ jobs:
           r=$(curl -sS "$URL/rest/v1/members?active=eq.true&affiliation=eq.site&select=home_site_id,must_change_password,daily_enabled,department_id" "${H[@]}")
           echo "$r" | jq -e 'type == "array"' >/dev/null && rec "현장 직원 준비" 1 "$(echo "$r" | jq -r '"현장 \(length)명 · 첫 로그인 전 \(map(select(.must_change_password))|length) · 일일보고 대상 \(map(select(.daily_enabled and .department_id != null))|length) · 현장 미지정 \(map(select(.home_site_id == null))|length) · 배정 현장 \(map(.home_site_id)|map(select(. != null))|unique|length)곳"')" || rec "현장 직원 준비" 0 "$(echo "$r" | head -c 200)"
           r=$(curl -sS "$URL/rest/v1/app_settings?key=in.(deadline,daily,daily_deadline,reports)&select=key,value" "${H[@]}"); rec "마감 설정" 1 "$(echo "$r" | head -c 200)"
+          # 기록 찾기: 파일 본문 전체 찾기 + 보고 글 찾기 (개수만, 내용은 남기지 않는다)
+          r=$(curl -sS -X POST "$URL/rest/v1/rpc/archive_search" "${H[@]}" -H "Content-Type: application/json" -d '{"p_word":"공사"}')
+          echo "$r" | jq -e 'type == "object" and (has("code")|not)' >/dev/null && rec "기록 찾기: 파일 본문" 1 "$(echo "$r" | jq 'length')건" || rec "기록 찾기: 파일 본문" 0 "$(echo "$r" | head -c 150)"
+          c=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$URL/rest/v1/rpc/archive_search" -H "apikey: $ANON" -H "Content-Type: application/json" -d '{"p_word":"공사"}')
+          [ "$c" != 200 ] && rec "기록 찾기: 로그인 안 한 사람 차단" 1 "거절됨($c)" || rec "기록 찾기: 로그인 안 한 사람 차단" 0 "HTTP $c"
+          fs=""; ok=1
+          for t in daily_reports entries directives daily_comments; do
+            r=$(curl -sS -G "$URL/rest/v1/$t" "${H[@]}" --data-urlencode "select=id" --data-urlencode 'or=(content.imatch."공[[:space:]]*사")' --data-urlencode "limit=100")
+            echo "$r" | jq -e 'type == "array"' >/dev/null && fs="$fs $t $(echo "$r" | jq length)" || { ok=0; fs="$fs $t $(echo "$r" | head -c 80)"; }
+          done
+          r=$(curl -sS -G "$URL/rest/v1/comments" "${H[@]}" --data-urlencode "select=id,entries!inner(week_id,site_id,department_id,author_id,internal)" --data-urlencode "entries.internal=eq.false" --data-urlencode 'or=(content.imatch."공[[:space:]]*사")' --data-urlencode "limit=100")
+          echo "$r" | jq -e 'type == "array"' >/dev/null && fs="$fs comments $(echo "$r" | jq length)" || { ok=0; fs="$fs comments $(echo "$r" | head -c 100)"; }
+          rec "기록 찾기: 보고 글" $ok "$fs"
+          r=$(curl -sS "$URL/rest/v1/app_settings?key=eq.ceo_team_daily_from&select=value" "${H[@]}")
+          echo "$r" | jq -e 'length == 1' >/dev/null && rec "대표님 부서원 일일보고 시작일" 1 "$(echo "$r" | jq -r '.[0].value')" || rec "대표님 부서원 일일보고 시작일" 0 "$(echo "$r" | head -c 120)"
           # 긴급 공지 현황 (제목 없이 개수만): 남아 있으면 확인 안 한 사람에게 알림이 다시 갈 수 있다
           un=$(curl -sS "$URL/rest/v1/notices?urgent=eq.true&select=id,created_at,urgent_reminded_at" "${H[@]}")
           rec "긴급 공지 현황" 1 "$(echo "$un" | jq -r 'if type == "array" then "긴급 공지 \(length)건 · 최근 다시 알림 \([.[]|select(.urgent_reminded_at != null)]|length)건 · 최근 것 \((map(.created_at)|max) // "-")" else tostring end' | head -c 200)"
