@@ -167,6 +167,12 @@ function canSeeDailyOf(m: Member, target: Member | undefined): boolean {
   if (isInternalMember(target, state.departments)) return m.isAdmin || m.departmentId === target.departmentId;
   return canViewDept(m, target.departmentId, state.grants);
 }
+/** 체험판: 대표님이 부서원 일일보고를 볼 수 있는 첫 날 */
+const DEMO_TEAM_DAILY_FROM = '2026-10-01';
+/** 그날의 일일보고 열람: 대표님은 정한 날부터 부서원 것도 읽는다 */
+function canReadDaily(m: Member, target: Member | undefined, date: string): boolean {
+  return canSeeDailyOf(m, target) || (m.isCeo && !!target && isInternalMember(target, state.departments) && date >= DEMO_TEAM_DAILY_FROM);
+}
 const memberById = (id: string) => state.members.find((x) => x.id === id);
 
 function weeksWithData(): WeekId[] {
@@ -498,7 +504,7 @@ export const demoApi: Api = {
     me();
     let feasibilityIds = ['m_c'];
     try { const f = JSON.parse(safeGet(DEMO_FEAS_KEY(KEY)) ?? '') as { settings?: { memberIds?: string[] } }; if (Array.isArray(f?.settings?.memberIds)) feasibilityIds = f.settings.memberIds; } catch { /* 처음 */ }
-    return delay(structuredClone({ youtubeUrl: 'https://www.youtube.com/@SADAKDARITV', links: [], ...state.settings, feasibilityIds }));
+    return delay(structuredClone({ youtubeUrl: 'https://www.youtube.com/@SADAKDARITV', links: [], ...state.settings, feasibilityIds, teamDailyFrom: DEMO_TEAM_DAILY_FROM }));
   },
 
   memo: {
@@ -579,7 +585,7 @@ export const demoApi: Api = {
   daily: {
     async load(date) {
       const m = me();
-      const see = (id: string) => canSeeDailyOf(m, memberById(id));
+      const see = (id: string) => canReadDaily(m, memberById(id), date);
       return delay(structuredClone({
         date,
         reports: state.daily.filter((r) => r.date === date && see(r.authorId)),
@@ -725,7 +731,7 @@ export const demoApi: Api = {
       if (!ts.length) return [];
       const ok = (h: RecordHit) => ts.every((t) => flat(h.content).includes(flat(t.word)) || (h.kind !== 'feedback' && !!h.siteId && t.siteIds.includes(h.siteId)) || (!!h.memberId && t.memberIds.includes(h.memberId)));
       const all: RecordHit[] = [
-        ...state.daily.filter((r) => r.content.trim() && !r.internal).map((r): RecordHit => ({ id: r.id, kind: 'daily', date: r.date, siteId: r.siteId, departmentId: r.departmentId, memberId: r.authorId, content: r.content })),
+        ...state.daily.filter((r) => r.content.trim() && (!r.internal || canReadDaily(m, memberById(r.authorId), r.date))).map((r): RecordHit => ({ id: r.id, kind: 'daily', date: r.date, siteId: r.siteId, departmentId: r.departmentId, memberId: r.authorId, content: r.content })),
         ...state.entries.filter((e) => e.content.trim() && !e.internal && canSeeEntry(m, e, state.departments, state.grants)).map((e): RecordHit => ({ id: e.id, kind: 'weekly', date: e.weekId, siteId: e.siteId, departmentId: e.departmentId, memberId: e.authorId, content: e.content })),
         ...state.directives.filter((d) => d.content.trim() && (d.targetKind === 'site' || d.targetKind === 'member')).map((d): RecordHit => ({ id: d.id, kind: 'directive', date: d.weekId, siteId: d.siteId, departmentId: null, memberId: d.memberId, content: d.content })),
         ...state.dailyComments.map((c): RecordHit => ({ id: c.id, kind: 'feedback', date: c.date, siteId: null, departmentId: null, memberId: c.memberId, authorId: c.authorId, content: c.content })),

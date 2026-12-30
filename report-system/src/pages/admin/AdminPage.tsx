@@ -766,7 +766,7 @@ function DeptsAdmin() {
     <div className="space-y-10">
       <section>
         <h1 className="text-[20px] font-extrabold">부서</h1>
-        <p className="mb-3 text-[13px] text-ink-3">'현장 칸'을 켠 부서는 현장마다 보고 칸이 생깁니다. '부서 안 보고'를 켜면 부서원은 부서장에게 일일보고만 쓰고(대표님 화면에는 나오지 않음), 부서장이 대표님께 보고합니다.</p>
+        <p className="mb-3 text-[13px] text-ink-3">'현장 칸'을 켠 부서는 현장마다 보고 칸이 생깁니다. '부서 안 보고'를 켜면 부서원은 부서장에게 일일보고만 쓰고, 부서장이 대표님께 보고합니다.</p>
         <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
           {depts.map((d, i) => (
             <div key={d.id} className={cx('flex flex-wrap items-center gap-3 border-b border-line px-4 py-3 last:border-0', !d.active && 'opacity-50')}>

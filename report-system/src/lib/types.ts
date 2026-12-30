@@ -437,6 +437,8 @@ export interface AppSettings {
   links?: QuickLink[];
   /** 사업성 검토 메뉴를 볼 사람 (대표님·관리자 외에 관리자가 지정) */
   feasibilityIds?: string[];
+  /** 대표님이 부서원 일일보고를 볼 수 있는 첫 날 (YYYY-MM-DD) */
+  teamDailyFrom?: string;
 }
 
 export interface QuickLink { label: string; url: string }

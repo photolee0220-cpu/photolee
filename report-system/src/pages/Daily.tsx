@@ -1,4 +1,4 @@
-import { Building2, CalendarOff, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CornerDownRight, HardHat, ImagePlus, Lock, MapPin, MessageSquareText, Pencil, Plus, Send, Trash2, X } from 'lucide-react';
+import { Building2, CalendarOff, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CornerDownRight, HardHat, ImagePlus, Lock, MapPin, MessageSquareText, Pencil, Plus, Send, Trash2, Users, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { PageHeader, WeekSwitcher } from '../components/AppShell';
 import { TeamWeekly } from './TeamWeekly';
@@ -14,6 +14,7 @@ import { api } from '../lib/client';
 import { activeDepartments, byId, has, memberOrder, siteRank, visibleSites } from '../lib/derive';
 import { shrinkImage } from '../lib/image';
 import { DAY_STATUS, type Affiliation, type DailyComment, type DailyPhoto, type DailySnapshot, type DayStatus, type DayStatusKind, type Department, type Member, type Site, type Snapshot } from '../lib/types';
+import { useAppSettings } from '../lib/settings';
 import { dayLabel, dowOf, relativeTime, shiftDay, todayIso } from '../lib/week';
 import { useStore } from '../state/store';
 import { useFollowToday } from '../lib/useToday';
@@ -486,15 +487,16 @@ export function StatusForm({ onClose, onSaved, memberId }: { onClose(): void; on
 
 /* ───────────── 모아보기: 본사 / 현장 ───────────── */
 
-type BoardTab = 'hq' | 'site';
+type BoardTab = 'hq' | 'site' | 'team';
 const TAB_KEY = 'daily-board-tab';
 
 export function DailyBoard({ date, data, reload, scope = { kind: 'company' } }: { date: string; data: DailySnapshot; reload(): Promise<void>; scope?: BoardScope }) {
   const { snap, me, openDrawer } = useStore();
   const [saved, setTabState] = useState<BoardTab | null>(() => {
-    try { const v = localStorage.getItem(TAB_KEY); return v === 'site' || v === 'hq' ? v : null; } catch { return null; }
+    try { const v = localStorage.getItem(TAB_KEY); return v === 'site' || v === 'hq' || (v === 'team' && scope.kind === 'company') ? v : null; } catch { return null; }
   });
   const setTab = (t: BoardTab) => { setTabState(t); try { localStorage.setItem(TAB_KEY, t); } catch { /* 무시 */ } };
+  const settings = useAppSettings();
   if (!snap) return null;
 
   const people = dailyPeople(snap, me, scope);
@@ -503,19 +505,25 @@ export function DailyBoard({ date, data, reload, scope = { kind: 'company' } }: 
     const exp = list.filter((m) => expected(data, date, m.id));
     return { done: list.filter((m) => wrote(data, m.id)).length, expected: exp.length, missing: exp.filter((m) => !wrote(data, m.id)) };
   };
+  // 대표님: 부서장에게 보고하는 부서원 일일보고도 읽는다 (정한 날부터, 피드백은 부서장이)
+  const teamFrom = settings?.teamDailyFrom;
+  const inner = scope.kind === 'company' && me.isCeo && teamFrom
+    ? snap.members.filter((m) => writesDaily(m) && isInternalMember(m, snap.departments)).sort(memberOrder(snap.departments)) : [];
+  const teamOpen = !!teamFrom && date >= teamFrom;
+  const inn = count(teamOpen ? inner : []);
   const hq = count(of('hq'));
   const site = count(of('site'));
   const all = count(people);
   const dow = dowOf(date);
   // 고른 탭이 없거나 볼 사람이 없는 탭이면, 내 소속 탭(또는 사람이 있는 탭)으로
-  let tab: BoardTab = saved ?? (affiliationOf(me) === 'site' && writesDaily(me) ? 'site' : 'hq');
-  if (!of(tab).length && of(tab === 'hq' ? 'site' : 'hq').length) tab = tab === 'hq' ? 'site' : 'hq';
+  let tab: BoardTab = (saved === 'team' && !inner.length ? null : saved) ?? (affiliationOf(me) === 'site' && writesDaily(me) ? 'site' : 'hq');
+  if (tab !== 'team' && !of(tab).length && of(tab === 'hq' ? 'site' : 'hq').length) tab = tab === 'hq' ? 'site' : 'hq';
   const team = scope.kind === 'team';
   // 위 요약은 고른 탭(본사·현장) 사람만 센다. 부서 화면(탭 없음)은 전체
-  const cur = team ? all : tab === 'hq' ? hq : site;
-  const curPeople = team ? people : of(tab);
+  const cur = team ? all : tab === 'team' ? inn : tab === 'hq' ? hq : site;
+  const curPeople = team ? people : tab === 'team' ? (teamOpen ? inner : []) : of(tab);
   const away = curPeople.filter((m) => { const st = statusOf(data, m.id); return st && st.kind !== 'half'; });
-  const curLabel = team ? '' : tab === 'hq' ? '본사 ' : '현장 ';
+  const curLabel = team ? '' : tab === 'team' ? '부서원 ' : tab === 'hq' ? '본사 ' : '현장 ';
 
   return (
     <div>
@@ -523,7 +531,7 @@ export function DailyBoard({ date, data, reload, scope = { kind: 'company' } }: 
         <div>
           <p className="text-[12.5px] font-bold text-ink-3">{dayLabel(date)} {curLabel}작성</p>
           <p className="mt-1 text-[24px] font-extrabold tabular leading-none">{cur.done}<span className="text-[14px] font-bold text-ink-3"> / {isWorkday(date) ? `${cur.expected}명` : '선택'}</span></p>
-          {!team && isWorkday(date) && <p className="mt-1 text-[11.5px] text-ink-3 tabular">전체 {all.done} / {all.expected}명</p>}
+          {!team && tab !== 'team' && isWorkday(date) && <p className="mt-1 text-[11.5px] text-ink-3 tabular">전체 {all.done} / {all.expected}명</p>}
         </div>
         <div className="min-w-0 flex-1 space-y-1.5">
           {!isWorkday(date) ? (
@@ -532,7 +540,7 @@ export function DailyBoard({ date, data, reload, scope = { kind: 'company' } }: 
             <div className="flex flex-wrap items-center gap-1">
               <span className="mr-0.5 text-[12px] font-semibold text-ink-3">{curLabel}미작성 {cur.missing.length}명</span>
               {cur.missing.map((m) => (
-                <button key={m.id} onClick={() => !team && openDrawer({ type: 'person', id: m.id })} className="rounded-md bg-sunken px-1.5 py-0.5 text-[12px] font-semibold text-ink-2 hover:bg-line">{m.name}</button>
+                <button key={m.id} onClick={() => !team && tab !== 'team' && openDrawer({ type: 'person', id: m.id })} className="rounded-md bg-sunken px-1.5 py-0.5 text-[12px] font-semibold text-ink-2 hover:bg-line">{m.name}</button>
               ))}
             </div>
           ) : <p className="text-[13px] font-semibold text-ok">{cur.expected ? `${curLabel}모두 작성했습니다` : `${curLabel}작성 대상이 없습니다`}</p>}
@@ -550,10 +558,39 @@ export function DailyBoard({ date, data, reload, scope = { kind: 'company' } }: 
           <Segmented<BoardTab> value={tab} onChange={setTab} className="mb-4" options={[
             { id: 'hq', label: <span className="inline-flex items-center gap-1.5"><Building2 size={14} />본사 {hq.done}/{hq.expected}</span> },
             { id: 'site', label: <span className="inline-flex items-center gap-1.5"><HardHat size={14} />현장 {site.done}/{site.expected}</span> },
+            ...(inner.length ? [{ id: 'team' as const, label: <span className="inline-flex items-center gap-1.5"><Users size={14} />부서원{teamOpen ? ` ${inn.done}/${inn.expected}` : ''}</span> }] : []),
           ]} />
-          {tab === 'hq' ? <HqBoard date={date} data={data} people={of('hq')} reload={reload} /> : <SiteBoard date={date} data={data} people={of('site')} reload={reload} />}
+          {tab === 'team' ? (teamOpen ? <TeamBoards date={date} data={data} people={inner} reload={reload} />
+            : <Empty title={`부서원 일일보고는 ${dayLabel(teamFrom!)}부터 볼 수 있습니다`} />)
+            : tab === 'hq' ? <HqBoard date={date} data={data} people={of('hq')} reload={reload} /> : <SiteBoard date={date} data={data} people={of('site')} reload={reload} />}
         </>
       )}
+    </div>
+  );
+}
+
+/** 대표님: 부서장에게 보고하는 부서원 일일보고를 부서별로 */
+function TeamBoards({ date, data, people, reload }: { date: string; data: DailySnapshot; people: Member[]; reload(): Promise<void> }) {
+  const { snap } = useStore();
+  const [pick, setPick] = useState('');
+  if (!snap) return null;
+  const depts = snap.departments.filter((d) => people.some((m) => m.departmentId === d.id)).sort((a, b) => a.sort - b.sort);
+  const shown = depts.filter((d) => !pick || d.id === pick);
+  return (
+    <div className="space-y-7">
+      {depts.length > 1 && <Segmented<string> value={pick} onChange={setPick} options={[{ id: '', label: '모든 부서' }, ...depts.map((d) => ({ id: d.id, label: d.name }))]} />}
+      {shown.map((d) => {
+        const list = people.filter((m) => m.departmentId === d.id);
+        const head = snap.members.find((m) => m.id === d.headId);
+        const exp = list.filter((m) => expected(data, date, m.id)).length;
+        return (
+          <section key={d.id}>
+            <h3 className="mb-2.5 flex flex-wrap items-baseline gap-x-2 text-[16px] font-extrabold">{d.name}
+              <span className="text-[12.5px] font-medium text-ink-3">{head ? `부서장 ${head.name} ${head.title}에게 보고 · ` : ''}{list.filter((m) => wrote(data, m.id)).length}/{isWorkday(date) ? exp : list.length}명 작성</span></h3>
+            <HqBoard date={date} data={data} people={list} reload={reload} />
+          </section>
+        );
+      })}
     </div>
   );
 }
@@ -801,7 +838,7 @@ export function TeamDailyPage() {
     <div className="mx-auto max-w-[1100px]">
       <PageHeader title="부서원 보고" right={tab === 'weekly' ? <WeekSwitcher /> : <DateSwitcher date={date} onChange={setDate} />}>
         <Badge tone="neutral" className="!py-1">{dept.name}</Badge>
-        <span className="text-[13px] text-ink-3">부서원 {dept.internalWeekly ? '일일·주간보고' : '일일보고'}는 부서장에게만 보입니다 (대표님 화면에는 나오지 않음)</span>
+        <span className="text-[13px] text-ink-3">부서원이 쓴 {dept.internalWeekly ? '일일·주간보고' : '일일보고'}를 확인하고 피드백을 남깁니다</span>
       </PageHeader>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {depts.length > 1 && (

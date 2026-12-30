@@ -398,11 +398,12 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
     },
 
     async getSettings() {
-      const rows = check(await sb.from('app_settings').select('key, value').in('key', ['summary_model', 'layers_url', 'ai_enabled', 'report_notice', 'notice_version', 'notice_ack_enabled', 'youtube_url', 'quick_links', 'feasibility_access'])) as Row[];
+      const rows = check(await sb.from('app_settings').select('key, value').in('key', ['ceo_team_daily_from', 'summary_model', 'layers_url', 'ai_enabled', 'report_notice', 'notice_version', 'notice_ack_enabled', 'youtube_url', 'quick_links', 'feasibility_access'])) as Row[];
       const get = (k: string) => rows.find((r) => r.key === k)?.value;
       return {
         summaryModel: (get('summary_model') as string) || DEFAULT_SUMMARY_MODEL,
         layersUrl: (get('layers_url') as string) ?? '',
+        teamDailyFrom: (get('ceo_team_daily_from') as string | undefined) || undefined,
         ai: get('ai_enabled') as AppSettings['ai'] | undefined,
         reportNotice: get('report_notice') as string | undefined,
         noticeVersion: Number(get('notice_version') ?? 1) || 1,
@@ -739,7 +740,8 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
           return check(await q.limit(100)) as Row[];
         };
         const [dl, en, dv, dc, wc] = await Promise.all([
-          run(sb.from('daily_reports').select('id, date, site_id, department_id, author_id, content').eq('internal', false).neq('content', '').order('date', { ascending: false }), 'site_id', 'author_id'),
+          // 부서원 일일보고도 함께 (대표님은 볼 수 있는 날부터: 서버 권한 규칙이 정한다)
+          run(sb.from('daily_reports').select('id, date, site_id, department_id, author_id, content').neq('content', '').order('date', { ascending: false }), 'site_id', 'author_id'),
           run(sb.from('entries').select('id, week_id, kind, site_id, department_id, author_id, content').eq('internal', false).neq('content', '').order('week_id', { ascending: false }), 'site_id', 'author_id'),
           run(sb.from('directives').select('id, week_id, site_id, member_id, content').in('target_kind', ['site', 'member']).neq('content', '').order('week_id', { ascending: false }), 'site_id', 'member_id'),
           run(sb.from('daily_comments').select('id, date, member_id, author_id, content').order('date', { ascending: false }), null, 'member_id'),
