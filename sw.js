@@ -13,6 +13,8 @@ self.addEventListener('push', (e) => {
     // 같은 방에 메시지가 이어서 와도 매번 소리·진동이 나도록 (안 하면 두 번째부터 조용히 바뀐다)
     renotify: !!d.tag,
     vibrate: [180, 80, 180],
+    // 공지는 직접 닫거나 누를 때까지 남아 있는다 (컴퓨터·안드로이드)
+    requireInteraction: /^notice-/.test(d.tag || ''),
     data: { url: d.url || self.registration.scope },
   }));
 });
