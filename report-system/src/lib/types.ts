@@ -543,6 +543,21 @@ export interface SearchDoc {
   docTitle?: string;
 }
 
+/** 낱말 찾기에서 나온 보고 한 건 (대표님·관리자) */
+export interface RecordHit {
+  id: string;
+  kind: 'daily' | 'weekly' | 'directive' | 'feedback';
+  /** 일일보고는 그날, 주간보고·지시는 보고일(월요일), 피드백은 단 보고의 날짜 */
+  date: string;
+  siteId: string | null;
+  departmentId: string | null;
+  /** 보고를 쓴 사람 / 지시·피드백을 받은 사람 */
+  memberId: string | null;
+  /** 피드백을 쓴 사람 */
+  authorId?: string;
+  content: string;
+}
+
 export interface AskAnswer {
   answer: string;
   sourceIds: string[];

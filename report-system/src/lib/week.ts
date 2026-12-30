@@ -35,6 +35,12 @@ export function dayLabel(iso: string): string {
   const d = parseIsoDate(iso);
   return `${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})`;
 }
+
+/** 올해가 아니면 연도까지: 2025년 1월 12일 (일) */
+export function dayLabelYear(iso: string): string {
+  const y = parseIsoDate(iso).getFullYear();
+  return `${y === new Date().getFullYear() ? '' : `${y}년 `}${dayLabel(iso)}`;
+}
 export function dowOf(iso: string): number {
   return parseIsoDate(iso).getDay();
 }

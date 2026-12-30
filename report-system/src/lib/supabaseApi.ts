@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { ApiError, type Api, type SiteHistoryItem } from './api';
+import { ApiError, type Api, type SearchTerm, type SiteHistoryItem } from './api';
 import { DEFAULT_SUMMARY_MODEL } from './models';
 import { createSupabaseTalk } from './supabaseTalk';
 import { createSupabaseIssues } from './supabaseIssues';
@@ -8,7 +8,7 @@ import { createSupabaseFeasibility, createSupabaseNews } from './supabaseFeasibi
 import { parseSummary } from './summary';
 import { todayIso } from './week';
 import { checkAttachable, extOf, triggerDownload } from './fileTypes';
-import type { AiSummary, AppSettings, Attachment, CalendarEvent, Comment, DailyComment, DailyPhoto, DailyReport, DayStatus, Department, Directive, Entry, Grant, MemoData, Member, Photo, QuickLink, Site, SiteSummary, Snapshot, StageDef, YouTubeVideo } from './types';
+import type { AiSummary, AppSettings, Attachment, CalendarEvent, Comment, DailyComment, DailyPhoto, DailyReport, DayStatus, Department, Directive, Entry, Grant, MemoData, Member, Photo, QuickLink, RecordHit, Site, SiteSummary, Snapshot, StageDef, YouTubeVideo } from './types';
 import type { WorkAnalysis, WorkIdea, WorkJob, WorkRun } from './workmapTypes';
 import type { Briefing } from './briefingTypes';
 
@@ -723,6 +723,34 @@ export function createSupabaseApi(url: string, anonKey: string, emailDomain: str
           ...dl.map((r) => ({ id: r.id, kind: 'daily' as const, date: r.date, siteId: r.site_id, departmentId: r.department_id, memberId: r.author_id, content: r.content })),
           // 현장 자료(회의록·공사일보·공정표)에서 뽑은 글자
           ...(await talk.docs.corpus(from)),
+        ];
+      },
+      async search(terms) {
+        const ts = terms.filter((t) => t.word.trim());
+        if (!ts.length) return [];
+        // 띄어쓰기가 달라도 찾는다. 낱말마다 조건을 겹쳐 모두 들어간 것만 (볼 수 있는 범위는 서버 권한 규칙이 정한다)
+        const cond = (t: SearchTerm, site: string | null, member: string | null) => {
+          const loose = [...t.word.replace(/[\s"'.+?*^$|(){}[\]\\,]/g, '')].slice(0, 40).join('[[:space:]]*');
+          return [loose ? `content.imatch."${loose}"` : '', site && t.siteIds.length ? `${site}.in.(${t.siteIds.join(',')})` : '', member && t.memberIds.length ? `${member}.in.(${t.memberIds.join(',')})` : '']
+            .filter(Boolean).join(',');
+        };
+        const run = async (q: any, site: string | null, member: string | null) => {
+          for (const t of ts) { const c = cond(t, site, member); if (!c) return [] as Row[]; q = q.or(c); }
+          return check(await q.limit(100)) as Row[];
+        };
+        const [dl, en, dv, dc, wc] = await Promise.all([
+          run(sb.from('daily_reports').select('id, date, site_id, department_id, author_id, content').eq('internal', false).neq('content', '').order('date', { ascending: false }), 'site_id', 'author_id'),
+          run(sb.from('entries').select('id, week_id, kind, site_id, department_id, author_id, content').eq('internal', false).neq('content', '').order('week_id', { ascending: false }), 'site_id', 'author_id'),
+          run(sb.from('directives').select('id, week_id, site_id, member_id, content').in('target_kind', ['site', 'member']).neq('content', '').order('week_id', { ascending: false }), 'site_id', 'member_id'),
+          run(sb.from('daily_comments').select('id, date, member_id, author_id, content').order('date', { ascending: false }), null, 'member_id'),
+          run(sb.from('comments').select('id, author_id, content, created_at, entries!inner(week_id, site_id, department_id, author_id, internal)').eq('entries.internal', false).order('created_at', { ascending: false }), null, null),
+        ]);
+        return [
+          ...dl.map((r): RecordHit => ({ id: r.id, kind: 'daily', date: r.date, siteId: r.site_id, departmentId: r.department_id, memberId: r.author_id, content: r.content })),
+          ...en.map((e): RecordHit => ({ id: e.id, kind: 'weekly', date: e.week_id, siteId: e.site_id, departmentId: e.department_id, memberId: e.author_id, content: e.content })),
+          ...dv.map((d): RecordHit => ({ id: d.id, kind: 'directive', date: d.week_id, siteId: d.site_id, departmentId: null, memberId: d.member_id, content: d.content })),
+          ...dc.map((c): RecordHit => ({ id: c.id, kind: 'feedback', date: c.date, siteId: null, departmentId: null, memberId: c.member_id, authorId: c.author_id, content: c.content })),
+          ...wc.map((c): RecordHit => ({ id: c.id, kind: 'feedback', date: c.entries.week_id, siteId: c.entries.site_id, departmentId: c.entries.department_id, memberId: c.entries.author_id, authorId: c.author_id, content: c.content })),
         ];
       },
       async answer(prompt) {

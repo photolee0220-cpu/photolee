@@ -378,6 +378,8 @@ export interface TalkApi {
   /** 전체 자료실: 1:1을 뺀 모든 방의 사진·파일 + 보고 사진·첨부 (대표님·관리자·권한 받은 사람) */
   archive: {
     list(): Promise<ArchiveItem[]>;
+    /** 파일 본문 전체에서 낱말 찾기: 자료 id → 찾은 곳 앞뒤 글 (목록의 본문은 앞부분만 있어서 따로 찾는다) */
+    search(word: string): Promise<Record<string, string>>;
   };
   /** 자료실 AI: 질문하면 관련 자료를 골라 정리, 자료 한 건 요약 (요약은 저장해 두고 다시 쓴다) */
   library: {

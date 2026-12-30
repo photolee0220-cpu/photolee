@@ -17,7 +17,7 @@ import { createDemoFeasibility, DEMO_FEAS_KEY } from './demoFeasibility';
 import type { ArchiveItem } from './talkTypes';
 import { askClaudeForSummary, askClaudeJson, parseSiteSummary } from './summary';
 import { checkAttachable, triggerDownload } from './fileTypes';
-import { DEFAULT_STAGES, type MemoData, type AiSummary, type AppSettings, type Attachment, type Comment, type Directive, type Entry, type Member, type Photo, type Seed, type SiteField, type CalendarEvent, type DayStatus, type DailyComment, type DailyPhoto, type DailyReport, type DataExportLog, type SiteSummary, type Snapshot, type StageDef, type WeekId } from './types';
+import { DEFAULT_STAGES, type MemoData, type AiSummary, type AppSettings, type Attachment, type Comment, type Directive, type Entry, type Member, type Photo, type Seed, type SiteField, type CalendarEvent, type DayStatus, type DailyComment, type DailyPhoto, type DailyReport, type DataExportLog, type SiteSummary, type Snapshot, type StageDef, type WeekId, type RecordHit } from './types';
 
 /** 브라우저 안에서만 동작하는 체험용 서버. 실제 서버(Supabase)와 같은 권한 규칙을 따른다 */
 
@@ -716,6 +716,22 @@ export const demoApi: Api = {
         // 현장 자료(회의록·공사일보·공정표)에서 뽑은 글자
         ...(await demoApi.talk.docs.corpus(from)),
       ]);
+    },
+    async search(terms) {
+      const m = me();
+      if (!m.isCeo && !m.isAdmin) throw new ApiError('대표님과 관리자만 쓸 수 있습니다.');
+      const flat = (x: string) => x.replace(/\s+/g, '').toLowerCase();
+      const ts = terms.filter((t) => t.word.trim());
+      if (!ts.length) return [];
+      const ok = (h: RecordHit) => ts.every((t) => flat(h.content).includes(flat(t.word)) || (h.kind !== 'feedback' && !!h.siteId && t.siteIds.includes(h.siteId)) || (!!h.memberId && t.memberIds.includes(h.memberId)));
+      const all: RecordHit[] = [
+        ...state.daily.filter((r) => r.content.trim() && !r.internal).map((r): RecordHit => ({ id: r.id, kind: 'daily', date: r.date, siteId: r.siteId, departmentId: r.departmentId, memberId: r.authorId, content: r.content })),
+        ...state.entries.filter((e) => e.content.trim() && !e.internal && canSeeEntry(m, e, state.departments, state.grants)).map((e): RecordHit => ({ id: e.id, kind: 'weekly', date: e.weekId, siteId: e.siteId, departmentId: e.departmentId, memberId: e.authorId, content: e.content })),
+        ...state.directives.filter((d) => d.content.trim() && (d.targetKind === 'site' || d.targetKind === 'member')).map((d): RecordHit => ({ id: d.id, kind: 'directive', date: d.weekId, siteId: d.siteId, departmentId: null, memberId: d.memberId, content: d.content })),
+        ...state.dailyComments.map((c): RecordHit => ({ id: c.id, kind: 'feedback', date: c.date, siteId: null, departmentId: null, memberId: c.memberId, authorId: c.authorId, content: c.content })),
+        ...state.comments.flatMap((c): RecordHit[] => { const e = state.entries.find((x) => x.id === c.entryId); return e && !e.internal ? [{ id: c.id, kind: 'feedback', date: e.weekId, siteId: e.siteId, departmentId: e.departmentId, memberId: e.authorId, authorId: c.authorId, content: c.content }] : []; }),
+      ];
+      return delay(all.filter(ok).sort((a, b) => b.date.localeCompare(a.date)));
     },
     async answer(prompt) {
       const m = me();

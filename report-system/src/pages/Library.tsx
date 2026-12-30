@@ -3,12 +3,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PageHeader } from '../components/AppShell';
 import { ImageViewer } from '../components/Photos';
+import { Marked, RecordList } from '../components/RecordResults';
 import { Badge, Button, Card, cx, Empty, Input, Segmented, Select, Spinner } from '../components/ui';
 import { api } from '../lib/client';
 import { byId, visibleSites } from '../lib/derive';
 import { fileKind, formatBytes } from '../lib/fileTypes';
 import { renderPdfPages } from '../lib/pdfPages';
 import { canSeeArchive, type ArchiveItem, type LibraryAnswer, type TalkSnapshot } from '../lib/talkTypes';
+import type { RecordHit } from '../lib/types';
 import { dayLabel, todayIso, toIsoDate } from '../lib/week';
 import { useStore } from '../state/store';
 import { MoveDocsModal, SafetySubChips, UploadModal, useCategories } from './talk/Docs';
@@ -16,6 +18,11 @@ import { SAFETY, docLabel } from '../lib/talkTypes';
 import { libraryAiOn, useTalk } from './talk/useTalk';
 
 type Mode = 'date' | 'kind' | 'room';
+/** 찾은 결과 나눠 보기 (대표님·관리자) */
+type Scope = 'all' | 'daily' | 'weekly' | 'note' | 'file';
+const SCOPES: { id: Scope; label: string }[] = [
+  { id: 'all', label: '모두' }, { id: 'daily', label: '일일보고' }, { id: 'weekly', label: '주간보고' }, { id: 'note', label: '지시·피드백' }, { id: 'file', label: '자료' },
+];
 type Format = 'all' | 'pdf' | 'sheet' | 'hwp' | 'photo' | 'etc';
 const FORMATS: { id: Format; label: string }[] = [
   { id: 'all', label: '모든 형식' }, { id: 'pdf', label: 'PDF' }, { id: 'sheet', label: '엑셀' }, { id: 'hwp', label: '한글·워드' }, { id: 'photo', label: '사진' }, { id: 'etc', label: '그 밖의 파일' },
@@ -56,6 +63,28 @@ export function LibraryPage() {
     const t = setTimeout(() => { api.talk.docs.search(term).then((ids) => setContentHits(new Set(ids))).catch(() => undefined); }, 300);
     return () => clearTimeout(t);
   }, [q, full]);
+  // 대표님·관리자: 같은 낱말로 일일보고·주간보고·지시·피드백 글까지 함께 찾는다
+  const canRecords = me.isCeo || me.isAdmin;
+  const [records, setRecords] = useState<RecordHit[] | null>(null);
+  const [recordErr, setRecordErr] = useState(false);
+  // 파일 본문 전체에서 찾은 것: 낱말 → { 자료 id: 앞뒤 글 }
+  const [inFiles, setInFiles] = useState<Record<string, Record<string, string>>>({});
+  const [scope, setScope] = useState<Scope>('all');
+  const [siteId, setSiteId] = useState('');
+  useEffect(() => {
+    const words = q.trim().split(/\s+/).filter(Boolean);
+    setRecords(null); setRecordErr(false); setInFiles({});
+    if (!canRecords || !snap || q.replace(/\s/g, '').length < 2) return;
+    let alive = true;
+    const has = (name: string, w: string) => w.length >= 2 && name.replace(/\s/g, '').includes(w);
+    const terms = words.map((word) => ({ word, siteIds: snap.sites.filter((s) => has(s.name, word)).map((s) => s.id), memberIds: snap.members.filter((m) => has(m.name, word)).map((m) => m.id) }));
+    const h = setTimeout(() => {
+      api.ask.search(terms).then((x) => { if (alive) setRecords(x.sort((a, b) => b.date.localeCompare(a.date))); }).catch(() => { if (alive) { setRecords([]); setRecordErr(true); } });
+      void Promise.all(words.slice(0, 5).map(async (w) => [w.toLowerCase(), await api.talk.archive.search(w)] as const)).then((x) => { if (alive) setInFiles(Object.fromEntries(x)); }).catch(() => undefined);
+    }, 300);
+    return () => { alive = false; clearTimeout(h); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, canRecords, !!snap]);
   const cats = useCategories(data);
   const siteNames = useMemo(() => new Map((snap?.sites ?? []).map((s) => [s.id, s.name])), [snap]);
   const members = useMemo(() => byId(snap?.members ?? []), [snap]);
@@ -99,7 +128,20 @@ export function LibraryPage() {
     return { key: 'etc', label: '기타 자료', kind: 'report' };
   };
   const t = q.trim().toLowerCase();
-  const hits = t ? items.filter((x) => contentHits.has(x.id) || `${x.name} ${placeOf(x)} ${x.category ?? ''} ${members.get(x.authorId)?.name ?? ''} `.toLowerCase().includes(t) || (x.text ?? '').toLowerCase().replace(/\s+/g, '').includes(t.replace(/\s+/g, ''))) : [];
+  const words = t.split(/\s+/).filter(Boolean);
+  const flat = (s: string) => s.toLowerCase().replace(/\s+/g, '');
+  // 낱말이 여러 개면 모두 들어간 자료 (이름·현장·종류·올린 사람·본문)
+  const hits = t ? items.filter((x) => {
+    if (contentHits.has(x.id)) return true;
+    const hay = flat(`${x.name} ${placeOf(x)} ${x.category ?? ''} ${members.get(x.authorId)?.name ?? ''} ${x.text ?? ''}`);
+    return words.every((w) => hay.includes(w) || !!inFiles[w]?.[x.id]);
+  }) : [];
+  // 보고 결과가 있으면 현장으로도 걸러 본다
+  const inSite = (id: string | null) => !siteId || id === siteId;
+  const fileHits = canRecords ? hits.filter((x) => inSite(x.siteId)) : hits;
+  const recs = (records ?? []).filter((r) => inSite(r.siteId));
+  const recBy = (s: Scope) => recs.filter((r) => s === 'all' || (s === 'daily' ? r.kind === 'daily' : s === 'weekly' ? r.kind === 'weekly' : s === 'note' ? r.kind === 'directive' || r.kind === 'feedback' : false));
+  const hitSites = canRecords && t ? [...new Set([...hits.map((x) => x.siteId), ...(records ?? []).map((r) => r.siteId)])].filter((x): x is string => !!x) : [];
   const allSites = visibleSites(snap!);
   const uploadable = allSites.filter((s) => me.isCeo || me.isAdmin || data.rooms.some((r) => r.room.siteId === s.id));
   const openItem = (x: ArchiveItem, list?: ArchiveItem[]) => {
@@ -112,28 +154,58 @@ export function LibraryPage() {
     setAsk({ q: question, busy: true });
     try { setAsk({ q: question, busy: false, answer: await api.talk.library.ask(question) }); } catch (e) { setAsk(null); toast(e instanceof Error ? e.message : 'AI가 답하지 못했습니다.', 'error'); }
   };
-  const ctx: Ctx = { placeOf, members, who, bucketOf, onOpen: openItem, q: t };
+  const ctx: Ctx = { placeOf, members, who, bucketOf, onOpen: openItem, q: t, words, found: (id) => words.map((w) => inFiles[w]?.[id]).find(Boolean) };
 
   return (
     <div className="mx-auto max-w-[1200px]">
       <PageHeader title="자료실" right={uploadable.length > 0 && <Button tone="primary" onClick={() => setUpload(true)}><Upload size={15} />자료 올리기</Button>}>
         <span className="flex items-center gap-1.5 text-[13px] text-ink-3">
-          {full ? <><Lock size={13} />모든 채팅방(1:1 제외)·현장 서류·보고의 사진과 파일 · 대표님·관리자·권한 받은 사람만</> : '내가 들어가 있는 현장방의 서류'}
+          {full ? <><Lock size={13} />{canRecords ? '일일보고·주간보고·지시·피드백 글과 모든 채팅방(1:1 제외)·현장 서류의 파일을 한 번에 찾습니다' : '모든 채팅방(1:1 제외)·현장 서류·보고의 사진과 파일 · 대표님·관리자·권한 받은 사람만'}</> : '내가 들어가 있는 현장방의 서류'}
         </span>
       </PageHeader>
 
       <div className="mb-4 flex flex-col gap-2 sm:flex-row">
         <div className="relative min-w-0 flex-1">
           <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3" />
-          <Input value={q} onChange={(e) => { setQ(e.target.value); setAsk(null); }} onKeyDown={(e) => { if (e.key === 'Enter' && full && libraryAiOn() && !e.nativeEvent.isComposing) void runAsk(); }}
-            placeholder={full && libraryAiOn() ? '파일 이름·내용 검색, 또는 질문 (예: 지난주 가나다교회 회의록 정리해줘)' : '파일 이름·내용 검색'} className="!h-11 !rounded-xl pl-10 text-[14.5px]" />
+          <Input value={q} onChange={(e) => { setQ(e.target.value); setAsk(null); setSiteId(''); }} onKeyDown={(e) => { if (e.key === 'Enter' && q.trim().length >= 10 && full && libraryAiOn() && !e.nativeEvent.isComposing) void runAsk(); }}
+            placeholder={canRecords ? '낱말로 모든 기록 찾기 (예: 양생, 가나다교회 레미콘)' : full && libraryAiOn() ? '파일 이름·내용 검색, 또는 질문 (예: 지난주 가나다교회 회의록 정리해줘)' : '파일 이름·내용 검색'} className="!h-11 !rounded-xl pl-10 text-[14.5px]" />
           {q && <button aria-label="지우기" onClick={() => { setQ(''); setAsk(null); }} className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink"><X size={16} /></button>}
         </div>
         {full && libraryAiOn() && <Button tone="primary" className="!h-11 shrink-0" disabled={ask?.busy} onClick={() => void runAsk()}>{ask?.busy ? <Spinner /> : <Sparkles size={16} />}AI에게 묻기</Button>}
       </div>
 
       {ask ? <AnswerCard ask={ask} items={items} ctx={ctx} onClose={() => setAsk(null)} />
-        : t ? (
+        : t && canRecords ? (
+          <>
+            <div className="mb-3 flex flex-wrap items-center gap-1.5">
+              {SCOPES.map((s) => {
+                const n = s.id === 'file' ? fileHits.length : s.id === 'all' ? recs.length + fileHits.length : recBy(s.id).length;
+                return <button key={s.id} onClick={() => setScope(s.id)} className={cx('rounded-full px-3 py-1.5 text-[13px] font-semibold', scope === s.id ? 'bg-ink text-bg' : 'bg-sunken text-ink-2 hover:text-ink')}>{s.label} {n}</button>;
+              })}
+              {(hitSites.length > 1 || siteId) && (
+                <Select aria-label="현장 고르기" value={siteId} onChange={(e) => setSiteId(e.target.value)} className="!h-9 !w-auto max-w-[200px] text-[13px]">
+                  <option value="">모든 현장</option>
+                  {hitSites.map((id) => <option key={id} value={id}>{siteNames.get(id) ?? '현장'}</option>)}
+                </Select>
+              )}
+            </div>
+            {scope !== 'file' && (
+              <Card className="mb-4 overflow-hidden">
+                <p className="border-b border-line px-4 py-2.5 text-[13px] font-semibold text-ink-2">보고에 쓴 글 {recBy(scope).length}건 <span className="font-normal text-ink-3">· 최근 것부터</span></p>
+                {records == null && q.replace(/\s/g, '').length >= 2 ? <div className="flex justify-center py-8"><Spinner /></div>
+                  : recordErr ? <p className="px-4 py-6 text-[13px] text-danger">보고 글을 찾지 못했습니다. 잠시 뒤 다시 해 주세요.</p>
+                    : recBy(scope).length ? <RecordList key={`${t}-${scope}-${siteId}`} hits={recBy(scope)} words={words} photos={items} />
+                      : <p className="px-4 py-6 text-center text-[13px] text-ink-3">{q.replace(/\s/g, '').length < 2 ? '두 글자 이상 써 주세요' : '찾는 말이 들어간 보고가 없습니다'}</p>}
+              </Card>
+            )}
+            {(scope === 'all' || scope === 'file') && (
+              <Card className="overflow-hidden">
+                <p className="border-b border-line px-4 py-2.5 text-[13px] font-semibold text-ink-2">자료(공사일보·회의록·파일) {fileHits.length}건</p>
+                {fileHits.length ? <ItemList list={fileHits} ctx={ctx} /> : <p className="px-4 py-6 text-center text-[13px] text-ink-3">찾는 말이 들어간 자료가 없습니다</p>}
+              </Card>
+            )}
+          </>
+        ) : t ? (
           <Card className="overflow-hidden">
             <p className="border-b border-line px-4 py-2.5 text-[13px] font-semibold text-ink-2">"{q.trim()}" 검색 결과 {hits.length}건{full && libraryAiOn() && <span className="font-normal text-ink-3"> · 정리가 필요하면 [AI에게 묻기]</span>}</p>
             {hits.length ? <ItemList list={hits} ctx={ctx} /> : <Empty title="찾는 말이 들어간 자료가 없습니다" />}
@@ -160,7 +232,7 @@ export function LibraryPage() {
 }
 
 interface Bucket { key: string; label: string; kind: 'site' | 'group' | 'report' }
-interface Ctx { placeOf(x: ArchiveItem): string; members: Map<string, { name: string }>; who(id: string): string; bucketOf(x: ArchiveItem): Bucket; onOpen(x: ArchiveItem, list?: ArchiveItem[]): void; q: string }
+interface Ctx { placeOf(x: ArchiveItem): string; members: Map<string, { name: string }>; who(id: string): string; bucketOf(x: ArchiveItem): Bucket; onOpen(x: ArchiveItem, list?: ArchiveItem[]): void; q: string; words: string[]; found(id: string): string | undefined }
 const direct = (x: ArchiveItem) => x.source === 'doc' && !x.messageId;
 
 /* ───────────── AI 답 ───────────── */
@@ -217,7 +289,7 @@ function ItemList({ list, ctx, hideRoom, hideDay }: { list: ArchiveItem[]; ctx: 
   return (
     <ul className="divide-y divide-line">
       {list.map((x) => {
-        const s = snippet(x.text, ctx.q);
+        const s = snippet(x.text, ctx.q) || ctx.words.map((w) => snippet(x.text, w)).find(Boolean) || ctx.found(x.id)?.replace(/\s+/g, ' ') || '';
         return (
           <li key={x.id}>
             <button onClick={() => ctx.onOpen(x, list)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-sunken/60">
@@ -228,7 +300,7 @@ function ItemList({ list, ctx, hideRoom, hideDay }: { list: ArchiveItem[]; ctx: 
                   <span className="truncate text-[14px] font-semibold">{x.name}</span>
                 </span>
                 <span className="mt-0.5 block truncate text-[12.5px] text-ink-3">{!hideRoom && <>{ctx.bucketOf(x).label}{direct(x) ? ' (자료실에 직접 올림)' : ''} · </>}<b className="font-semibold text-ink-2">{ctx.who(x.authorId)}</b>{hideDay && x.source === 'doc' ? '' : ' · '}{hideDay ? (x.source === 'doc' ? '' : new Date(x.at).toTimeString().slice(0, 5)) : dayLabel(dayOf(x))}{x.size ? ` · ${formatBytes(x.size)}` : ''}</span>
-                {s && <span className="mt-0.5 block truncate text-[12.5px] text-ink-2">{s}</span>}
+                {s && <span className="mt-0.5 block truncate text-[12.5px] text-ink-2"><Marked text={s} words={ctx.words} /></span>}
               </span>
             </button>
           </li>

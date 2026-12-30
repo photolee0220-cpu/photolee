@@ -396,6 +396,7 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
 
     // 전체 자료실: 서버가 권한(대표·관리자·권한 받은 사람)을 확인하고 목록을 준다. 파일 주소는 저장소별로 서명
     archive: {
+      async search(word) { return (check(await sb.rpc('archive_search', { p_word: word })) ?? {}) as Record<string, string>; },
       async list() {
         const rows = (check(await sb.rpc('archive_list')) ?? []) as Row[];
         const byBucket = new Map<string, string[]>();

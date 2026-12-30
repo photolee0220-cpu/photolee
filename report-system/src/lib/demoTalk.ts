@@ -663,7 +663,9 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
       },
     },
 
+    // 체험판 목록에는 본문이 모두 들어 있어 따로 찾을 것이 없다
     archive: {
+      async search() { return {}; },
       async list() {
         const m = ctx.me();
         if (!canSeeArchive(m, st.settings)) throw new ApiError('전체 자료실을 볼 권한이 없습니다.');

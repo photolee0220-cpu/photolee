@@ -1,7 +1,7 @@
 import type { NewsApi } from './news';
 import type {
   AiSummary, AppSettings, Attachment, Comment, Department, Directive, Entry, Grant, Member, NewAttachmentInput, NewMemberInput, NewPhotoInput, Photo, SaveDirectiveInput, SaveEntryInput, Site, Snapshot, StageDef, StorageUsage, WeekId, BackupInfo, DirectiveStatus, EntryVersion, SiteSummary, SiteField, PendingFeedback, MediaItem,
-  CalendarEvent, DashboardPrefs, DataExportLog, SiteExportData, DailyComment, DailyPhoto, DailyReport, DailySnapshot, SaveDailyInput, DayStatus, SearchDoc, AskAnswer, MemoData, YouTubeVideo,
+  CalendarEvent, DashboardPrefs, DataExportLog, SiteExportData, DailyComment, DailyPhoto, DailyReport, DailySnapshot, SaveDailyInput, DayStatus, SearchDoc, RecordHit, AskAnswer, MemoData, YouTubeVideo,
 } from './types';
 import type { TalkApi } from './talkTypes';
 import type { WorkmapApi } from './workmapTypes';
@@ -23,6 +23,9 @@ export interface SiteHistoryItem {
   entries: Entry[];
   photos: Photo[];
 }
+
+/** 찾을 낱말 하나. 현장·사람 이름과 맞으면 그 현장·사람의 보고도 맞는 것으로 본다 */
+export interface SearchTerm { word: string; siteIds: string[]; memberIds: string[] }
 
 export interface Api {
   mode: 'demo' | 'supabase';
@@ -100,6 +103,8 @@ export interface Api {
     /** from(포함) 이후의 주간·일일보고와 지시 (부서원 보고는 제외) */
     corpus(from: string): Promise<SearchDoc[]>;
     answer(prompt: string): Promise<AskAnswer>;
+    /** 대표님·관리자: 일일보고·주간보고·지시·피드백 글에서 낱말로 찾기. 낱말이 여러 개면 모두 들어간 것만 (현장·사람 이름도 된다) */
+    search(terms: SearchTerm[]): Promise<RecordHit[]>;
   };
   /** 나만 보는 메모 (본인만 읽고 쓴다) */
   memo: {
