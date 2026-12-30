@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-29T09:33:00Z",
+  "at": "2026-12-30T08:14:24Z",
   "checks": [
     {
       "check": "웹사이트 연결 정보",
@@ -184,7 +184,7 @@
     {
       "check": "백업 만들기",
       "ok": true,
-      "detail": "최신 백업 1065140바이트"
+      "detail": "최신 백업 1080580바이트"
     },
     {
       "check": "알림 서버: 서명 키",
@@ -414,12 +414,12 @@
     {
       "check": "부서 안 보고: 부서장 열람",
       "ok": true,
-      "detail": "부서 안 보고 부서 3곳(다른 부서 부서장 1곳) · 최근 7일 부서원 보고 6건 중 부서장에게 보임 6건 · 오늘 표시 어긋남 0건 · 부서원 주간보고 켠 부서 3곳, 최근 3주 부서원 주간보고 10건 중 부서장에게 보임 10건"
+      "detail": "부서 안 보고 부서 3곳(다른 부서 부서장 1곳) · 최근 7일 부서원 보고 7건 중 부서장에게 보임 7건 · 오늘 표시 어긋남 0건 · 부서원 주간보고 켠 부서 3곳, 최근 3주 부서원 주간보고 10건 중 부서장에게 보임 10건"
     },
     {
       "check": "저장 용량",
       "ok": true,
-      "detail": "{\"db_mb\":46.4,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":97,\"mb\":33.2}},\"files_mb\":50.7,\"backups\":{\"auto\":4,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-29T09:31:03.843072+00:00\",\"daily_reports\":482,\"entries\":494,\"chat_messages\":36,\"site_docs\":{\"total\":1,\"from_chat\":1,\"by_category\":{\"공사일보\":1},\"chat_files_missing\":0},\"doc_deletions\":0,\"data_exports\":0}"
+      "detail": "{\"db_mb\":47.2,\"files\":{\"report-files\":{\"n\":2,\"mb\":0.3},\"talk-files\":{\"n\":4,\"mb\":8.7},\"site-photos\":{\"n\":14,\"mb\":8.5},\"daily-photos\":{\"n\":99,\"mb\":33.9}},\"files_mb\":51.3,\"backups\":{\"auto\":4,\"manual\":3,\"auto_oldest\":\"2026-12-06T23:00:00.149322+00:00\"},\"last_backup\":\"2026-12-30T08:11:56.578109+00:00\",\"daily_reports\":499,\"entries\":494,\"chat_messages\":38,\"site_docs\":{\"total\":1,\"from_chat\":1,\"by_category\":{\"공사일보\":1},\"chat_files_missing\":0},\"doc_deletions\":0,\"data_exports\":0}"
     },
     {
       "check": "현장 자료 내려받기: 현장 채팅 파일 읽기",
@@ -474,7 +474,7 @@
     {
       "check": "전체 자료실 목록(관리자)",
       "ok": true,
-      "detail": "116건 · 1:1 없음: true"
+      "detail": "118건 · 1:1 없음: true"
     },
     {
       "check": "전체 자료실 파일 열기",
@@ -534,7 +534,7 @@
     {
       "check": "업무 분석: 기간 미리보기(AI 안 씀)",
       "ok": true,
-      "detail": "5주 · 부서 12곳 · 새 요약 55 · 재사용 0 · 예상 810원 · claude-sonnet-5-5"
+      "detail": "5주 · 부서 12곳 · 새 요약 57 · 재사용 0 · 예상 817원 · claude-sonnet-5-5"
     },
     {
       "check": "업무 분석: 4주보다 짧으면 거절",
@@ -754,12 +754,12 @@
     {
       "check": "사업성: 실거래가(공공데이터포털)",
       "ok": true,
-      "detail": "2026-10~2026-12 · 토지 2 · 오피스텔 15 · 연립 31 · 상업 27 · 아파트 113 · 분양권 0 · 토지 지분표시 2 · 면적·금액 채워짐 188 · 위치 182 · 토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다."
+      "detail": "2026-10~2026-12 · 토지 2 · 오피스텔 15 · 연립 31 · 상업 27 · 아파트 116 · 분양권 0 · 토지 지분표시 2 · 면적·금액 채워짐 191 · 위치 185 · 토지 거래는 지번 일부가 가려져 나와 지도에는 찍지 않습니다."
     },
     {
       "check": "사업성: 반경 1km 실거래",
       "ok": true,
-      "detail": "동 6곳 · 거래 388건 · 거리 있음 22 · 최대 거리 991m · 준공연도 있음 386"
+      "detail": "동 6곳 · 거래 382건 · 거리 있음 23 · 최대 거리 990m · 준공연도 있음 380"
     },
     {
       "check": "사업성: 단독·다가구 실거래",
@@ -779,7 +779,7 @@
     {
       "check": "사업성: 시장 동향 모으기",
       "ok": true,
-      "detail": "{\"fetched\":8,\"failed\":0,\"skipped\":0,\"remaining\":4601}"
+      "detail": "{\"fetched\":8,\"failed\":0,\"skipped\":0,\"remaining\":4609}"
     },
     {
       "check": "사업성: 시장 동향 통계(admin 읽기)",
@@ -789,12 +789,12 @@
     {
       "check": "사업성: 뉴스·법령 모으기",
       "ok": true,
-      "detail": "{\"queries\":40,\"found\":364,\"added\":194,\"failed\":0}"
+      "detail": "{\"queries\":40,\"found\":372,\"added\":214,\"failed\":0}"
     },
     {
       "check": "사업성: 법령 개정 감시",
       "ok": true,
-      "detail": "{\"watched\":74,\"found\":74,\"changed\":0,\"failed\":0,\"missing\":0}"
+      "detail": "{\"watched\":74,\"found\":74,\"changed\":1,\"failed\":0,\"missing\":0}"
     },
     {
       "check": "사업성: 뉴스·법령 표(admin 읽기)",
