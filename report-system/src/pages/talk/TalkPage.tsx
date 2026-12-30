@@ -50,7 +50,7 @@ export function TalkPage() {
     <div className="flex h-full min-h-0 flex-col bg-bg">
       <header className="flex items-center gap-1.5 border-b border-line bg-surface px-2 py-2">
         {onBack && <IconButton label="뒤로" onClick={onBack}><ChevronLeft size={22} /></IconButton>}
-        <p className="ml-1 text-[15.5px] font-bold">전체 공지</p>
+        <p className="ml-1 text-[15.5px] font-bold">공지</p>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 scrollbar-thin sm:px-5"><NoticeList notices={data.notices} /></div>
     </div>

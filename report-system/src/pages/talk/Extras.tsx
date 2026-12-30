@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/client';
 import { byId } from '../../lib/derive';
 import { triggerDownload } from '../../lib/fileTypes';
-import type { ChatMessage, ChatRoom, Notice, TalkSnapshot } from '../../lib/talkTypes';
+import { inAudience, type ChatMessage, type ChatRoom, type Notice, type TalkSnapshot } from '../../lib/talkTypes';
 import type { CalendarEvent } from '../../lib/types';
 import { dayLabel, shiftDay, todayIso, toIsoDate } from '../../lib/week';
 import { useStore } from '../../state/store';
@@ -215,7 +215,7 @@ export function UrgentGate() {
   const { data } = useTalk();
   const [busy, setBusy] = useState(false);
   if (!talkExtras() || !data) return null;
-  const n: Notice | undefined = data.notices.find((x) => x.urgent && x.authorId !== me.id && !x.acks[me.id]);
+  const n: Notice | undefined = data.notices.find((x) => x.urgent && x.authorId !== me.id && inAudience(x.audience, me) && !x.acks[me.id]);
   if (!n) return null;
   const author = snap?.members.find((m) => m.id === n.authorId);
   const ack = async () => {

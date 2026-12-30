@@ -87,6 +87,11 @@ export interface RoomSummary {
   starred?: boolean;
 }
 
+/** 공지 받는 사람: 전체 · 본사 직원 · 현장 직원 (직원 관리의 소속 기준) */
+export type NoticeAudience = 'all' | 'hq' | 'site';
+export const AUDIENCE_LABEL: Record<NoticeAudience, string> = { all: '전체', hq: '본사', site: '현장' };
+export const inAudience = (a: NoticeAudience | undefined, m: { affiliation?: 'hq' | 'site' }) => !a || a === 'all' || (m.affiliation ?? 'hq') === a;
+
 export interface Notice {
   id: string;
   title: string;
@@ -99,6 +104,7 @@ export interface Notice {
   pinned: boolean;
   /** 긴급 공지: 알림 쉬는 시간·방 알림 끔과 상관없이 울리고, 확인 전까지 화면을 가린다 */
   urgent?: boolean;
+  audience?: NoticeAudience;
   /** 사람 id → 읽은 때 */
   reads: Record<string, string>;
   /** 사람 id → [확인] 누른 때 */
@@ -296,6 +302,8 @@ export interface NoticeInput {
   requireAck: boolean;
   pinned: boolean;
   urgent?: boolean;
+  /** 새로 쓸 때만 쓰인다 (올린 뒤에는 바꿀 수 없다) */
+  audience?: NoticeAudience;
 }
 
 export interface TalkApi {
@@ -334,6 +342,8 @@ export interface TalkApi {
     ack(id: string): Promise<void>;
     /** 확인 안 한 사람에게 다시 알림. 보낸 사람 수 */
     remind(id: string): Promise<number>;
+    /** 알림을 한 대도 켜지 않은 직원 id (공지 쓰는 사람만) */
+    pushOff(): Promise<string[]>;
     /** 유튜브 새 영상을 전 직원에게 공지로 알린다 (관리자·대표님) */
     announceVideo(title: string, videoId: string): Promise<void>;
   };

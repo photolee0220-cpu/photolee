@@ -130,7 +130,7 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
         notices: (check(notices) as Row[]).map((n): Notice => {
           const rs = readRows.filter((r) => r.notice_id === n.id);
           return {
-            id: n.id, title: n.title, body: n.body, authorId: n.author_id, createdAt: n.created_at, updatedAt: n.updated_at, requireAck: n.require_ack, pinned: n.pinned, urgent: !!n.urgent,
+            id: n.id, title: n.title, body: n.body, authorId: n.author_id, createdAt: n.created_at, updatedAt: n.updated_at, requireAck: n.require_ack, pinned: n.pinned, urgent: !!n.urgent, audience: n.audience ?? 'all',
             reads: Object.fromEntries(rs.filter((r) => r.read_at).map((r) => [r.member_id, r.read_at])),
             acks: Object.fromEntries(rs.filter((r) => r.ack_at).map((r) => [r.member_id, r.ack_at])),
           };
@@ -249,13 +249,14 @@ export function createSupabaseTalk(sb: SupabaseClient, currentMember: () => Prom
 
     notices: {
       async save(n) {
-        const r = check(await sb.rpc('save_notice', { p_id: isUuid(n.id) ? n.id : null, p_title: n.title, p_body: n.body, p_require_ack: n.requireAck, p_pinned: n.pinned, p_urgent: !!n.urgent })) as Row;
-        return { id: r.id, title: r.title, body: r.body, authorId: r.author_id, createdAt: r.created_at, updatedAt: r.updated_at, requireAck: r.require_ack, pinned: r.pinned, urgent: !!r.urgent, reads: {}, acks: {} };
+        const r = check(await sb.rpc('save_notice', { p_id: isUuid(n.id) ? n.id : null, p_title: n.title, p_body: n.body, p_require_ack: n.requireAck, p_pinned: n.pinned, p_urgent: !!n.urgent, p_audience: n.audience ?? 'all' })) as Row;
+        return { id: r.id, title: r.title, body: r.body, authorId: r.author_id, createdAt: r.created_at, updatedAt: r.updated_at, requireAck: r.require_ack, pinned: r.pinned, urgent: !!r.urgent, audience: r.audience ?? 'all', reads: {}, acks: {} };
       },
       async remove(id) { check(await sb.rpc('delete_notice', { p_id: id })); },
       async read(id) { check(await sb.rpc('notice_read', { p_id: id })); },
       async ack(id) { check(await sb.rpc('notice_ack', { p_id: id })); },
       async remind(id) { return Number(check(await sb.rpc('notice_remind', { p_id: id }))); },
+      async pushOff() { return (check(await sb.rpc('notice_push_off')) ?? []) as string[]; },
       async announceVideo(title, videoId) { check(await sb.rpc('announce_video', { p_title: title, p_video_id: videoId })); },
     },
 

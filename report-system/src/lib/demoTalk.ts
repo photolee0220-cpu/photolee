@@ -4,7 +4,7 @@ import { pdfText } from './pdfPages';
 import { ruleText, safetyHits, stripMarks as strip } from './safetyRules';
 import {
   DEFAULT_TALK_SETTINGS, INQUIRY_STAGES, guessDocCategory, guessSafetySub, SAFETY, canSeeArchive, MINUTES, isBuiltinRoom, type ChatAttachment, type ChatMessage, type ChatRoom, type Inquiry, type Notice,
-  type ArchiveItem, type RoomSummary, type SafetyTip, type SiteDoc, type TalkApi, type TalkSettings,
+  type ArchiveItem, type RoomSummary, type SafetyTip, type SiteDoc, type TalkApi, type TalkSettings, inAudience,
 } from './talkTypes';
 import type { CalendarEvent, DailyReport, Department, Member, SearchDoc, Site, StageDef } from './types';
 import sampleText from './demoDocText.json';
@@ -269,7 +269,7 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
       const siteIds = new Set(ctx.sites().map((s) => s.id).filter((id) => canSeeDocs(m, id)));
       return delay({
         rooms,
-        notices: structuredClone(st.notices).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt)),
+        notices: structuredClone(st.notices.filter((n) => inAudience(n.audience, m) || n.authorId === m.id || m.isCeo || m.isAdmin)).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt)),
         inquiries: inInquiryRoom(m) ? structuredClone(st.inquiries) : [],
         docs: structuredClone(st.docs.filter((x) => siteIds.has(x.siteId))).sort((a, b) => b.docDate.localeCompare(a.docDate) || b.createdAt.localeCompare(a.createdAt)),
         settings: structuredClone(st.settings),
@@ -446,11 +446,12 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
         if (!n.title.trim()) throw new ApiError('제목을 입력하세요.');
         const now = new Date().toISOString();
         let x = n.id ? st.notices.find((y) => y.id === n.id) : undefined;
-        if (!x) { x = { id: newId('nt'), authorId: m.id, createdAt: now, reads: { [m.id]: now }, acks: {}, title: '', body: '', requireAck: false, pinned: false, updatedAt: now }; st.notices.push(x); }
+        if (!x) { x = { id: newId('nt'), authorId: m.id, createdAt: now, reads: { [m.id]: now }, acks: {}, title: '', body: '', requireAck: false, pinned: false, audience: n.audience ?? 'all', updatedAt: now }; st.notices.push(x); }
         Object.assign(x, { title: n.title.trim(), body: n.body.trim(), requireAck: n.requireAck || !!n.urgent, pinned: n.pinned || !!n.urgent, urgent: !!n.urgent, updatedAt: now });
         save();
         return structuredClone(x);
       },
+      async pushOff() { return ctx.members().filter((m) => m.active && !m.isCeo).filter((_, i) => i % 7 === 3).map((m) => m.id); },
       async announceVideo(title, videoId) {
         const m = ctx.me();
         if (!(m.isAdmin || m.isCeo)) throw new ApiError('관리자만 알릴 수 있습니다.');
@@ -484,7 +485,7 @@ export function createDemoTalk(ctx: DemoTalkCtx): TalkApi {
         if (!isTop(ctx.me())) throw new ApiError('대표님과 관리자만 다시 알릴 수 있습니다.');
         const x = st.notices.find((y) => y.id === id);
         if (!x) throw new ApiError('공지를 찾을 수 없습니다.');
-        return delay(ctx.members().filter((mm) => mm.active && !(x.requireAck ? x.acks : x.reads)[mm.id]).length);
+        return delay(ctx.members().filter((mm) => mm.active && mm.id !== x.authorId && inAudience(x.audience, mm) && !(x.requireAck ? x.acks : x.reads)[mm.id]).length);
       },
     },
 

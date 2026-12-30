@@ -124,7 +124,7 @@ function NoticeRow({ data, active, onOpen }: { data: TalkSnapshot; active: boole
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-warn/15 text-warn"><Megaphone size={18} /></span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
-            <span className="text-[14px] font-bold">전체 공지</span>
+            <span className="text-[14px] font-bold">공지</span>
             {needAck && <span className="rounded-full bg-warn/15 px-1.5 text-[11px] font-bold text-warn">확인 필요</span>}
             <span className="ml-auto shrink-0 text-[11.5px] text-ink-3">{latest ? shortWhen(latest.createdAt) : ''}</span>
           </span>

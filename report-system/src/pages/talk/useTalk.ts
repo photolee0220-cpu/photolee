@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/client';
-import type { Notice, TalkSnapshot } from '../../lib/talkTypes';
+import { inAudience, type Notice, type TalkSnapshot } from '../../lib/talkTypes';
 import type { Member } from '../../lib/types';
 
 /** 소통 데이터는 메뉴 배지와 화면이 함께 쓴다: 한 번 읽어 두고 바뀌면 모두 다시 그린다 */
@@ -32,7 +32,7 @@ export function useTalk() {
   return { data, reload };
 }
 
-export const noticeOpen = (n: Notice, me: Member) => !n.reads[me.id] || (n.requireAck && !n.acks[me.id]);
+export const noticeOpen = (n: Notice, me: Member) => (inAudience(n.audience, me) || n.authorId === me.id) && (!n.reads[me.id] || (n.requireAck && !n.acks[me.id]));
 
 /** 메뉴 배지: 안 읽은 메시지 + 읽거나 확인해야 할 공지 */
 export function talkBadge(data: TalkSnapshot | null, me: Member): number {

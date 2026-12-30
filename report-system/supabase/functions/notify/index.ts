@@ -69,6 +69,9 @@ async function internalMemberIds(db: SupabaseClient): Promise<Set<string>> {
   return new Set((ms ?? []).filter((m) => !heads.has(m.id)).map((m) => m.id));
 }
 
+/** 공지 받는 사람: 전체 / 본사 / 현장 */
+const forAudience = (a: string | null | undefined, p: { affiliation?: string | null }) => !a || a === 'all' || (p.affiliation ?? 'hq') === a;
+
 async function send(db: SupabaseClient, memberIds: string[], payload: Payload, kind: string) {
   // 공지는 휴대폰이 꺼져 있어도 3일 안에 켜면 뜨고, 절전 중에도 바로 깨운다
   const notice = kind.startsWith('notice') || kind.startsWith('urgent');
@@ -230,15 +233,15 @@ Deno.serve(async (req) => {
 
     // 전체 공지: 모든 직원 / 다시 알림: 아직 안 읽거나 확인 안 한 사람
     if (action === 'notice' || action === 'notice-remind') {
-      const { data: n } = await db.from('notices').select('id, title, body, author_id, require_ack, urgent').eq('id', input.noticeId).maybeSingle();
+      const { data: n } = await db.from('notices').select('id, title, body, author_id, require_ack, urgent, audience').eq('id', input.noticeId).maybeSingle();
       if (!n) return json({ error: 'not found' }, 404);
       // 공지는 알림 쉬는 시간과 상관없이 언제든 보낸다
       const [{ data: people }, { data: reads }] = await Promise.all([
-        db.from('members').select('id').eq('active', true),
+        db.from('members').select('id, affiliation').eq('active', true),
         db.from('notice_reads').select('member_id, read_at, ack_at').eq('notice_id', n.id),
       ]);
       const done = new Set((reads ?? []).filter((r) => (n.require_ack ? r.ack_at : r.read_at)).map((r) => r.member_id));
-      const targets = (people ?? []).map((p) => p.id).filter((id) => id !== n.author_id && (action === 'notice' || !done.has(id)));
+      const targets = (people ?? []).filter((p) => forAudience(n.audience, p)).map((p) => p.id).filter((id) => id !== n.author_id && (action === 'notice' || !done.has(id)));
       const title = `${n.urgent ? '[긴급] ' : action === 'notice-remind' ? '[공지 확인 요청] ' : '[공지] '}${plain(n.title)}`;
       const r = await send(db, targets, { title, body: n.require_ack ? `확인이 필요한 공지입니다. ${plain(n.body)}` : plain(n.body), tag: `notice-${n.id}`, url: '?open=notice' }, action);
       return json({ targets: targets.length, ...r });
@@ -268,17 +271,17 @@ Deno.serve(async (req) => {
     if (action === 'timed') {
       const now = Date.now();
       const out = { urgent: 0, memo: 0 };
-      const { data: urg } = await db.from('notices').select('id, title, author_id').eq('urgent', true).is('urgent_reminded_at', null)
+      const { data: urg } = await db.from('notices').select('id, title, author_id, audience').eq('urgent', true).is('urgent_reminded_at', null)
         .lte('created_at', new Date(now - 10 * 60000).toISOString()).gt('created_at', new Date(now - 86400000).toISOString());
       if (urg?.length) {
-        const { data: people } = await db.from('members').select('id').eq('active', true);
+        const { data: people } = await db.from('members').select('id, affiliation').eq('active', true);
         for (const n of urg) {
           // 먼저 표시해 두어 두 번 보내지 않는다
           const { data: claimed } = await db.from('notices').update({ urgent_reminded_at: new Date().toISOString() }).eq('id', n.id).is('urgent_reminded_at', null).select('id');
           if (!claimed?.length) continue;
           const { data: reads } = await db.from('notice_reads').select('member_id, ack_at').eq('notice_id', n.id);
           const done = new Set((reads ?? []).filter((r) => r.ack_at).map((r) => r.member_id));
-          const targets = (people ?? []).map((p) => p.id).filter((id) => id !== n.author_id && !done.has(id));
+          const targets = (people ?? []).filter((p) => forAudience(n.audience, p)).map((p) => p.id).filter((id) => id !== n.author_id && !done.has(id));
           const r = await send(db, targets, { title: `[긴급 · 다시 알림] ${plain(n.title)}`, body: '아직 확인하지 않은 긴급 공지가 있습니다. 열어서 확인을 눌러 주세요.', tag: `notice-${n.id}`, url: '?open=notice' }, 'urgent-remind');
           out.urgent += r.sent;
         }
