@@ -449,6 +449,6 @@ Deno.serve(async (req) => {
 
   if (action === 'public-key') return json({ publicKey: (await vapid(db)).publicKey });
   if (action === 'youtube') return json(await youtube(db, String(input.url ?? '')));
-  if (action === 'test') return json(await send(db, [me.id], { title: '업무보고 알림 시험', body: '이 기기에서 알림을 받을 수 있습니다 ✓', tag: 'test' }, 'test'));
+  if (action === 'test') return json(await send(db, [me.id], { title: 'SD오피스 알림 시험', body: '이 기기에서 알림을 받을 수 있습니다 ✓', tag: 'test' }, 'test'));
   return json({ error: '알 수 없는 요청입니다.' }, 400);
 });

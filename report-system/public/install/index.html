@@ -3,7 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>업무보고 앱 설치 안내</title>
+<title>SD오피스 설치 안내</title>
+<!-- 이 안내 페이지에서 바로 홈 화면에 추가해도 SD오피스가 열리게 (없으면 아이콘이 이 안내를 연다) -->
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../icon-192.png">
+<meta name="apple-mobile-web-app-title" content="SD오피스">
 <link rel="icon" href="../icon-64.png">
 <style>
   :root {
@@ -54,8 +58,8 @@
   <header>
     <img src="../icon-192.png" alt="">
     <div>
-      <h1>업무보고 앱 설치하고<br>알림 켜기</h1>
-      <p class="sub">SD오피스 (사닥다리 업무보고) · 처음 한 번만 하면 됩니다</p>
+      <h1>SD오피스 설치하고<br>알림 켜기</h1>
+      <p class="sub">사닥다리종합건설 · 처음 한 번만 하면 됩니다</p>
     </div>
   </header>
 
@@ -71,10 +75,10 @@
 
   <section id="ios" class="card">
     <ol class="steps">
-      <li class="step"><div><b>사파리(Safari)로 접속</b><span>아래 [업무보고 열기]를 누르거나 QR을 찍으면 사파리가 열립니다. 카카오톡 안의 브라우저에서는 안 되니, 사파리로 열어 주세요.</span></div></li>
-      <li class="step"><div><b>아래쪽 공유 버튼 누르기</b><span>화면 아래 가운데 네모에 화살표가 있는 버튼입니다.</span>
+      <li class="step"><div><b>사파리(Safari)로 접속</b><span>아래 [SD오피스 열기]를 누르거나 QR을 찍으면 사파리가 열립니다. 카카오톡 안의 브라우저에서는 안 되니, 사파리로 열어 주세요.</span></div></li>
+      <li class="step"><div><b>공유 버튼 누르기</b><span>화면 아래 네모에 화살표가 있는 버튼입니다. 안 보이면 주소창 옆 <b style="display:inline">⋯</b> 를 누르면 '공유'가 있습니다.</span>
         <div class="mock"><span class="key"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>공유</span></div></div></li>
-      <li class="step"><div><b>'홈 화면에 추가' 누르기</b><span>목록을 아래로 내리면 있습니다. 이름은 그대로 두고 [추가]를 누릅니다.</span>
+      <li class="step"><div><b>'홈 화면에 추가' 누르기</b><span>목록을 아래로 내리면 있습니다. '웹 앱으로 열기'가 보이면 켜 둔 채로 [추가]를 누릅니다.</span>
         <div class="mock"><span class="key"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg>홈 화면에 추가</span></div></div></li>
       <li class="step"><div><b>홈 화면의 'SD오피스' 아이콘으로 열기</b><span>앞으로는 이 아이콘으로 들어갑니다. 사파리로 들어가면 알림이 오지 않습니다.</span></div></li>
       <li class="step"><div><b>로그인 → [알림 켜기] → '허용'</b><span>로그인하면 알림 안내가 뜹니다. <span class="ok">허용</span>을 꼭 눌러 주세요.</span></div></li>
@@ -84,11 +88,11 @@
 
   <section id="and" class="card" hidden>
     <ol class="steps">
-      <li class="step"><div><b>크롬(Chrome)으로 접속</b><span>아래 [업무보고 열기]를 누르거나 QR을 찍으면 열립니다. 삼성 인터넷이 열리면 크롬으로 열어 주세요.</span></div></li>
+      <li class="step"><div><b>크롬(Chrome)으로 접속</b><span>아래 [SD오피스 열기]를 누르거나 QR을 찍으면 열립니다. 삼성 인터넷이 열리면 크롬으로 열어 주세요.</span></div></li>
       <li class="step"><div><b>로그인 → [알림 켜기] → '허용'</b><span>로그인하면 알림 안내가 뜹니다. <span class="ok">허용</span>을 누르세요.</span></div></li>
       <li class="step"><div><b>오른쪽 위 ⋮ → '홈 화면에 추가' (또는 '앱 설치')</b><span>홈 화면에 아이콘이 생겨 앱처럼 쓸 수 있습니다.</span>
         <div class="mock"><span class="key">⋮</span> → <span class="key">홈 화면에 추가</span></div></div></li>
-      <li class="step"><div><b>(선택) 알림 소리 바꾸기</b><span>휴대폰 설정 → 애플리케이션 → 업무보고(또는 Chrome) → 알림 → 소리에서 원하는 소리로 바꿀 수 있습니다.</span></div></li>
+      <li class="step"><div><b>(선택) 알림 소리 바꾸기</b><span>휴대폰 설정 → 애플리케이션 → SD오피스(또는 Chrome) → 알림 → 소리에서 원하는 소리로 바꿀 수 있습니다.</span></div></li>
     </ol>
     <p class="note">'배터리 최적화'가 켜져 있으면 알림이 늦을 수 있습니다. 설정 → 애플리케이션 → Chrome → 배터리 → '제한 없음'으로 두면 좋습니다.</p>
   </section>
@@ -98,7 +102,7 @@
     <p style="margin:4px 0 0;color:var(--ink-2);font-size:14.5px">로그인 후 오른쪽 위 종 모양 버튼 → [시험 알림 보내기]를 누르면 바로 알림이 옵니다. 안 오면 관리자에게 알려 주세요.</p>
   </div>
 
-  <a class="open" href="../">업무보고 열기</a>
+  <a class="open" href="../">SD오피스 열기</a>
 </div>
 <script>
   function show(k) {
